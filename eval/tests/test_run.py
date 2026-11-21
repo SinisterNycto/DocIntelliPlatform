@@ -1,0 +1,79 @@
+from harness.dataset import Item
+from harness.run import run_items
+from tests.fake_api import FakeApi
+from tests.test_client import make_client
+
+STATE = {"c": "p1"}
+CONTEXT = {"text": "chunk", "source": {"label": "a.pdf (page 1)", "url": None, "page": 1}}
+
+
+def item(item_id, **overrides):
+    base = {
+        "id": item_id,
+        "corpus": "c",
+        "type": "single_hop",
+        "turns": ["what?"],
+        "standalone": "what?",
+        "answer": "this.",
+        "evidence": [{"doc": "d1", "quote": "chunk"}],
+    }
+    return Item(**{**base, **overrides})
+
+
+def api_with(*chat_replies):
+    api = (
+        FakeApi()
+        .route("DELETE", r"/api/chat/project/p1", (200, {"deleted": 0}))
+        .route("POST", r"/api/projects/p1/search", (200, {"results": [{"rank": 1, **CONTEXT}]}))
+        .route("POST", r"/api/chat/", (200, {"content": "fine", "sources": [], "contexts": []}))
+    )
+    api.queue("POST", r"/api/chat/", *chat_replies)
+    return api
+
+
+def test_run_multi_turn_order():
+    api = api_with()
+    multi = item(
+        "c-multi_turn-01",
+        type="multi_turn",
+        turns=["who owns deploys?", "and their pager?"],
+        standalone="what is the pager of the deploy owner?",
+    )
+
+    [record] = list(run_items(make_client(api, []), [multi], STATE))
+
+    assert [(m, p) for m, p, _ in api.log] == [
+        ("DELETE", "/api/chat/project/p1"),
+        ("POST", "/api/projects/p1/search"),
+        ("POST", "/api/chat/"),
+        ("POST", "/api/chat/"),
+    ]
+    assert api.log[1][2] == {"query": "what is the pager of the deploy owner?", "top_k": 10}
+    assert [t["question"] for t in record["turns"]] == multi.turns
+    assert record["search"]["results"][0]["text"] == "chunk"
+    assert record["error"] is None
+
+
+def test_run_records_error_and_continues():
+    apology = {
+        "content": "I'm sorry, the AI model timed out. Please try again in a moment.",
+        "sources": [],
+        "contexts": [],
+    }
+    api = api_with((200, apology))
+
+    records = list(run_items(make_client(api, []), [item("a"), item("b")], STATE))
+
+    assert [r["item_id"] for r in records] == ["a", "b"]
+    assert records[0]["error"].startswith("llm error")
+    assert records[1]["error"] is None
+    assert records[1]["turns"][0]["answer"] == "fine"
+
+
+def test_run_records_api_error_and_continues():
+    api = api_with((404, {"detail": "project not found"}))
+
+    records = list(run_items(make_client(api, []), [item("a"), item("b")], STATE))
+
+    assert records[0]["error"].startswith("api error 404")
+    assert records[1]["error"] is None
