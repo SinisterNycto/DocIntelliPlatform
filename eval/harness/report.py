@@ -222,8 +222,8 @@ def render_markdown(summary: dict, meta: dict, agreement: dict | None) -> str:
         )
     else:
         lines.append(
-            "- Hand check pending: judge not yet hand-checked against human labels "
-            "(`make eval-spotcheck`, then `make eval-agreement`)."
+            "- Hand check not done: judge not hand-checked against human labels "
+            "(`make eval-spotcheck`, then `make eval-agreement` to do so)."
         )
     lines += [
         "- Citation precision is document-level: a cited source counts if its document holds "

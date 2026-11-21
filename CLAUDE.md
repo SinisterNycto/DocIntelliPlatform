@@ -18,7 +18,7 @@ Privacy-first RAG documentation assistant. Being rebuilt as v2 on branch **`reva
 | Phase | State | Notes |
 |---|---|---|
 | 1 Security & foundations | **complete** (2026-11-21) | plan: `docs/superpowers/plans/2026-11-21-phase-1-security.md`; threat model: `docs/security.md`; 94 tests, ruff, pip-audit and npm audit clean |
-| 2 Eval suite + v1 baseline | **in progress** | plan: `docs/superpowers/plans/2026-11-21-phase-2-eval.md`; tasks 1–9 done on branch `phase-2-eval` (worktree `.claude/worktrees/nifty-hamilton-14ea94`); task 10 (real v1 baseline run) waits on the user: question review + `EVAL_AUTH_TOKEN` in `backend/.env` |
+| 2 Eval suite + v1 baseline | **complete** (2026-11-22) | plan: `docs/superpowers/plans/2026-11-21-phase-2-eval.md`; harness and docs in `eval/`; baselines in `eval/results/v1/` (Gemma 4 answers + Gemma 4 judge: recall@5 0.91, MRR 0.73, correctness 0.83, faithfulness 0.97, refusal accuracy 1.00, false refusals 15%) and `eval/results/v1-retrieval/` (no LLM); work is on branch `phase-2-eval`; 243 eval + 117 backend tests, ruff clean; judge was **not** hand-checked |
 | 3 Data layer & privacy | not started | |
 | 4 Retrieval quality | not started | |
 | 5 Product backend | not started | |
@@ -26,11 +26,16 @@ Privacy-first RAG documentation assistant. Being rebuilt as v2 on branch **`reva
 | 7 Enterprise depth | not started | |
 | 8 Ship | not started | |
 
-**Next action:** finish phase 2 task 10 (see the plan): symlink the worktree's `backend/.env` to the main checkout's, `make eval-index`, `make eval-up`, smoke run, full `make eval LABEL=v1`, spot-check with the user, then fast-forward `revamp` to `phase-2-eval` (ask first).
+**Next action:** with the user's OK, fast-forward `revamp` to `phase-2-eval` (the branch lives in the worktree `.claude/worktrees/nifty-hamilton-14ea94`; then delete that branch, its `claude/…` twin and the worktree). Phase 3 starts in a new chat: write its plan first.
 
-### Phase 2 notes so far
+### Phase 2 notes
+- **Free-tier LLM limits drive the baseline.** The user's free Gemini key allows only 20 requests/day for `gemini-2.5-flash` (one run needs ~385). The baseline answers and judges with `gemma-4-26b-a4b-it` (30 req/min, 16K tokens/min, 14.4K req/day). v1's model is now the `LLM_MODEL` setting (default unchanged); `make eval-up` sets it from `GEN_MODEL`, the judge uses `JUDGE_MODEL`, and both names are recorded in `meta.json`. The user wants no paid services. Phase 3's local Ollama model removes the quota problem.
+- **The judge is the generator** (self-preference bias) and was not hand-checked (the user skipped it; `make eval-spotcheck` + `make eval-agreement` still work). An informal read of the 20 sampled rows found the judge's labels right, but they were mostly clear-cut.
+- **What v1 is weak at (phase 4 targets):** RFC 9110 recall@5 0.78 and 36% false refusals; multi-hop recall@5 0.72; multi-turn correctness 0.67 with 33% false refusals. Citation precision is unreliable because v1 lists the sources of every retrieved chunk, and the RFC is a single document (always 1.0).
 - v1 bug found while building the eval (keep for phase 4): `send_message` stores the user message before loading history, so every turn runs the condensation LLM call and the question appears twice in the prompt.
 - Eval token, `/search`, chat `contexts` and `DELETE /api/chat/project/{id}` were added to the API for the black-box harness.
+- Harness extras beyond the plan: `run --resume` (keeps error-free records, re-asks the rest), `run --retrieval-only` (search only, no LLM), chat pacing (`EVAL_CHAT_RPM`, default 5), judge calls go through Gemini `v1beta` (JSON schema output is not enabled on `v1`).
+- The eval projects stay in Pinecone `docintelli-eval` and MongoDB (ids in `eval/.state.json`, gitignored) so reruns skip setup; `make eval-teardown` deletes them, `make eval-down` stops the stack.
 - ruff 0.17 formats code blocks inside Markdown: `eval/ruff.toml` excludes `corpora/` so snapshots stay byte-identical.
 
 ### Carried over from phase 1

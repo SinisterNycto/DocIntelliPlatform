@@ -73,3 +73,6 @@ For this portfolio project, the backend is integrated with the public Google Gem
 **2. Managed Vector Database Costs**
 The platform currently relies on Pinecone's managed Serverless infrastructure for vector storage, which can become prohibitively expensive at massive enterprise scale.
 * *Enterprise Fix:* In a production environment with millions of vectors, the architecture would be adapted to use a self-hosted vector solution like PostgreSQL with the `pgvector` extension or an open-source Milvus cluster deployed securely within the enterprise's private VPC.
+
+## 7. Evaluation
+Retrieval and answer quality are measured by a black-box harness over HTTP: 90 labelled questions across three corpora, with before/after numbers for every retrieval change. The v1 baseline is in [`eval/results/v1/results.md`](eval/results/v1/results.md) (answers by Gemma 4, graded by Gemma 4) and [`eval/results/v1-retrieval/results.md`](eval/results/v1-retrieval/results.md) (retrieval only, no LLM). See [`eval/README.md`](eval/README.md) for the metrics and how to run it.

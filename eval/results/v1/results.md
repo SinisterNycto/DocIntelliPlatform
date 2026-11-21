@@ -18,6 +18,6 @@
 ## Caveats
 
 - The judge is gemma-4-26b-a4b-it, the same model that writes v1's answers, so it may favour its own answers (self-preference bias). Faithfulness and correctness are judged; retrieval metrics, refusal flags aside, are computed from evidence quotes.
-- Hand check pending: judge not yet hand-checked against human labels (`make eval-spotcheck`, then `make eval-agreement`).
+- Hand check not done: judge not hand-checked against human labels (`make eval-spotcheck`, then `make eval-agreement` to do so).
 - Citation precision is document-level: a cited source counts if its document holds one of the item's evidence quotes. v1 lists the source of every retrieved chunk, not only those the answer used, so this mostly measures retrieval; and a corpus of one document (RFC 9110) scores 1.0 by construction.
 - Errored items (API failures or v1's apology answers) count only in `errors`.
