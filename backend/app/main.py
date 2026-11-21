@@ -1,9 +1,18 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import chat, documents, projects, webhooks
 from app.core.config import Settings
 from app.core.config import settings as default_settings
+from app.core.database import get_db, init_db
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    await init_db(get_db())
+    yield
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -13,6 +22,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title="Documentation Intelligence Platform API",
         description="API for ingesting docs, managing projects, and RAG chat.",
         version="1.0.0",
+        lifespan=lifespan,
     )
 
     origins = [

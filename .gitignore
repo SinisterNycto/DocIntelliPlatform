@@ -16,8 +16,10 @@ __pycache__/
 .idea/
 .vscode/
 
-# Docker
-faiss_data/
+# Local data and tooling
+backend/data/
+.pytest_cache/
+.superpowers/
 
 # Frontend
 node_modules/

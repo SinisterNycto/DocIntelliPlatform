@@ -8,8 +8,8 @@ from dotenv import load_dotenv
 
 # Ensure the backend directory is in the path so imports work
 sys.path.append(os.path.join(os.path.dirname(__file__), '..'))
-from app.rag.pipeline import rag_pipeline
-from app.vectorstore.pinecone_store import vector_store_manager
+from app.rag.pipeline import get_rag_pipeline
+from app.vectorstore.pinecone_store import get_vector_store_manager
 
 load_dotenv(os.path.join(os.path.dirname(__file__), '../.env'))
 
@@ -38,7 +38,7 @@ async def evaluate():
     TEST_URL = "https://nodejs.org/docs/latest/api/cluster.html"
     print(f"Ingesting {TEST_URL} into test vector space ({test_project_id})...")
     text = get_text_from_url(TEST_URL)
-    rag_pipeline.process_document(test_project_id, text, TEST_URL, chunk_size=1000, chunk_overlap=200)
+    get_rag_pipeline().process_document(test_project_id, text, TEST_URL, chunk_size=1000, chunk_overlap=200)
     
     # Give Pinecone a few seconds to index
     print("Waiting 10 seconds for vector index to settle...")
@@ -46,7 +46,7 @@ async def evaluate():
     
     # 2. Run Evaluation
     print(f"Running evaluation with top_k={top_k}...")
-    store = vector_store_manager.get_store(test_project_id)
+    store = get_vector_store_manager().get_store(test_project_id)
     
     hits = 0
     mrr_sum = 0

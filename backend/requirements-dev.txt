@@ -5,3 +5,8 @@ pytest-asyncio
 testcontainers[mongodb,redis]
 ruff
 pip-audit
+# used by scripts/ only
+beautifulsoup4
+google-generativeai
+tabulate
+python-dotenv

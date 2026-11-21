@@ -2,7 +2,6 @@ import os
 from functools import cache
 
 import requests
-from bs4 import BeautifulSoup
 import fitz  # PyMuPDF
 from app.tasks.celery_app import celery_app
 from app.rag import pipeline

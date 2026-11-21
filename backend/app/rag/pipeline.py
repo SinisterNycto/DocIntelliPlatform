@@ -25,7 +25,6 @@ class RAGPipeline:
     def __init__(self):
         # Imported here: langchain_core pulls in transformers/torch at import time.
         from langchain_google_genai import ChatGoogleGenerativeAI
-        from langchain_text_splitters import RecursiveCharacterTextSplitter
 
         self.llm = None
         if settings.GEMINI_API_KEY:
@@ -34,12 +33,6 @@ class RAGPipeline:
                 google_api_key=settings.GEMINI_API_KEY,  # type: ignore
                 temperature=0.2
             )
-        
-        self.text_splitter = RecursiveCharacterTextSplitter(
-            chunk_size=1000,
-            chunk_overlap=200,
-            length_function=len,
-        )
 
     def process_document(self, project_id: str, text: str, source: str, chunk_size: int = 1000, chunk_overlap: int = 200, page: int = None):
         """Chunks text and adds it to the project's vector store in batches to respect API limits."""
