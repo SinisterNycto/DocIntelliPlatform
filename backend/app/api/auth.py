@@ -150,7 +150,7 @@ async def get_current_user(
         raise _unauthorized(str(exc)) from exc
 
     azp = payload.get("azp")
-    if not azp or azp not in settings.CLERK_AUTHORIZED_PARTIES:
+    if not azp or azp not in settings.authorized_parties:
         raise _unauthorized(f"azp {azp!r} not allowed")
 
     user_id = payload.get("sub")

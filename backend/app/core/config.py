@@ -56,6 +56,13 @@ class Settings(BaseSettings):
         return self
 
     @property
+    def authorized_parties(self) -> list[str]:
+        """`azp` values we accept; the local dev server when unset in development."""
+        if self.CLERK_AUTHORIZED_PARTIES:
+            return self.CLERK_AUTHORIZED_PARTIES
+        return DEV_ORIGINS if self.ENV == "development" else []
+
+    @property
     def cors_origins(self) -> list[str]:
         if self.CORS_ORIGINS:
             return self.CORS_ORIGINS

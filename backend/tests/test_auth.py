@@ -181,3 +181,18 @@ async def test_jwks_down_503_then_recovers(client, use_jwks, key_a):
     assert down.status_code == 503
     assert down.json() == {"detail": "auth provider unavailable"}
     assert recovered.status_code == 200
+
+
+async def test_development_defaults_authorized_parties_to_dev_origins(
+    client, use_jwks, key_a, monkeypatch
+):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "CLERK_AUTHORIZED_PARTIES", [])
+    use_jwks(FakeJWKS([key_a[1]]))
+
+    allowed = await get_projects(client, token(key_a[0], "kid-a", azp="http://localhost:5173"))
+    foreign = await get_projects(client, token(key_a[0], "kid-a", azp="https://evil.example"))
+
+    assert allowed.status_code == 200
+    assert foreign.status_code == 401
