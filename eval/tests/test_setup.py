@@ -65,10 +65,13 @@ def corpora_dir(tmp_path):
     return tmp_path / "corpora"
 
 
+FILENAMES = ["https://x.dev/a.md", "b.pdf"]
+
+
 def docs(*statuses, error=None):
     return [
         {"_id": f"d{n}", "filename": name, "status": status, "error_message": error}
-        for n, (name, status) in enumerate(zip(["https://x.dev/a.md", "b.pdf"], statuses))
+        for n, (name, status) in enumerate(zip(FILENAMES, statuses, strict=True))
     ]
 
 

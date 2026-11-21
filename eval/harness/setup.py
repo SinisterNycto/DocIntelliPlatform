@@ -122,6 +122,7 @@ def setup(
     def save(corpus_name: str, project_id: str) -> None:
         state[corpus_name] = project_id
         state_path.write_text(json.dumps(state, indent=2) + "\n")
+
     for corpus in corpora:
         project_id = state.get(corpus.name)
         if project_id:
