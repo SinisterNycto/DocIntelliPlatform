@@ -1,17 +1,17 @@
 from fastapi import APIRouter, Depends
-from typing import List
-from app.core.database import get_db
-from app.core.models import ChatMessageModel
-from app.rag import pipeline
+
 from app.api.auth import get_current_user
 from app.api.deps import get_owned_project, load_owned_project
 from app.api.schemas import ChatRequest
+from app.core.database import get_db
+from app.core.models import ChatMessageModel
 from app.core.ratelimit import rate_limit
+from app.rag import pipeline
 
 router = APIRouter()
 
 
-@router.get("/project/{project_id}", response_model=List[ChatMessageModel])
+@router.get("/project/{project_id}", response_model=list[ChatMessageModel])
 async def get_chat_history(project: dict = Depends(get_owned_project), db=Depends(get_db)):
     project_id = str(project["_id"])
     messages = []

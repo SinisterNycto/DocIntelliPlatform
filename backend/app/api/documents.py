@@ -1,7 +1,6 @@
 import asyncio
-from pathlib import Path
-from typing import List
 
+import anyio
 from bson import ObjectId
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
@@ -34,7 +33,7 @@ async def _check_document_quota(db, project_id: str) -> None:
         raise HTTPException(status_code=403, detail="document limit reached")
 
 
-@router.get("/project/{project_id}", response_model=List[DocumentModel])
+@router.get("/project/{project_id}", response_model=list[DocumentModel])
 async def list_documents(project: dict = Depends(get_owned_project), db=Depends(get_db)):
     documents = []
     cursor = db.documents.find({"project_id": str(project["_id"])}).sort("created_at", -1)
@@ -74,8 +73,8 @@ async def upload_pdf(
     await _check_document_quota(db, project_id)
 
     doc_id = ObjectId()
-    upload_dir = Path(settings.UPLOAD_DIR)
-    upload_dir.mkdir(parents=True, exist_ok=True)
+    upload_dir = anyio.Path(settings.UPLOAD_DIR)
+    await upload_dir.mkdir(parents=True, exist_ok=True)
     # Never store under the user's filename: the path is always server-generated.
     dest = upload_dir / f"{doc_id}.pdf"
     await _save_pdf(file, dest, settings.MAX_UPLOAD_MB * 1024 * 1024)
@@ -87,7 +86,7 @@ async def upload_pdf(
     try:
         await db.documents.insert_one(new_doc.model_dump(by_alias=True, exclude_none=True))
     except Exception:
-        dest.unlink(missing_ok=True)
+        await dest.unlink(missing_ok=True)
         raise
 
     process_pdf_task.delay(str(doc_id), project_id, str(dest), display_name)
@@ -95,14 +94,14 @@ async def upload_pdf(
     return {"message": "PDF ingestion started", "document_id": str(doc_id)}
 
 
-async def _save_pdf(file: UploadFile, dest: Path, max_bytes: int) -> None:
+async def _save_pdf(file: UploadFile, dest: anyio.Path, max_bytes: int) -> None:
     """Stream the upload to `dest`, enforcing the size cap and the PDF magic bytes.
 
     Removes the partial file on any failure.
     """
     written = 0
     try:
-        with open(dest, "wb") as out:
+        async with await anyio.open_file(dest, "wb") as out:
             while chunk := await file.read(_CHUNK_BYTES):
                 if written == 0 and not chunk.startswith(_PDF_MAGIC):
                     raise HTTPException(status_code=400, detail="file is not a valid pdf")
@@ -112,11 +111,12 @@ async def _save_pdf(file: UploadFile, dest: Path, max_bytes: int) -> None:
                         status_code=413,
                         detail=f"file is larger than {max_bytes // (1024 * 1024)} MB",
                     )
-                out.write(chunk)
+                await out.write(chunk)
         if written == 0:
             raise HTTPException(status_code=400, detail="file is not a valid pdf")
     except BaseException:
-        dest.unlink(missing_ok=True)
+        with anyio.CancelScope(shield=True):  # clean up even if the request was cancelled
+            await dest.unlink(missing_ok=True)
         raise
 
 

@@ -23,7 +23,7 @@ from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
-INVALID_TOKEN = "invalid or expired token"
+INVALID_TOKEN = "invalid or expired token"  # noqa: S105 - an error message, not a secret
 PROVIDER_UNAVAILABLE = "auth provider unavailable"
 
 bearer_scheme = HTTPBearer(auto_error=False)

@@ -1,16 +1,17 @@
+import logging
 import os
 from functools import cache
 
-import requests
 import fitz  # PyMuPDF
-from app.tasks.celery_app import celery_app
-from app.rag import pipeline
+import pymongo
+import requests
+from bson import ObjectId
+
 from app.core.config import settings
 from app.core.files import is_within
 from app.core.net import assert_public_http_url
-from bson import ObjectId
-import logging
-import pymongo
+from app.rag import pipeline
+from app.tasks.celery_app import celery_app
 
 logger = logging.getLogger(__name__)
 

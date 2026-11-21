@@ -1,13 +1,14 @@
 import asyncio
 import html
+import logging
 import re
 from functools import cache
-from typing import List, TypedDict
+from typing import TypedDict
 
 from pydantic import BaseModel, Field
-from app.vectorstore import pinecone_store
+
 from app.core.config import settings
-import logging
+from app.vectorstore import pinecone_store
 
 logger = logging.getLogger(__name__)
 
@@ -64,10 +65,16 @@ def build_context(docs) -> str:
 
 class AnswerWithSources(BaseModel):
     answer: str = Field(
-        description="The detailed answer to the user's question, or 'The answer to this question was not found in the ingested documentation.' if the context does not contain the answer."
+        description=(
+            "The detailed answer to the user's question, or 'The answer to this question was "
+            "not found in the ingested documentation.' if the context does not contain the answer."
+        )
     )
-    sources: List[str] = Field(
-        description="A list of unique source URLs used to answer the question. If the answer was not found, this should be an empty list."
+    sources: list[str] = Field(
+        description=(
+            "A list of unique source URLs used to answer the question. "
+            "If the answer was not found, this should be an empty list."
+        )
     )
 
 
@@ -93,7 +100,7 @@ class RAGPipeline:
         chunk_overlap: int = 200,
         page: int = None,
     ):
-        """Chunks text and adds it to the project's vector store in batches to respect API limits."""
+        """Chunk `text` and add it to the project's vector store."""
         from langchain_text_splitters import RecursiveCharacterTextSplitter
 
         text_splitter = RecursiveCharacterTextSplitter(
@@ -123,7 +130,10 @@ class RAGPipeline:
         store = pinecone_store.get_vector_store_manager().get_store(project_id)
         if not store:
             return {
-                "answer": "I don't have any documents to read from yet! Please ingest some documents first.",
+                "answer": (
+                    "I don't have any documents to read from yet! "
+                    "Please ingest some documents first."
+                ),
                 "sources": [],
             }
 
@@ -136,7 +146,11 @@ class RAGPipeline:
                     history_text += f"{role}: {msg.get('content', '')}\n"
 
                 condense_prompt = ChatPromptTemplate.from_template(
-                    "Given the following conversation and a follow up question, rephrase the follow up question to be a standalone question containing all necessary context (entities, subjects) from the conversation. If the question is already standalone, return it as is.\n\nChat History:\n{chat_history}\nFollow Up Input: {question}\nStandalone question:"
+                    "Given the following conversation and a follow up question, rephrase the "
+                    "follow up question to be a standalone question containing all necessary "
+                    "context (entities, subjects) from the conversation. If the question is "
+                    "already standalone, return it as is.\n\nChat History:\n{chat_history}\n"
+                    "Follow Up Input: {question}\nStandalone question:"
                 )
                 condense_chain = condense_prompt | self.llm
                 response = await asyncio.wait_for(
@@ -154,10 +168,12 @@ class RAGPipeline:
                 asyncio.to_thread(store.similarity_search, standalone_question, k=top_k),
                 timeout=10.0,
             )
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.error("Similarity search timed out.")
             return {
-                "answer": "I'm sorry, retrieving context timed out. This may happen if the Gemini API is rate-limited. Please try again in a moment.",
+                "answer": (
+                    "I'm sorry, retrieving context timed out. Please try again in a moment."
+                ),
                 "sources": [],
             }
 
@@ -202,10 +218,13 @@ class RAGPipeline:
                         sources.append(source)
 
             return {"answer": final_answer, "sources": sources}
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.error("LLM invocation timed out.")
             return {
-                "answer": "I'm sorry, the AI model timed out. This may happen if the Gemini Generative API is rate-limited or the network is slow. Please try again in a moment.",
+                "answer": (
+                    "I'm sorry, the AI model timed out. This may happen if the model is "
+                    "rate-limited or the network is slow. Please try again in a moment."
+                ),
                 "sources": [],
             }
         except Exception as e:

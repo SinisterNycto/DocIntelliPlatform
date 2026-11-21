@@ -1,11 +1,10 @@
-from pydantic import BaseModel, ConfigDict, Field
-from typing import List, Optional, Dict, Any
 from datetime import UTC, datetime
-from bson import ObjectId
+from typing import Any
 
-from pydantic_core import core_schema
-from pydantic import GetJsonSchemaHandler
+from bson import ObjectId
+from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
+from pydantic_core import core_schema
 
 
 class PyObjectId(ObjectId):
@@ -41,33 +40,33 @@ class PyObjectId(ObjectId):
 
 
 class ProjectModel(BaseModel):
-    id: Optional[PyObjectId] = Field(alias="_id", default=None)
+    id: PyObjectId | None = Field(alias="_id", default=None)
     user_id: str
     name: str
-    description: Optional[str] = ""
+    description: str | None = ""
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
 
 
 class DocumentModel(BaseModel):
-    id: Optional[PyObjectId] = Field(alias="_id", default=None)
+    id: PyObjectId | None = Field(alias="_id", default=None)
     project_id: str
     filename: str
-    url: Optional[str] = None
+    url: str | None = None
     status: str = "pending"  # pending, processing, completed, failed
-    error_message: Optional[str] = None
+    error_message: str | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
 
 
 class ChatMessageModel(BaseModel):
-    id: Optional[PyObjectId] = Field(alias="_id", default=None)
+    id: PyObjectId | None = Field(alias="_id", default=None)
     project_id: str
     role: str  # user, assistant
     content: str
-    sources: Optional[List[Dict[str, Any]]] = []
+    sources: list[dict[str, Any]] | None = []
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
