@@ -137,7 +137,7 @@ All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes
 | `Reranker` | `rerank(query, texts) -> scores` | `CrossEncoderReranker` | identity |
 | `LLMProvider` | `stream(messages, max_tokens)`, `complete(messages, max_tokens)` | `OpenAICompatibleProvider` (Ollama, vLLM, LM Studio, OpenAI), `GeminiProvider` (`google-genai`) | `ScriptedLLM` |
 | `Fetcher` | `fetch(url) -> FetchResult` | `HttpFetcher` (+ optional `BrowserFetcher`, Playwright) | dict-backed |
-| `Extractor` | `extract(raw, content_type, uri) -> ExtractedDoc(markdown, title, pages)` | HTML: `trafilatura`; PDF: decided in phase 3 (§13); Markdown: passthrough | — |
+| `Extractor` | `extract(raw, content_type, uri) -> ExtractedDoc(markdown, title, pages)` | HTML: `trafilatura`; PDF: `docling` (D16); Markdown: passthrough | — |
 
 Models run in-process (api: embedder + reranker; worker: embedder). If memory or latency measurements show a problem, they move to a dedicated inference service; the interfaces don't change.
 
@@ -208,9 +208,10 @@ Quality targets are goals; phase 2 records the v1 baseline and phase 4 reports w
 | D13 | Eval is black-box over HTTP, labels are **evidence quotes** (not chunk IDs), and one corpus is fictional | Chunk-ID labels (v1); public docs only | Labels survive chunking changes; the fictional corpus can't be answered from the LLM's training data, so it truly tests retrieval | — |
 | D14 | Organizations through Clerk Organizations (phase 7) | Own org/role tables | Clerk puts `org_id` and `org_role` in the JWT; less code to secure | — |
 | D15 | CPU-only torch wheels in Docker and CI | Default PyPI torch | Default Linux torch pulls GBs of CUDA libraries | GPU deployment |
+| D16 | Project license **MIT**; PDF extraction with **docling** (MIT) | AGPL-3.0 + `pymupdf4llm`/PyMuPDF (AGPL) | MIT is the norm for portfolio and open-source tools and lets companies adopt it freely; every dependency must be MIT/BSD/Apache-compatible. PyMuPDF (AGPL, used by v1) is removed in phase 3 | docling misses the 100-page target in §11 → fall back to `pypdfium2` (Apache/BSD) + our own heading heuristics |
 
 ## 13. Open questions (spikes at the start of the phase that needs them)
-- **PDF extractor and project license (phase 3):** `pymupdf4llm` is AGPL-3.0, which forces the project to be AGPL if we distribute images; `docling` is MIT but heavier and slower on CPU. The spike measures speed and quality on the eval PDF. The repo currently has no LICENSE file.
+- **docling performance (phase 3):** measure speed and quality on the eval PDF against the §11 target; fallback per D16.
 - **mongot in dev/CI (phase 3):** confirm `mongodb/mongodb-atlas-local` runs on arm64 under testcontainers, and that a search index with a `project_id` filter field works there and on Atlas M0.
 - **Pinecone SDK (phase 3):** confirm the API version used by `pinecone` 10.x for classic dense indexes, `list(prefix=…)` behavior, and how long freshness takes after an upsert (eval waits by polling namespace counts, never `sleep`).
 - **Analyzer for code identifiers (phase 4):** does splitting `snake_case` / `camelCase` / dotted names improve lexical recall?

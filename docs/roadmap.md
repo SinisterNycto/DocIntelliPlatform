@@ -61,10 +61,10 @@ Before changing retrieval, measure v1 so the improvements have a starting number
 **Done when:** `make eval` produces a results table for v1.
 
 ### Phase 3 — Data layer and privacy
-- Spikes first: PDF extractor and license (`architecture.md` §13), mongot in dev/CI, Pinecone SDK behaviour
+- Spikes first: docling performance, mongot in dev/CI, Pinecone SDK behaviour (`architecture.md` §13)
 - Ports and adapters (`architecture.md` §7) with fakes; LangChain removed
 - `chunks` collection in Mongo; Pinecone holds vectors + IDs only; new index per embedder
-- Local fetching (SSRF-safe, redirects re-checked) + trafilatura; new PDF extractor
+- Local fetching (SSRF-safe, redirects re-checked) + trafilatura; docling for PDFs (PyMuPDF removed, keeping every dependency MIT-compatible)
 - Ingestion state machine with progress, deterministic IDs, version swap, idempotent retries
 - Deletion through the `deleting` state + hourly reconciler (Celery beat)
 - LLM providers: OpenAI-compatible (Ollama default) and Gemini; switched by config
@@ -118,4 +118,4 @@ After phase 5, so the UI is built against stable contracts.
   - frontend on Vercel
 - Seeded read-only demo workspace so recruiters can try it in 30 seconds
 - README rewrite: architecture diagram, eval table, demo GIF, "run it privately with one command"
-- Merge `revamp` into main; add a LICENSE; clean up the old "bypass" commit messages on main (needs a force push — your call then)
+- Merge `revamp` into main; clean up the old "bypass" commit messages on main (needs a force push — your call then)
