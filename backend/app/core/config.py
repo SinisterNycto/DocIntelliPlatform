@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     # Shared between the api and the worker (a named volume in docker-compose).
     UPLOAD_DIR: str = "/data/uploads"
     MAX_UPLOAD_MB: int = 25
+    MAX_PROJECTS_PER_USER: int = 20
+    MAX_DOCUMENTS_PER_PROJECT: int = 100
 
     @field_validator("CLERK_AUTHORIZED_PARTIES", mode="before")
     @classmethod

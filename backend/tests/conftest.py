@@ -28,7 +28,9 @@ from unittest.mock import MagicMock  # noqa: E402
 import httpx  # noqa: E402
 import pytest  # noqa: E402
 from pymongo import AsyncMongoClient  # noqa: E402
+from redis.asyncio import Redis  # noqa: E402
 from testcontainers.mongodb import MongoDbContainer  # noqa: E402
+from testcontainers.redis import RedisContainer  # noqa: E402
 
 
 @pytest.fixture(scope="session")
@@ -51,6 +53,21 @@ async def db(mongo_url):
     await client.close()
 
 
+@pytest.fixture(scope="session")
+def redis_url():
+    with RedisContainer("redis:7-alpine") as container:
+        host = container.get_container_host_ip()
+        yield f"redis://{host}:{container.get_exposed_port(6379)}/0"
+
+
+@pytest.fixture
+async def redis(redis_url):
+    client = Redis.from_url(redis_url)
+    await client.flushdb()
+    yield client
+    await client.aclose()
+
+
 @pytest.fixture
 def vectors(monkeypatch):
     from app.vectorstore import pinecone_store
@@ -61,12 +78,14 @@ def vectors(monkeypatch):
 
 
 @pytest.fixture
-def app(db, vectors):
+def app(db, redis, vectors):
     from app.core.database import get_db
+    from app.core.ratelimit import get_redis
     from app.main import create_app
 
     application = create_app()
     application.dependency_overrides[get_db] = lambda: db
+    application.dependency_overrides[get_redis] = lambda: redis
     yield application
     application.dependency_overrides.clear()
 

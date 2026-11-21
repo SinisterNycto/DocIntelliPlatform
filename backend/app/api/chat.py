@@ -6,6 +6,7 @@ from app.rag import pipeline
 from app.api.auth import get_current_user
 from app.api.deps import get_owned_project, load_owned_project
 from app.api.schemas import ChatRequest
+from app.core.ratelimit import rate_limit
 
 router = APIRouter()
 
@@ -18,7 +19,7 @@ async def get_chat_history(project: dict = Depends(get_owned_project), db=Depend
         messages.append(ChatMessageModel(**msg))
     return messages
 
-@router.post("/")
+@router.post("/", dependencies=[Depends(rate_limit("chat", limit=20, window_s=60))])
 async def send_message(body: ChatRequest, user_id: str = Depends(get_current_user), db=Depends(get_db)):
     await load_owned_project(db, body.project_id, user_id)
     project_id, content = body.project_id, body.content

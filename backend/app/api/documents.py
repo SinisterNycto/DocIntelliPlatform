@@ -13,6 +13,7 @@ from app.core.database import get_db
 from app.core.files import sanitize_filename
 from app.core.models import DocumentModel
 from app.core.net import UnsafeURLError, assert_public_http_url
+from app.core.ratelimit import rate_limit
 from app.tasks.ingestion import process_pdf_task, process_website_task
 from app.vectorstore import pinecone_store
 
@@ -21,6 +22,13 @@ router = APIRouter()
 DOCUMENT_NOT_FOUND = "document not found"
 _PDF_MAGIC = b"%PDF-"
 _CHUNK_BYTES = 1024 * 1024
+
+ingest_limit = Depends(rate_limit("ingest", limit=10, window_s=60))
+
+
+async def _check_document_quota(db, project_id: str) -> None:
+    if await db.documents.count_documents({"project_id": project_id}) >= settings.MAX_DOCUMENTS_PER_PROJECT:
+        raise HTTPException(status_code=403, detail="document limit reached")
 
 
 @router.get("/project/{project_id}", response_model=List[DocumentModel])
@@ -32,11 +40,12 @@ async def list_documents(project: dict = Depends(get_owned_project), db=Depends(
     return documents
 
 
-@router.post("/url")
+@router.post("/url", dependencies=[ingest_limit])
 async def ingest_url(
     body: UrlIngestRequest, user_id: str = Depends(get_current_user), db=Depends(get_db)
 ):
     await load_owned_project(db, body.project_id, user_id)
+    await _check_document_quota(db, body.project_id)
     url = str(body.url)
     try:
         await asyncio.to_thread(assert_public_http_url, url)
@@ -52,13 +61,14 @@ async def ingest_url(
     return {"message": "URL ingestion started", "document_id": doc_id}
 
 
-@router.post("/upload")
+@router.post("/upload", dependencies=[ingest_limit])
 async def upload_pdf(
     file: UploadFile = File(...), project: dict = Depends(get_owned_project), db=Depends(get_db)
 ):
     project_id = str(project["_id"])
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported")
+    await _check_document_quota(db, project_id)
 
     doc_id = ObjectId()
     upload_dir = Path(settings.UPLOAD_DIR)
