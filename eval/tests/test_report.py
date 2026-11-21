@@ -105,6 +105,7 @@ def test_markdown_has_caveats():
     assert "| overall |" in plain
     assert "judge not yet hand-checked" in plain
     assert "same model" in plain
+    assert "every retrieved chunk" in plain
     assert "17/20" in checked
     assert "0.71" in checked
 

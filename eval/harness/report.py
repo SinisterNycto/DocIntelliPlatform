@@ -227,7 +227,9 @@ def render_markdown(summary: dict, meta: dict, agreement: dict | None) -> str:
         )
     lines += [
         "- Citation precision is document-level: a cited source counts if its document holds "
-        "one of the item's evidence quotes.",
+        "one of the item's evidence quotes. v1 lists the source of every retrieved chunk, "
+        "not only those the answer used, so this mostly measures retrieval; and a corpus "
+        "of one document (RFC 9110) scores 1.0 by construction.",
         "- Errored items (API failures or v1's apology answers) count only in `errors`.",
         "",
     ]
