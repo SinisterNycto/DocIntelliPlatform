@@ -1,23 +1,24 @@
-# Phase 1: Security & Hygiene Implementation Plan
+# Phase 1: Security & Foundations Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Harden the existing API and UI (auth, authorization, input validation, uploads, rate limits, HTTP headers, untrusted LLM output) and add the test harness every later phase relies on.
+**Goal:** Harden the existing API and UI (auth, authorization, input validation, uploads, rate limits, HTTP headers, untrusted LLM output) and add the test harness and CI every later phase relies on.
 
-**Architecture:** Keep the current FastAPI + Celery + MongoDB + Pinecone stack (it is replaced in phase 2). All work lives in the API layer, so it survives that swap. Shared objects (DB, Redis, vector store, RAG pipeline) become FastAPI dependencies or lazy getters so tests can override them and never load ML models or touch the network.
+**Architecture:** MongoDB + Pinecone stay for good (`docs/architecture.md` D1–D3), but the RAG internals are rebuilt in phase 3, so this phase only touches the API layer, config, infra and the chat UI. Shared objects (DB, Redis, vector store, RAG pipeline) become FastAPI dependencies or lazy getters so tests can override them. Tests run against real MongoDB and Redis in throwaway containers (testcontainers); Pinecone, Gemini and the embedding model are always faked.
 
-**Tech Stack:** Python 3.13, FastAPI, PyJWT, svix, motor, redis-py (asyncio), pytest + pytest-asyncio, httpx `ASGITransport`, mongomock-motor, fakeredis; React 19 + react-markdown + rehype-sanitize.
+**Tech Stack:** Python 3.13, FastAPI, PyJWT, svix, PyMongo async (`AsyncMongoClient`, replacing Motor), redis-py (asyncio), pytest + pytest-asyncio, httpx `ASGITransport`, testcontainers (MongoDB 8.2, Redis 7), ruff, GitHub Actions; React 19 + react-markdown + rehype-sanitize.
 
-**Spec:** `docs/roadmap.md` (phase 1 section)
+**Spec:** `docs/roadmap.md` (phase 1) and `docs/architecture.md` (§9 security, §10 testing, D11, D12, D15)
 
 ## Global Constraints
 
 - Python 3.13 locally and in `backend/Dockerfile` (`python:3.13-slim`).
 - Commit messages are all lowercase (e.g. `fix(auth): refresh jwks on unknown kid`). Commit at the end of every task, never batch tasks.
-- Tests run fully offline: no network calls, no model downloads, no real Redis/Mongo/Pinecone/Gemini.
+- Tests need Docker running (testcontainers) and make no calls to external APIs: no Pinecone, Gemini, Jina or Clerk, and no model downloads. Only container images are pulled.
 - After every task: `cd backend && .venv/bin/pytest -q` passes.
 - Client-facing error bodies never contain exception text or stack traces.
 - No new external services.
+- Pin images: `mongo:8.2`, `redis:7-alpine`. Never `latest`.
 
 ## Review Focus
 
@@ -32,26 +33,27 @@
 ### Task 1: Test harness, app factory, lazy singletons
 
 **Files:**
-- Create: `backend/requirements-dev.txt`, `backend/pytest.ini`, `backend/tests/__init__.py`, `backend/tests/conftest.py`, `backend/tests/test_app.py`
+- Create: `backend/requirements-dev.txt`, `backend/pytest.ini`, `backend/tests/__init__.py`, `backend/tests/conftest.py`, `backend/tests/test_app.py`, `backend/tests/test_database.py`
 - Modify: `backend/requirements.txt`, `backend/Dockerfile`, `backend/app/main.py`, `backend/app/core/database.py`, `backend/app/vectorstore/pinecone_store.py`, `backend/app/rag/pipeline.py`, `backend/app/tasks/ingestion.py`, every router in `backend/app/api/`
 
 **Interfaces:**
 - Produces:
   - `app.main.create_app() -> FastAPI` and module-level `app = create_app()`
-  - `app.core.database.get_db() -> AsyncIOMotorDatabase` (FastAPI dependency; routers take `db = Depends(get_db)` instead of importing `db`)
+  - `app.core.database.get_db() -> AsyncDatabase` (PyMongo `AsyncMongoClient`, created lazily once; FastAPI dependency; routers take `db = Depends(get_db)` instead of importing `db`). Motor is removed from requirements.
   - `app.vectorstore.pinecone_store.get_vector_store_manager() -> VectorStoreManager` (`functools.cache`); embeddings model created on first use, with `langchain_huggingface`/`langchain_pinecone` imported inside methods
   - `app.rag.pipeline.get_rag_pipeline() -> RAGPipeline` (`functools.cache`)
-  - Fixtures in `conftest.py`: `db` (mongomock-motor database), `client` (`httpx.AsyncClient` over `ASGITransport`, `get_db` overridden), `login(user_id: str)` (sets `app.dependency_overrides[get_current_user]`), `vectors` (a `MagicMock` installed in place of `get_vector_store_manager`)
+  - Fixtures in `conftest.py`: `mongo_url` / `redis_url` (session-scoped `MongoDbContainer("mongo:8.2")` / `RedisContainer("redis:7-alpine")`); `db` (a fresh database `test_<uuid>` per test, dropped afterwards); `client` (`httpx.AsyncClient` over `ASGITransport`, `get_db` overridden), `login(user_id: str)` (sets `app.dependency_overrides[get_current_user]`), `vectors` (a `MagicMock` installed in place of `get_vector_store_manager`)
 
-- [ ] **Step 1: Fix dependencies for 3.13.** In `requirements.txt` bump `PyMuPDF` to `>=1.25` and drop its `python_version` marker; delete `unstructured`. `requirements-dev.txt` = `-r requirements.txt` plus `pytest`, `pytest-asyncio`, `mongomock-motor`, `fakeredis`, `pip-audit`. `pytest.ini`: `asyncio_mode = auto`, `testpaths = tests`. Dockerfile base image → `python:3.13-slim`.
-- [ ] **Step 2: Recreate the venv and install.** Run: `cd backend && rm -rf .venv venv && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`. Expected: installs without errors.
+- [ ] **Step 1: Fix dependencies for 3.13.** In `requirements.txt` bump `PyMuPDF` to `>=1.25` and drop its `python_version` marker; delete `unstructured`; replace `motor` with `pymongo>=4.13`. `requirements-dev.txt` = `-r requirements.txt` plus `pytest`, `pytest-asyncio`, `testcontainers[mongodb,redis]`, `ruff`, `pip-audit`. Both files get `--extra-index-url https://download.pytorch.org/whl/cpu` at the top (D15). `pytest.ini`: `asyncio_mode = auto`, `testpaths = tests`. Dockerfile base image → `python:3.13-slim`.
+- [ ] **Step 2: Recreate the venv and install.** Both existing venvs have no packages installed. Run: `cd backend && rm -rf .venv venv && python3 -m venv .venv && .venv/bin/pip install -r requirements-dev.txt`. Expected: installs without errors. Then `docker info` succeeds.
 - [ ] **Step 3: Write the failing tests** in `tests/test_app.py`:
   - `test_root_ok`: `GET /` → 200.
   - `test_import_does_not_load_models`: in a subprocess run `import app.main; import sys; assert "sentence_transformers" not in sys.modules and "torch" not in sys.modules`.
+  - `test_database.py::test_db_roundtrip`: insert into and read back from `projects` through `get_db()` (proves the real-Mongo fixture and the PyMongo async switch).
 - [ ] **Step 4: Run** `.venv/bin/pytest -q` → Expected: FAIL (model loads at import / `create_app` missing).
-- [ ] **Step 5: Implement** the Produces list above. Celery tasks call `get_rag_pipeline()`; routers call `get_vector_store_manager()`.
+- [ ] **Step 5: Implement** the Produces list above. Celery tasks call `get_rag_pipeline()` and keep the sync `pymongo.MongoClient`; routers call `get_vector_store_manager()`. Replace `.dict(...)` with `.model_dump(...)` where touched.
 - [ ] **Step 6: Run** `.venv/bin/pytest -q` → Expected: PASS.
-- [ ] **Step 7: Commit** `git commit -m "test: add pytest harness and lazy-load models and clients"`
+- [ ] **Step 7: Commit** `git commit -m "test: add pytest harness on real mongo and redis, move to pymongo async"`
 
 ### Task 2: Remove deploy hacks and dead code; shared deletion service
 
@@ -77,7 +79,7 @@
   - Remove the unused splitter in `RAGPipeline.__init__` and the `bs4` import in `ingestion.py`.
   - In requirements, drop `passlib`, `python-jose`, `langchain-community`; move `beautifulsoup4`, `google-generativeai`, `tabulate`, `python-dotenv` to dev (scripts only).
   - Dockerfile: no `redis-server`, `EXPOSE 8000`, `CMD uvicorn app.main:app --host 0.0.0.0 --port 8000`, drop the Hugging Face comments.
-  - `docker-compose.yml`: drop the `faiss_data` volume.
+  - `docker-compose.yml`: drop the `faiss_data` volume; pin `mongo:8.2`.
   - `.gitignore`: add `backend/data/`, `.pytest_cache/`.
 - [ ] **Step 4: Run** `.venv/bin/pytest -q` → Expected: PASS.
 - [ ] **Step 5: Commit** in two commits: `git commit -m "chore: remove hugging face deploy hacks, faiss leftovers and dead code"`, then `git commit -m "feat: cascade user and project deletion through one service"`
@@ -175,13 +177,13 @@
   - Limits: `chat` 20/60 s, `ingest` 10/60 s (url and upload share it), `project_create` 10/60 s
   - `settings.MAX_PROJECTS_PER_USER = 20`, `settings.MAX_DOCUMENTS_PER_PROJECT = 100` → 403 `"project limit reached"` / `"document limit reached"`
 
-- [ ] **Step 1: Write the failing tests** (`get_redis` → `fakeredis.aioredis.FakeRedis`, RAG pipeline faked):
+- [ ] **Step 1: Write the failing tests** (`get_redis` → a client on the test Redis container, flushed per test; RAG pipeline faked):
   - `test_chat_21st_request_429_with_retry_after`
   - `test_limits_are_per_user`
   - `test_project_quota_403`, `test_document_quota_403`
-  - `test_redis_down_fails_open` (Review Focus 2): the redis mock raises `ConnectionError` → request succeeds.
+  - `test_redis_down_fails_open` (Review Focus 2): `get_redis` → a client pointed at an unused port → request succeeds and a warning is logged.
 - [ ] **Step 2: Run** → Expected: FAIL.
-- [ ] **Step 3: Implement.** Also make `conftest.py` override `get_redis` with a fresh `FakeRedis` per test, so earlier tests keep passing.
+- [ ] **Step 3: Implement.** Also add an autouse fixture in `conftest.py` that overrides `get_redis` with the container client and runs `flushdb` per test, so earlier tests keep passing.
 - [ ] **Step 4: Run** `.venv/bin/pytest -q` → Expected: PASS.
 - [ ] **Step 5: Commit** `git commit -m "feat(api): per-user rate limits and project/document quotas"`
 
@@ -245,5 +247,17 @@
 
 - [ ] **Step 1: Scan history for secrets.** Run: `git log -p --all | grep -nE "AIza[0-9A-Za-z_-]{35}|pcsk_[0-9A-Za-z_]+|sk_(live|test)_[0-9A-Za-z]+|whsec_[0-9A-Za-z+/=]+|mongodb\+srv://[^ ]+:[^ ]+@"` → Expected: no output. Any hit: stop and tell the user which key to rotate before continuing.
 - [ ] **Step 2: Audit dependencies.** Run: `cd backend && .venv/bin/pip-audit -r requirements.txt` and `cd frontend && npm audit --omit=dev` → Expected: no high/critical findings. Fix any by bumping the version, then rerun `.venv/bin/pytest -q` and `npm run build`.
-- [ ] **Step 3: Write `docs/security.md`:** a one-page threat model (assets, trust boundaries: browser / API / worker / LLM provider / vector store), the controls added in Tasks 3–8 with where each lives, and known gaps deferred to phase 2 (third-party LLM and vector store, DNS rebinding between check and fetch).
+- [ ] **Step 3: Write `docs/security.md`:** a one-page threat model (assets, trust boundaries: browser / API / worker / LLM provider / vector store), the controls added in Tasks 3–8 with where each lives, and known gaps with the phase that closes each one: chunk text still stored in Pinecone metadata (phase 3), Jina still fetching URLs (phase 3), Gemini receives retrieved chunks (phase 3 makes local the default), DNS rebinding between check and fetch (phase 3 re-checks at fetch time), embeddings being partially invertible (accepted, documented in `architecture.md` §8).
 - [ ] **Step 4: Commit** `git commit -m "docs: add security notes and threat model"`
+
+### Task 10: Lint and CI
+
+**Files:**
+- Create: `backend/ruff.toml`, `.github/workflows/ci.yml`
+
+- [ ] **Step 1: Configure ruff.** `ruff.toml`: `target-version = "py313"`, `line-length = 100`, lint rules `E, F, I, B, UP, S, ASYNC` with `S101` ignored under `tests/`.
+- [ ] **Step 2: Apply it.** Run `cd backend && .venv/bin/ruff format . && .venv/bin/ruff check --fix .`, then fix the remaining findings by hand. Expected: `ruff check .` and `ruff format --check .` exit 0; `.venv/bin/pytest -q` still passes. Commit the formatting on its own: `git commit -m "style: format backend with ruff"`.
+- [ ] **Step 3: Write the workflow.** `ci.yml` runs on push and pull_request with two jobs:
+  - `backend` (ubuntu-latest, Python 3.13, pip cache): install `requirements-dev.txt`, `ruff check`, `ruff format --check`, `pytest -q` (Docker is available on the runner for testcontainers)
+  - `frontend` (Node 20, npm cache): `npm ci`, `npm run lint`, `npm run build`
+- [ ] **Step 4: Commit** `git commit -m "ci: run lint, tests and frontend build on every push"`. The workflow only runs once the branch is pushed (ask before pushing). Locally, the check is that both jobs' commands pass.
