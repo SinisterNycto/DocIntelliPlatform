@@ -39,7 +39,7 @@ async def send_message(body: ChatRequest, user_id: str = Depends(get_current_use
         project_id=project_id, 
         role="assistant", 
         content=result["answer"],
-        sources=[{"name": src} for src in result["sources"]]
+        sources=list(result["sources"]),
     )
     result_insert = await db.messages.insert_one(assistant_msg.model_dump(by_alias=True, exclude_none=True))
     assistant_msg.id = result_insert.inserted_id
