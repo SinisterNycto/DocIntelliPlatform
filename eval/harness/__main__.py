@@ -14,6 +14,7 @@ from harness.dataset import load_items, load_manifest
 from harness.judge import GeminiJudge, judge_run
 from harness.report import render_markdown, summarize
 from harness.run import run_items
+from harness.setup import SetupError, setup, teardown
 from harness.spotcheck import agreement, make_sheet
 
 EVAL_DIR = Path(__file__).resolve().parent.parent
@@ -42,6 +43,21 @@ def _git_sha() -> str:
         check=False,
     )
     return result.stdout.strip() or "unknown"
+
+
+def cmd_setup(_args: argparse.Namespace) -> None:
+    try:
+        state = setup(
+            _client(), load_manifest(MANIFEST), load_items(DATASET), STATE, CACHE, MANIFEST.parent
+        )
+    except SetupError as exc:
+        sys.exit(f"setup failed: {exc}")
+    print(f"ready: {state}")
+
+
+def cmd_teardown(_args: argparse.Namespace) -> None:
+    teardown(_client(), STATE)
+    print("eval projects deleted")
 
 
 def cmd_run(args: argparse.Namespace) -> None:
@@ -128,6 +144,11 @@ def cmd_agreement(args: argparse.Namespace) -> None:
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="harness")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    sub.add_parser("setup", help="create and ingest one project per corpus").set_defaults(
+        func=cmd_setup
+    )
+    sub.add_parser("teardown", help="delete the eval projects").set_defaults(func=cmd_teardown)
 
     run = sub.add_parser("run", help="ask every question, write results/LABEL/raw.jsonl")
     run.add_argument("--label", required=True)

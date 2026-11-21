@@ -1,0 +1,12 @@
+# Eval stack (make eval-up): same services, but ingestion and search use the dedicated
+# docintelli-eval Pinecone index, and the dev-only eval token is enabled.
+services:
+  backend:
+    environment:
+      - ENV=development
+      - PINECONE_INDEX_NAME=docintelli-eval
+      - EVAL_AUTH_TOKEN=${EVAL_AUTH_TOKEN:?set EVAL_AUTH_TOKEN in backend/.env}
+
+  celery_worker:
+    environment:
+      - PINECONE_INDEX_NAME=docintelli-eval

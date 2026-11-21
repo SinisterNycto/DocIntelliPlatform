@@ -18,7 +18,7 @@ services:
       dockerfile: Dockerfile
     container_name: docintelli_backend
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-8000}:8000"
     environment:
       - MONGODB_URI=mongodb://mongodb:27017
       - REDIS_URL=redis://redis:6379/0
