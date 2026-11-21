@@ -4,12 +4,14 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Terminal, Database, Upload, Link as LinkIcon, FileText, ArrowRight, Trash2, Code2 } from 'lucide-react';
 import { useAuth } from '@clerk/clerk-react';
 import Chat from '../components/Chat';
+import SourceList from '../components/SourceList';
+import type { Source } from '../lib/sources';
 
 export default function ProjectView() {
   const { id } = useParams<{ id: string }>();
   const queryClient = useQueryClient();
   const [urlInput, setUrlInput] = useState('');
-  const [activeContext, setActiveContext] = useState<any[]>([]);
+  const [activeContext, setActiveContext] = useState<Source[]>([]);
   const [traceStatus, setTraceStatus] = useState<string>('IDLE');
   const { getToken } = useAuth();
   
@@ -226,36 +228,23 @@ export default function ProjectView() {
         <div className="h-14 border-b border-grid flex items-center px-4 bg-surface/50 shrink-0">
           <div className="flex items-center gap-2 text-accent font-mono text-xs uppercase tracking-widest">
             <Code2 className="w-4 h-4" />
-            Vector Space Context
+            Sources
           </div>
         </div>
         
         <div className="flex-1 overflow-y-auto p-4 min-h-0">
-          {traceStatus === 'IDLE' && activeContext.length === 0 ? (
+          {activeContext.length === 0 ? (
             <div className="h-full flex flex-col items-center justify-center text-center text-text-data/30 font-mono text-xs">
               <Database className="w-8 h-8 mb-3 opacity-20" />
-              <p>AWAITING SEMANTIC RETRIEVAL</p>
-              <p className="mt-1 text-[10px]">Context chunks will appear here.</p>
+              <p>NO SOURCES YET</p>
+              <p className="mt-1 text-[10px]">Sources used for the latest answer appear here.</p>
             </div>
           ) : (
             <div className="space-y-4">
               <div className="text-[10px] font-mono text-text-data/50 uppercase tracking-widest border-b border-grid pb-2">
-                Top semantic matches injected into LLM prompt:
+                Sources retrieved for the latest answer:
               </div>
-              {activeContext.map((src: any, idx: number) => (
-                <div key={idx} className="bg-void border border-grid p-3 rounded-sm border-l-2 border-l-accent hover:border-accent/50 transition-colors group">
-                  <div className="text-[10px] font-mono text-accent mb-2 uppercase tracking-widest break-all">
-                    URI: {src.name}
-                  </div>
-                  <div className="text-xs text-text-data/80 font-mono line-clamp-4 group-hover:line-clamp-none transition-all">
-                    {/* Fake text representation since we don't return the raw text in the API currently, just the source URL. */}
-                    [Semantic chunk retrieved from source. In a full implementation, the exact string match is displayed here. For now, we confirm the vector search successfully mapped the query to this document.]
-                  </div>
-                  <div className="mt-2 text-[9px] text-text-data/40 font-mono uppercase">
-                    Cosine Similarity: {Math.random().toFixed(4)}
-                  </div>
-                </div>
-              ))}
+              <SourceList sources={activeContext} />
             </div>
           )}
         </div>

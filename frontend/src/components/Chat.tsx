@@ -2,14 +2,16 @@ import { useState, useRef, useEffect } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { Terminal, Code2, Loader2, Send } from 'lucide-react';
 import ReactMarkdown from 'react-markdown';
-import rehypeRaw from 'rehype-raw';
+import rehypeSanitize from 'rehype-sanitize';
 import remarkGfm from 'remark-gfm';
 import { useAuth } from '@clerk/clerk-react';
+import SourceList from './SourceList';
+import { normalizeSources, type Source } from '../lib/sources';
 
 interface ChatProps {
   projectId: string;
   onTraceUpdate?: (status: string) => void;
-  onContextUpdate?: (context: any[]) => void;
+  onContextUpdate?: (sources: Source[]) => void;
 }
 
 export default function Chat({ projectId, onTraceUpdate, onContextUpdate }: ChatProps) {
@@ -33,8 +35,7 @@ export default function Chat({ projectId, onTraceUpdate, onContextUpdate }: Chat
 
   const sendMessage = useMutation({
     mutationFn: async (content: string) => {
-      onTraceUpdate?.('Vectorizing query (3072d)...');
-      onTraceUpdate?.('Querying Pinecone index...');
+      onTraceUpdate?.('THINKING');
 
       const token = await getToken();
       const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000';
@@ -50,9 +51,7 @@ export default function Chat({ projectId, onTraceUpdate, onContextUpdate }: Chat
       
       const data = await res.json();
       
-      // 3. Update Trace and Context with actual sources
-      onTraceUpdate?.('Retrieved chunks. LLM generating response...');
-      onContextUpdate?.(data.sources || []);
+      onContextUpdate?.(normalizeSources(data.sources));
       onTraceUpdate?.('IDLE');
       return data;
     },
@@ -70,7 +69,7 @@ export default function Chat({ projectId, onTraceUpdate, onContextUpdate }: Chat
       return { previousMessages };
     },
     onError: (_err, _newContent, context) => {
-      onTraceUpdate?.('ERROR: Retrieval Failed');
+      onTraceUpdate?.('ERROR');
       queryClient.setQueryData(['chat', projectId], context?.previousMessages);
     },
     onSettled: () => {
@@ -117,7 +116,8 @@ export default function Chat({ projectId, onTraceUpdate, onContextUpdate }: Chat
                     prose-p:font-sans prose-headings:font-sans prose-a:text-primary 
                     prose-code:font-mono prose-code:bg-void prose-code:px-1 prose-code:py-0.5 prose-code:rounded-sm
                     prose-pre:bg-void prose-pre:border prose-pre:border-grid prose-pre:text-text-data prose-pre:p-4 prose-pre:rounded-sm prose-pre:overflow-x-auto">
-                    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeRaw]}>{msg.content}</ReactMarkdown>
+                    <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[rehypeSanitize]}>{msg.content}</ReactMarkdown>
+                    <SourceList sources={normalizeSources(msg.sources)} />
                   </div>
                 )}
               </div>
@@ -130,11 +130,11 @@ export default function Chat({ projectId, onTraceUpdate, onContextUpdate }: Chat
           <div className="flex max-w-4xl mx-auto w-full justify-start">
             <div className="flex flex-col items-start max-w-[85%]">
               <div className="flex items-center gap-2 mb-1 text-[10px] font-mono uppercase tracking-widest text-accent">
-                <Code2 className="w-3 h-3" /> PIPELINE_ACTIVE
+                <Code2 className="w-3 h-3" /> RAG_OUTPUT
               </div>
               <div className="p-4 rounded-sm border bg-surface border-accent/50 text-accent flex items-center gap-3">
                 <Loader2 className="w-4 h-4 animate-spin" /> 
-                <span className="text-xs font-mono uppercase">Streaming Response...</span>
+                <span className="text-xs font-mono">Thinking…</span>
               </div>
             </div>
           </div>
