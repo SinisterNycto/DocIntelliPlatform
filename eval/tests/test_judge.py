@@ -77,3 +77,16 @@ def test_gemini_judge_request():
     assert call["config"].temperature == 0
     assert call["config"].response_schema is Correctness
     assert "ref." in call["contents"]
+
+
+def test_gemini_client_uses_v1beta(monkeypatch):
+    # JSON-schema output is only enabled on v1beta; v1 answers 400 INVALID_ARGUMENT.
+    from google import genai
+
+    seen = {}
+    monkeypatch.setattr(genai, "Client", lambda **kwargs: seen.update(kwargs) or object())
+
+    GeminiJudge("key")
+
+    assert seen["api_key"] == "key"
+    assert seen["http_options"].api_version == "v1beta"

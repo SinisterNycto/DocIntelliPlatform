@@ -103,8 +103,12 @@ class GeminiJudge:
     ):
         if client is None:
             from google import genai
+            from google.genai import types
 
-            client = genai.Client(api_key=api_key)
+            # JSON-schema output is only enabled on v1beta (v1 returns 400 INVALID_ARGUMENT).
+            client = genai.Client(
+                api_key=api_key, http_options=types.HttpOptions(api_version="v1beta")
+            )
         self._client = client
         self.model = model
         self._interval = 60.0 / rpm
