@@ -79,3 +79,38 @@ def test_build_context_strips_closing_tag():
     assert context.lower().count("</document") == 1
     assert context.endswith("</document>")
     assert 'source="weird&quot;name.pdf"' in context
+
+
+class FakeScoredStore:
+    def __init__(self, scored):
+        self.scored = scored
+        self.calls = []
+
+    def similarity_search_with_score(self, query, k=4):
+        self.calls.append((query, k))
+        return self.scored[:k]
+
+
+async def test_pipeline_search_maps_documents(vectors):
+    store = FakeScoredStore(
+        [(Document(id="c1", page_content="t", metadata={"source": "a.pdf", "page": 2.0}), 0.8)]
+    )
+    vectors.get_store.return_value = store
+
+    hits = await RAGPipeline().search("p1", "query", 7)
+
+    assert hits == [
+        {
+            "chunk_id": "c1",
+            "text": "t",
+            "score": 0.8,
+            "source": {"label": "a.pdf (page 2)", "url": None, "page": 2},
+        }
+    ]
+    assert store.calls == [("query", 7)]
+
+
+async def test_pipeline_search_without_store_is_empty(vectors):
+    vectors.get_store.return_value = None
+
+    assert await RAGPipeline().search("p1", "query", 5) == []

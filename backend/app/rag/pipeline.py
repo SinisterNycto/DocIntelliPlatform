@@ -30,6 +30,16 @@ class Source(TypedDict):
     page: int | None
 
 
+class SearchHit(TypedDict):
+    chunk_id: str | None
+    text: str
+    score: float
+    source: Source
+
+
+SEARCH_TIMEOUT_S = 10.0
+
+
 def _page_number(metadata: dict) -> int | None:
     page = (metadata or {}).get("page")
     if isinstance(page, float) and page.is_integer():
@@ -117,6 +127,25 @@ class RAGPipeline:
         pinecone_store.get_vector_store_manager().add_texts(project_id, chunks, metadatas)
 
         return len(chunks)
+
+    async def search(self, project_id: str, query: str, top_k: int) -> list[SearchHit]:
+        """Ranked chunks for `query`, best first. Raises TimeoutError if the store is slow."""
+        store = pinecone_store.get_vector_store_manager().get_store(project_id)
+        if not store:
+            return []
+        scored = await asyncio.wait_for(
+            asyncio.to_thread(store.similarity_search_with_score, query, k=top_k),
+            timeout=SEARCH_TIMEOUT_S,
+        )
+        return [
+            SearchHit(
+                chunk_id=doc.id,
+                text=doc.page_content,
+                score=float(score),
+                source=_source_for(doc.metadata),
+            )
+            for doc, score in scored
+        ]
 
     async def answer_question(
         self, project_id: str, question: str, chat_history: list = None, top_k: int = 5

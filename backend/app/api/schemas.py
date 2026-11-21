@@ -24,3 +24,10 @@ class ChatRequest(BaseModel):
 
     project_id: str
     content: str = Field(min_length=1, max_length=4000)
+
+
+class SearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    query: str = Field(min_length=1, max_length=1000)
+    top_k: int = Field(default=10, ge=1, le=50)
