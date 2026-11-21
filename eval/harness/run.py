@@ -1,6 +1,8 @@
 """The run stage: ask every question over HTTP and record what came back."""
 
+import json
 from collections.abc import Iterable, Iterator
+from pathlib import Path
 
 from harness.client import ApiClient, ApiError
 from harness.dataset import Item
@@ -45,6 +47,14 @@ def run_item(client: ApiClient, item: Item, project_id: str, top_k: int) -> dict
     except ApiError as exc:
         record["error"] = str(exc)
     return record
+
+
+def load_done(raw_path: Path) -> list[dict]:
+    """Records from an earlier run that finished without error (errored ones get re-asked)."""
+    if not raw_path.exists():
+        return []
+    records = (json.loads(line) for line in raw_path.read_text().splitlines())
+    return [r for r in records if not r["error"]]
 
 
 def run_items(

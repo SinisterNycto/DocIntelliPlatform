@@ -13,7 +13,7 @@ from harness.client import ApiClient
 from harness.dataset import load_items, load_manifest
 from harness.judge import GeminiJudge, judge_run
 from harness.report import render_markdown, summarize
-from harness.run import run_items
+from harness.run import load_done, run_items
 from harness.setup import SetupError, setup, teardown
 from harness.spotcheck import agreement, make_sheet
 
@@ -64,28 +64,44 @@ def cmd_run(args: argparse.Namespace) -> None:
     if not STATE.exists():
         sys.exit("no eval/.state.json: run `python -m harness setup` first")
     state = json.loads(STATE.read_text())
-    items = [i for i in load_items(DATASET) if not args.corpus or i.corpus == args.corpus]
-    items = items[: args.limit] if args.limit else items
-
     out_dir = RESULTS / args.label
     out_dir.mkdir(parents=True, exist_ok=True)
-    meta = {
-        "label": args.label,
-        "git_sha": _git_sha(),
-        "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
-        "api_url": os.environ.get("EVAL_API_URL", DEFAULT_API_URL),
-        "top_k": SEARCH_TOP_K,
-        "dataset_sha256": hashlib.sha256(DATASET.read_bytes()).hexdigest(),
-        "items": len(items),
-    }
-    (out_dir / "meta.json").write_text(json.dumps(meta, indent=2) + "\n")
+    raw_path, meta_path = out_dir / "raw.jsonl", out_dir / "meta.json"
 
-    with (out_dir / "raw.jsonl").open("w") as out:
+    # --resume keeps the error-free records already in raw.jsonl and asks only the rest.
+    kept = load_done(raw_path) if args.resume else []
+    done = {r["item_id"] for r in kept}
+    items = [
+        i
+        for i in load_items(DATASET)
+        if (not args.corpus or i.corpus == args.corpus) and i.id not in done
+    ]
+    items = items[: args.limit] if args.limit else items
+
+    if args.resume and meta_path.exists():
+        meta = json.loads(meta_path.read_text())
+    else:
+        meta = {
+            "label": args.label,
+            "git_sha": _git_sha(),
+            "started_at": datetime.now(UTC).isoformat(timespec="seconds"),
+            "api_url": os.environ.get("EVAL_API_URL", DEFAULT_API_URL),
+            "top_k": SEARCH_TOP_K,
+            "dataset_sha256": hashlib.sha256(DATASET.read_bytes()).hexdigest(),
+        }
+
+    with raw_path.open("w") as out:
+        for record in kept:
+            out.write(json.dumps(record) + "\n")
+        total = len(kept)
         for n, record in enumerate(run_items(_client(), items, state, SEARCH_TOP_K), start=1):
             out.write(json.dumps(record) + "\n")
             out.flush()
+            total += 1
             status = record["error"] or "ok"
             print(f"[{n}/{len(items)}] {record['item_id']}: {status}", file=sys.stderr)
+    meta["items"] = total
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n")
 
 
 def _run_dir(label: str) -> Path:
@@ -154,6 +170,9 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--label", required=True)
     run.add_argument("--corpus")
     run.add_argument("--limit", type=int)
+    run.add_argument(
+        "--resume", action="store_true", help="keep finished records, ask only the rest"
+    )
     run.set_defaults(func=cmd_run)
 
     for name, func, text in (

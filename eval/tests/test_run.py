@@ -1,5 +1,5 @@
 from harness.dataset import Item
-from harness.run import run_items
+from harness.run import load_done, run_items
 from tests.fake_api import FakeApi
 from tests.test_client import make_client
 
@@ -77,3 +77,20 @@ def test_run_records_api_error_and_continues():
 
     assert records[0]["error"].startswith("api error 404")
     assert records[1]["error"] is None
+
+
+def test_load_done_keeps_only_records_without_errors(tmp_path):
+    raw = tmp_path / "raw.jsonl"
+    raw.write_text(
+        '{"item_id": "a", "error": null}\n'
+        '{"item_id": "b", "error": "llm error: busy"}\n'
+        '{"item_id": "c", "error": null}\n'
+    )
+
+    done = load_done(raw)
+
+    assert [r["item_id"] for r in done] == ["a", "c"]
+
+
+def test_load_done_without_a_file_is_empty(tmp_path):
+    assert load_done(tmp_path / "missing.jsonl") == []
