@@ -49,10 +49,11 @@ The stages can also be run one at a time (`eval-fetch`, `eval-setup`, `eval-run`
 - `judge` writes `judged.jsonl` and resumes where it stopped if interrupted.
 - `report` writes `summary.json` and `results.md`.
 
-## Cost and rate limits
-- A full run makes about 90 searches and 105 chat turns, then up to 180 judge calls. Each v1 chat turn costs two Gemini 2.5 Flash calls: v1 saves the user's message before loading history, so even a first question goes through the condensation call (and appears twice in the answer prompt). That is v1 behaviour being measured, not a harness choice.
-- On a free-tier Gemini key, v1's own calls can hit Gemini's rate limit; v1 then answers with its error text, which the harness counts in `errors`. If the smoke run shows many, lower the pace or use a paid key.
-- The API's own limits (chat 20/min, ingestion 10/min, search 60/min) are waited out using `Retry-After`. The judge is throttled to `EVAL_JUDGE_RPM` (default 10) and backs off on 429/503. Expect 30–60 minutes for a full run.
+## Models, cost and rate limits
+- **Which models.** v1 answers with `LLM_MODEL` (default `gemini-2.5-flash`). A free Gemini key allows only 20 requests a day for that model, far short of one run, so `make eval-up` points the eval stack at Gemma 4 (`GEN_MODEL`, default `gemma-4-26b-a4b-it`: 30 requests/min, 16K tokens/min, 14.4K requests/day on the free tier) and the judge uses `JUDGE_MODEL` (same default). Both names are recorded in `meta.json` and printed in `results.md`; override them on the command line, e.g. `make eval-up eval GEN_MODEL=gemini-2.5-flash` on a key with real quota. `run --resume` refuses to continue a label that another model answered.
+- **Volume.** A full run makes about 75 searches and 105 chat turns, then up to 180 judge calls. Each v1 chat turn costs two LLM calls: v1 saves the user's message before loading history, so even a first question goes through the condensation call (and appears twice in the answer prompt). That is v1 behaviour being measured, not a harness choice.
+- **Pacing.** Tokens per minute is the tight limit, so chat turns are paced to `EVAL_CHAT_RPM` (default 5) and the judge to `EVAL_JUDGE_RPM` (default 10). If v1 still hits a provider limit it answers with its error text, which the harness counts in `errors`; `run --resume` re-asks just those.
+- The API's own limits (chat 20/min, ingestion 10/min, search 60/min) are waited out using `Retry-After`, and the judge backs off on 429/503. Expect roughly 40-60 minutes for a full run.
 
 ## Tests
 `cd eval && ../backend/.venv/bin/pytest -q` checks the harness against a fake API, and checks that every evidence quote appears verbatim in its corpus snapshot, that every unanswerable question's key terms are absent from its corpus, and that the handbook PDFs match their Markdown sources. CI runs these on every push.

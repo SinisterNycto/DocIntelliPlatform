@@ -18,6 +18,7 @@ METRICS = (
     "false_refusal_rate",
     "citation_precision",
 )
+DEFAULT_MODEL = "gemini-2.5-flash"  # what runs without a recorded model name
 LATENCIES = ("search", "chat")
 
 
@@ -153,8 +154,27 @@ def _cell(key: str, value) -> str:
     return f"{value:.3f}"
 
 
+def _judge_caveat(generator: str, judge: str) -> list[str]:
+    if generator == judge:
+        who = (
+            f"The judge is {judge}, the same model that writes v1's answers, so it may "
+            "favour its own answers (self-preference bias)."
+        )
+    else:
+        who = (
+            f"The judge is {judge}, a different model from the generator ({generator}), "
+            "which limits but does not remove self-preference bias."
+        )
+    return [
+        f"- {who} Faithfulness and correctness are judged; retrieval metrics, refusal "
+        "flags aside, are computed from evidence quotes."
+    ]
+
+
 def render_markdown(summary: dict, meta: dict, agreement: dict | None) -> str:
     retrieval_only = meta.get("retrieval_only", False)
+    generator = meta.get("generator_model", DEFAULT_MODEL)
+    judge = meta.get("judge_model", DEFAULT_MODEL)
     columns = [c for c in COLUMNS if not retrieval_only or c[0] in RETRIEVAL_KEYS]
     lines = [
         f"# Eval results: {meta.get('label', '?')}",
@@ -163,7 +183,7 @@ def render_markdown(summary: dict, meta: dict, agreement: dict | None) -> str:
         "- Retrieval only: no answers were generated or judged; embedder: all-MiniLM-L6-v2; "
         "metrics use `/search` top 10 with the standalone question"
         if retrieval_only
-        else "- Generator: Gemini 2.5 Flash · embedder: all-MiniLM-L6-v2 · judge: Gemini 2.5 Flash",
+        else f"- Generator: {generator} · embedder: all-MiniLM-L6-v2 · judge: {judge}",
         "- Chat retrieves top 5 chunks; retrieval metrics use `/search` top 10 with the "
         "standalone question"
         if not retrieval_only
@@ -190,9 +210,7 @@ def render_markdown(summary: dict, meta: dict, agreement: dict | None) -> str:
         "",
         "## Caveats",
         "",
-        "- The judge is Gemini 2.5 Flash, the same model that writes v1's answers, so it may "
-        "favour its own answers (self-preference bias). Faithfulness and correctness are "
-        "judged; retrieval metrics, refusal flags aside, are computed from evidence quotes.",
+        *_judge_caveat(generator, judge),
     ]
     if agreement:
         n = agreement["n"]

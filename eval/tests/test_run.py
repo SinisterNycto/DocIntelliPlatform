@@ -105,3 +105,38 @@ def test_run_without_chat_only_searches():
     assert record["turns"] == []
     assert record["search"]["results"][0]["text"] == "chunk"
     assert record["error"] is None
+
+
+def test_chat_turns_are_paced():
+    api = api_with()
+    sleeps = []
+    items = [item(f"c-single_hop-0{n}") for n in (1, 2, 3)]
+    # every turn takes 2 s of (fake) time; the pace is one chat turn per 12 s
+    now = {"t": 0.0}
+
+    def sleep(seconds):
+        sleeps.append(seconds)
+        now["t"] += seconds
+
+    def clock():
+        now["t"] += 1.0
+        return now["t"]
+
+    list(
+        run_items(
+            make_client(api, []), items, STATE, chat_interval_s=12.0, sleep=sleep, clock=clock
+        )
+    )
+
+    assert len(sleeps) == 2  # nothing to wait for before the first turn
+    assert all(0 < s <= 12.0 for s in sleeps)
+    assert len(api.calls("POST", r"/api/chat/")) == 3
+
+
+def test_no_pacing_by_default():
+    api = api_with()
+    sleeps = []
+
+    list(run_items(make_client(api, []), [item("c-a"), item("c-b")], STATE, sleep=sleeps.append))
+
+    assert sleeps == []

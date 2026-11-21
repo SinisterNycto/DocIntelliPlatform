@@ -11,7 +11,7 @@ from pathlib import Path
 
 from harness.client import ApiClient
 from harness.dataset import load_items, load_manifest
-from harness.judge import GeminiJudge, judge_run
+from harness.judge import JUDGE_MODEL, GeminiJudge, judge_run
 from harness.report import render_markdown, summarize
 from harness.run import load_done, run_items
 from harness.setup import SetupError, setup, teardown
@@ -80,8 +80,14 @@ def cmd_run(args: argparse.Namespace) -> None:
     ]
     items = items[: args.limit] if args.limit else items
 
+    generator = os.environ.get("EVAL_LLM_MODEL")
     if args.resume and meta_path.exists():
         meta = json.loads(meta_path.read_text())
+        if generator and meta.get("generator_model") not in (None, generator):
+            sys.exit(
+                f"results/{args.label} was answered by {meta['generator_model']}, "
+                f"not {generator}: use another --label rather than mixing models"
+            )
     else:
         meta = {
             "label": args.label,
@@ -92,13 +98,22 @@ def cmd_run(args: argparse.Namespace) -> None:
             "dataset_sha256": hashlib.sha256(DATASET.read_bytes()).hexdigest(),
             "retrieval_only": args.retrieval_only,
         }
+    if generator:
+        meta["generator_model"] = generator
 
     with raw_path.open("w") as out:
         for record in kept:
             out.write(json.dumps(record) + "\n")
         total = len(kept)
         for n, record in enumerate(
-            run_items(_client(), items, state, SEARCH_TOP_K, chat=not args.retrieval_only),
+            run_items(
+                _client(),
+                items,
+                state,
+                SEARCH_TOP_K,
+                chat=not args.retrieval_only,
+                chat_interval_s=60.0 / int(os.environ.get("EVAL_CHAT_RPM", "5")),
+            ),
             start=1,
         ):
             out.write(json.dumps(record) + "\n")
@@ -130,7 +145,13 @@ def cmd_judge(args: argparse.Namespace) -> None:
     if not api_key:
         sys.exit("GEMINI_API_KEY is not set")
     rpm = int(os.environ.get("EVAL_JUDGE_RPM", "10"))
-    judge_run(_run_dir(args.label), GeminiJudge(api_key, rpm=rpm), _items())
+    model = os.environ.get("EVAL_JUDGE_MODEL", JUDGE_MODEL)
+    run_dir = _run_dir(args.label)
+    meta_path = run_dir / "meta.json"
+    meta = json.loads(meta_path.read_text())
+    meta["judge_model"] = model
+    meta_path.write_text(json.dumps(meta, indent=2) + "\n")
+    judge_run(run_dir, GeminiJudge(api_key, model=model, rpm=rpm), _items())
 
 
 def _write_report(run_dir: Path) -> None:

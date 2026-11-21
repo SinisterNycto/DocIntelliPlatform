@@ -147,3 +147,20 @@ def test_markdown_for_retrieval_only_run_omits_answer_claims():
         assert header not in text
     assert "R@5" in text
     assert "search p50" in text
+
+
+def test_markdown_names_the_models_from_meta():
+    summary = summarize(records(), ITEMS, MANIFEST)
+    same = {"label": "v1", "generator_model": "gemma-x", "judge_model": "gemma-x"}
+    other = {"label": "v1", "generator_model": "gemma-x", "judge_model": "gemini-y"}
+
+    text_same = render_markdown(summary, same, None)
+    text_other = render_markdown(summary, other, None)
+
+    assert "Generator: gemma-x" in text_same
+    assert "judge: gemma-x" in text_same
+    assert "same model" in text_same
+    assert "Generator: gemma-x" in text_other
+    assert "judge: gemini-y" in text_other
+    assert "same model" not in text_other
+    assert "different model" in text_other
