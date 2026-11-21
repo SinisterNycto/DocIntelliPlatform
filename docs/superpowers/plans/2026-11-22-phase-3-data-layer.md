@@ -2,16 +2,17 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Replace v1's LangChain/Jina/PyMuPDF data path with ports and adapters, so that document text lives only in MongoDB, Pinecone holds vectors and opaque IDs only, ingestion is a resumable state machine, deletes self-heal, and the LLM is local (Ollama) by default. Retrieval quality must not regress against the v1 baseline.
+**Goal:** Replace v1's Jina/PyMuPDF/`langchain-pinecone` data path with ports and adapters (LangChain stays behind the ports for splitting, embeddings and chat models), so that document text lives only in MongoDB, Pinecone holds vectors and opaque IDs only, ingestion is a resumable state machine, deletes self-heal, and the LLM is local (Ollama) by default. Retrieval quality must not regress against the v1 baseline.
 
 **Architecture:** `backend/app/ports.py` defines the protocols (`VectorIndex`, `LexicalIndex`, `Embedder`, `LLMProvider`, `Fetcher`) and their value types; `backend/app/adapters/` holds the real implementations; `backend/tests/fakes/` holds in-memory fakes. A cached `Services` container wires adapters from settings and is the single seam tests replace. The worker (sync PyMongo) runs `fetch → extract → chunk → write chunks → embed → upsert → commit` with conditional updates on `(document_id, version)`, and deletion goes through a `deleting` status plus an hourly reconciler. The API's query path embeds, queries Pinecone, then loads chunk text from Mongo and drops anything not in the document's `active_version`.
 
-**Tech Stack:** Python 3.13, FastAPI, PyMongo async + sync, Celery 5 + beat, `pinecone` SDK (direct), `sentence-transformers`, `openai` SDK (OpenAI-compatible, Ollama), `google-genai`, `httpx`, `trafilatura`, `docling`, testcontainers, `mongodb/mongodb-atlas-local` (mongot).
+**Tech Stack:** Python 3.13, FastAPI, PyMongo async + sync, Celery 5 + beat, `pinecone` SDK (direct), LangChain (`langchain-text-splitters`, `langchain-huggingface`, `langchain-openai` for OpenAI-compatible servers and Ollama, `langchain-google-genai`), `httpx`, `trafilatura`, `docling`, testcontainers, `mongodb/mongodb-atlas-local` (mongot).
 
 **Spec:** `docs/roadmap.md` (phase 3), `docs/architecture.md` (§4 data model, §5 flows, §7 interfaces, §8 privacy, §13 open questions, D2, D4–D7, D11, D12, D15, D16)
 
 ## Decisions for this phase
 - **Where:** this worktree's branch `claude/phase-3-446a87`, reset to `revamp` at `8f027fe`. At the end of the phase, `revamp` is fast-forwarded to it with the user's OK (same as phase 2).
+- **LangChain stays, behind the ports (user decision, 2026-11-22; reverses the original D6).** The text splitter, the Hugging Face embeddings and the chat-model clients are LangChain inside our adapters, so the rest of the app only sees the ports and tests use fakes. `langchain-pinecone` goes: `PineconeVectorStore` always writes chunk text into Pinecone metadata, which breaks the privacy guarantee, so the vector store adapter uses the Pinecone SDK directly. Jina and PyMuPDF are removed as planned.
 - **No-regression comparison keeps v1's knobs:** MiniLM (`sentence-transformers/all-MiniLM-L6-v2`), 1000-character chunks with 200 overlap (PDFs chunked per page), chat top 5, condensation with a 5 s timeout, the v1 system prompt and refusal sentence, and v1's double-question history bug (CLAUDE.md, kept for phase 4). Only the plumbing changes. Phase 4 changes the knobs, one measured step at a time.
 - **Answers are plain text.** v1's JSON structured output is dropped (its `sources` field was already ignored); D8's inline citations are phase 4 step 8.
 - **The eval rerun answers and judges with Gemma 4 through the Gemini API** (`LLM_PROVIDER=gemini`), the same models as the v1 baseline, so differences come from the data layer. Ollama is the default for local use and gets a smoke test, not an eval run.
@@ -104,7 +105,7 @@ Answers the three open questions in `architecture.md` §13 before any code depen
 - Produces:
   - Settings: `EMBEDDER_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"`, `PINECONE_INDEX_PREFIX: str = "docintelli-dev"`, `PINECONE_CLOUD: str = "aws"`, `PINECONE_REGION: str = "us-east-1"`. `PINECONE_INDEX_NAME` is removed.
   - `EMBEDDERS: dict[str, tuple[str, int]] = {"sentence-transformers/all-MiniLM-L6-v2": ("minilm-l6", 384)}` in `adapters/embedder.py`; an unknown model raises `ValueError` at startup.
-  - `SentenceTransformerEmbedder(model_name: str)`: model loaded lazily on first embed; `normalize_embeddings=True`; documents embedded in batches of 32.
+  - `HuggingFaceEmbedder(model_name: str)`: wraps `langchain_huggingface.HuggingFaceEmbeddings(model_name=..., encode_kwargs={"normalize_embeddings": True, "batch_size": 32})`, created lazily on first embed.
   - `PineconeIndex(api_key: str, index_name: str, dim: int, cloud: str, region: str, client=None)`: `client` injectable for tests. `upsert` sends batches of 100 and creates the index on first use if it is missing. Metadata keys must be a subset of `ALLOWED_METADATA = frozenset({"document_id", "version", "ordinal"})`, otherwise `ValueError` before any network call. Pinecone 429/5xx and connection errors become `TransientError`. `query` on a missing index returns `[]`.
   - `index_name_for(prefix: str, embedder: Embedder) -> str` returns `f"{prefix}-{embedder.slug}"`.
 
@@ -125,22 +126,23 @@ Answers the three open questions in `architecture.md` §13 before any code depen
 
 **Files:**
 - Create: `backend/app/adapters/llm.py`
-- Modify: `backend/app/core/config.py`, `backend/app/container.py`, `backend/requirements.txt` (`openai`, `google-genai` moved from dev to runtime), `backend/requirements-dev.txt`, `backend/.env.example`
+- Modify: `backend/app/core/config.py`, `backend/app/container.py`, `backend/requirements.txt` (add `langchain-openai`; `langchain-core` and `langchain-google-genai` stay), `backend/.env.example`
 - Test: `backend/tests/test_adapters_llm.py`, `backend/tests/contract/test_llm.py` (marked `llm`)
 
 **Interfaces:**
 - Consumes: `LLMProvider`, `ChatMessage`, `TransientError`.
 - Produces:
   - Settings: `LLM_PROVIDER: Literal["openai_compatible", "gemini"] = "openai_compatible"`, `LLM_BASE_URL: str = "http://localhost:11434/v1"`, `LLM_API_KEY: str = ""` (sent as `"unused"` when empty; Ollama ignores it), `LLM_MODEL` default becomes the Ollama model chosen with the user at plan review, `LLM_TIMEOUT_S: float = 60`. `GEMINI_API_KEY` stays. `LLM_PROVIDER=gemini` without `GEMINI_API_KEY` is a startup error.
-  - `OpenAICompatibleProvider(base_url, api_key, model, http_client: httpx.AsyncClient | None = None)` using `openai.AsyncOpenAI`.
-  - `GeminiProvider(api_key, model, client=None)` using `google.genai.Client(...).aio`. System messages go to `config.system_instruction`, `assistant` becomes role `"model"`. If the Task 4 contract test shows the Gemma model rejects system instructions, prepend the system text to the first user turn instead (and say so in a comment).
+  - Both providers convert `ChatMessage`s to LangChain `SystemMessage` / `HumanMessage` / `AIMessage`; `complete` calls `ainvoke` and returns `.content`, `stream` calls `astream` and yields each chunk's text. Provider rate-limit, 5xx and connection errors become `TransientError`.
+  - `OpenAICompatibleProvider(base_url, api_key, model, timeout_s, http_async_client: httpx.AsyncClient | None = None)` wrapping `langchain_openai.ChatOpenAI(base_url=..., api_key=..., model=..., timeout=timeout_s, max_retries=0, http_async_client=...)`.
+  - `GeminiProvider(api_key, model, timeout_s, chat_model: BaseChatModel | None = None)` wrapping `langchain_google_genai.ChatGoogleGenerativeAI`; `chat_model` is injectable for tests. If the contract test shows the Gemma model rejects system messages, merge the system text into the first human message instead (and say so in a comment).
   - `build_llm(settings) -> LLMProvider`.
 
-- [ ] **Step 1: Write failing tests** (OpenAI-compatible via `httpx.MockTransport`; Gemini via a fake `client.aio.models`):
+- [ ] **Step 1: Write failing tests** (OpenAI-compatible via an `httpx.MockTransport` passed as `http_async_client`; Gemini via an injected fake chat model that records what it receives):
   - `test_openai_complete_sends_messages`: request JSON has `model`, the three messages in order, `max_tokens`, `temperature`; returns the reply's content.
   - `test_openai_stream_yields_deltas`: an SSE body of three `data:` chunks + `[DONE]` yields `["Hel", "lo", "!"]`.
   - `test_openai_503_is_transient`.
-  - `test_gemini_maps_roles`: system → `system_instruction`, assistant → `"model"`.
+  - `test_gemini_maps_roles`: system, user, assistant messages reach the chat model as `SystemMessage`, `HumanMessage`, `AIMessage`, in order.
   - `test_build_llm_requires_gemini_key`.
   - Contract (`-m llm`): `test_real_provider_answers` asks the configured provider "Reply with the single word: pong" and expects `"pong"` in the lowercased reply.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** the suite → PASS; run `-m llm` once with `LLM_PROVIDER=gemini LLM_MODEL=gemma-4-26b-a4b-it` → PASS.
@@ -179,7 +181,7 @@ Answers the three open questions in `architecture.md` §13 before any code depen
   - `ExtractedPage(number: int | None, markdown: str)`, `ExtractedDoc(title: str | None, pages: list[ExtractedPage])` with property `markdown` (pages joined by `"\n\n"`).
   - `UnsupportedContent(Exception)`.
   - `extract(raw: bytes, content_type: str, uri: str) -> ExtractedDoc`, dispatching on: PDF (`application/pdf` or `%PDF-` magic) → docling, one `ExtractedPage` per page with `number` from 1; Markdown/plain text (`text/markdown`, `text/plain`, `text/x-rst`, or a URI path ending in `.md`, `.mdx`, `.rst`, `.txt`) → decoded UTF-8 (BOM stripped, invalid bytes replaced), one page with `number=None`, title from the first `# ` heading; HTML (`text/html`, `application/xhtml+xml`) → `trafilatura.extract(output_format="markdown", include_tables=True, include_links=False)`, title from `trafilatura.extract_metadata`; anything else → `UnsupportedContent`. Raw GitHub `.md` files come back as `text/plain` and must take the Markdown path.
-  - `split_text(text: str, size: int = 1000, overlap: int = 200) -> list[str]`: recursive character splitting with separators `["\n\n", "\n", " ", ""]`, the same semantics as v1's `RecursiveCharacterTextSplitter`.
+  - `split_text(text: str, size: int = 1000, overlap: int = 200) -> list[str]`: `langchain_text_splitters.RecursiveCharacterTextSplitter(chunk_size=size, chunk_overlap=overlap)`, exactly v1's chunker.
   - `ChunkDraft(ordinal: int, text: str, page: int | None)`; `make_chunks(doc: ExtractedDoc) -> list[ChunkDraft]`: splits each page separately (keeps page attribution like v1), drops whitespace-only pieces, numbers ordinals 0..n-1 across the document.
 
 - [ ] **Step 1: Write failing tests:**
@@ -279,7 +281,7 @@ Answers the three open questions in `architecture.md` §13 before any code depen
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** both suites → PASS.
 - [ ] **Step 5: Commit** `feat(api): versioned ingestion endpoints that enqueue off the event loop`
 
-### Task 10: Query path without LangChain
+### Task 10: Query path over the ports
 
 **Files:**
 - Create: `backend/app/rag/retrieval.py`, `backend/app/rag/answer.py`
@@ -305,7 +307,7 @@ Answers the three open questions in `architecture.md` §13 before any code depen
   - `test_source_labels_match_v1`: a URL doc → label and url = the URL; upload page 3 → `"manual.pdf (page 3)"`, url `None`.
   - Port the meaningful `test_rag.py` cases to `test_answer.py` with `ScriptedLLM`: no HTML in answers, structured sources, refusal → empty sources, closing `</document>` stripped, condensation timeout falls back to the raw question (`delay_s=6`), generation failure → the v1 error string, contexts returned.
   - `test_search.py` / `test_chat.py`: same assertions as today, against the `services` fixture instead of a monkeypatched pipeline.
-- [ ] **Step 2: Run** → FAIL. **Step 3: Implement** and delete the old modules (`grep -rn "langchain\|pinecone_store\|get_rag_pipeline" backend/app` → no output). **Step 4: Run** → PASS.
+- [ ] **Step 2: Run** → FAIL. **Step 3: Implement** and delete the old modules (`grep -rn "langchain_pinecone\|pinecone_store\|get_rag_pipeline\|with_structured_output" backend/app` → no output; LangChain imports appear only in `app/adapters/` and `app/ingest/chunking.py`). **Step 4: Run** → PASS.
 - [ ] **Step 5: Commit** `feat(rag): query path over ports, chunk text served from mongo`
 
 ### Task 11: Deletion and the reconciler
@@ -342,11 +344,11 @@ Answers the three open questions in `architecture.md` §13 before any code depen
 - Create: `backend/scripts/check_licenses.sh`
 
 **Interfaces:**
-- Produces: runtime requirements without `langchain-*`, `PyMuPDF`, `requests`; a script that runs `pip-licenses --from=mixed --partial-match --fail-on="GPL;Affero"` over the installed environment and fails on a GPL/AGPL package. If an LGPL package appears, stop and ask the user whether it's acceptable before allowing it explicitly. CI runs it after installing dependencies.
+- Produces: runtime requirements without `langchain-pinecone`, `PyMuPDF`, `requests` (the other LangChain packages stay); a script that runs `pip-licenses --from=mixed --partial-match --fail-on="GPL;Affero"` over the installed environment and fails on a GPL/AGPL package. If an LGPL package appears, stop and ask the user whether it's acceptable before allowing it explicitly. CI runs it after installing dependencies.
 
-- [ ] **Step 1:** Remove the packages from `requirements.txt`, rebuild the venv from scratch (`rm -rf backend/.venv` and repeat Task 1 step 1), and run both suites → PASS. `grep -rniE "langchain|fitz|pymupdf|jina|requests\." backend/app` → no output.
+- [ ] **Step 1:** Remove the packages from `requirements.txt`, rebuild the venv from scratch (`rm -rf backend/.venv` and repeat Task 1 step 1), and run both suites → PASS. `grep -rniE "langchain_pinecone|fitz|pymupdf|jina|requests\." backend/app` → no output.
 - [ ] **Step 2:** Add the script and the CI step; run it locally → exit 0. Run `pip-audit -r requirements.txt` → clean.
-- [ ] **Step 3: Commit** `chore(deps): drop langchain, pymupdf and requests; gate licenses in ci`
+- [ ] **Step 3: Commit** `chore(deps): drop langchain-pinecone, pymupdf and requests; gate licenses in ci`
 
 ### Task 13: docker-compose, mongot and local LLM
 

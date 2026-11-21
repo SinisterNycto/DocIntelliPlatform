@@ -23,11 +23,11 @@ Don't say "because I used Postgres elsewhere." Say:
 | Mongo driver | Motor | PyMongo async | Motor is deprecated |
 | Vector store usage | LangChain wrapper, chunk text stored in Pinecone | Pinecone SDK directly, vectors + IDs only; text in a Mongo `chunks` collection | Privacy; lets the app control IDs and deletes |
 | Lexical search | none | MongoDB `$search` (BM25) fused with dense via RRF | Technical docs are full of exact identifiers |
-| LLM | Gemini only, via LangChain | Provider interface: OpenAI-compatible (Ollama default) + Gemini (`google-genai`) | Local by default; hosted for the public demo |
+| LLM | Gemini only, via LangChain | Provider interface: OpenAI-compatible (Ollama default) + Gemini, on LangChain chat models | Local by default; hosted for the public demo |
 | Extraction | Jina Reader, PyMuPDF plain text | Local fetch + trafilatura; Markdown-preserving PDF extraction | Jina sees every page and can't reach VPN-only docs |
 | Chunking | 1000 characters | Markdown-aware, token-sized, heading path kept | MiniLM silently truncated long chunks |
 | Embedder / reranker | MiniLM, no reranker | Chosen by eval | — |
-| Framework | LangChain | Direct code | Easier to explain and test |
+| Framework | LangChain everywhere, including the vector store | LangChain behind our own interfaces (splitters, embeddings, chat models); no LangChain vector store | Familiar toolkit, while the app controls IDs, metadata and deletes |
 | Tests / CI | none | pytest + testcontainers, GitHub Actions from phase 1 | — |
 
 ## Phases
@@ -62,7 +62,7 @@ Before changing retrieval, measure v1 so the improvements have a starting number
 
 ### Phase 3 — Data layer and privacy
 - Spikes first: docling performance, mongot in dev/CI, Pinecone SDK behaviour (`architecture.md` §13)
-- Ports and adapters (`architecture.md` §7) with fakes; LangChain removed
+- Ports and adapters (`architecture.md` §7) with fakes; LangChain kept behind the ports, `langchain-pinecone` removed
 - `chunks` collection in Mongo; Pinecone holds vectors + IDs only; new index per embedder
 - Local fetching (SSRF-safe, redirects re-checked) + trafilatura; docling for PDFs (PyMuPDF removed, keeping every dependency MIT-compatible)
 - Ingestion state machine with progress, deterministic IDs, version swap, idempotent retries

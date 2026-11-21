@@ -22,7 +22,7 @@ This is the system we are building toward. `docs/roadmap.md` says in what order;
 1. **Plaintext stays home.** Text lives in MongoDB (self-hostable). Pinecone receives only vectors and opaque IDs. The LLM is local by default.
 2. **Every external service sits behind an interface** (§7), so it can be swapped or faked in tests.
 3. **Measure before changing retrieval.** No retrieval change merges without before/after eval numbers.
-4. **Boring and explainable.** No framework we can't explain line by line. LangChain is removed.
+4. **Boring and explainable.** No framework we can't explain line by line. LangChain stays for well-understood building blocks (text splitting, embeddings, chat-model clients) inside our adapters; it never touches the vector store, so it can't put text in Pinecone (D6).
 
 ## 3. System overview
 
@@ -133,9 +133,9 @@ All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes
 |---|---|---|---|
 | `VectorIndex` | `upsert(ns, items)`, `query(ns, vector, top_k, filter)`, `delete_ids(ns, ids)`, `delete_namespace(ns)`, `list_ids(ns, prefix)` | `PineconeIndex` | `InMemoryVectorIndex` (numpy cosine) |
 | `LexicalIndex` | `search(project_id, query, top_k)` | `MongoSearchIndex` (`$search`) | `InMemoryBM25` |
-| `Embedder` | `id`, `dim`, `embed_documents(texts)`, `embed_query(text)` | `SentenceTransformerEmbedder` | `HashEmbedder` (deterministic) |
+| `Embedder` | `id`, `dim`, `embed_documents(texts)`, `embed_query(text)` | `HuggingFaceEmbedder` (LangChain `HuggingFaceEmbeddings`) | `HashEmbedder` (deterministic) |
 | `Reranker` | `rerank(query, texts) -> scores` | `CrossEncoderReranker` | identity |
-| `LLMProvider` | `stream(messages, max_tokens)`, `complete(messages, max_tokens)` | `OpenAICompatibleProvider` (Ollama, vLLM, LM Studio, OpenAI), `GeminiProvider` (`google-genai`) | `ScriptedLLM` |
+| `LLMProvider` | `stream(messages, max_tokens)`, `complete(messages, max_tokens)` | `OpenAICompatibleProvider` (LangChain `ChatOpenAI`: Ollama, vLLM, LM Studio, OpenAI), `GeminiProvider` (LangChain `ChatGoogleGenerativeAI`) | `ScriptedLLM` |
 | `Fetcher` | `fetch(url) -> FetchResult` | `HttpFetcher` (+ optional `BrowserFetcher`, Playwright) | dict-backed |
 | `Extractor` | `extract(raw, content_type, uri) -> ExtractedDoc(markdown, title, pages)` | HTML: `trafilatura`; PDF: `docling` (D16); Markdown: passthrough | — |
 
@@ -197,8 +197,8 @@ Quality targets are goals; phase 2 records the v1 baseline and phase 4 reports w
 | D2 | Pinecone for dense retrieval, **vectors + opaque IDs only** | Pinecone with text in metadata (v1); MongoDB Vector Search | Serverless, no ANN memory pressure on the system of record, namespace-per-tenant isolation; storing no text keeps principle 1 | Air-gapped requirement → self-hosted `VectorIndex` |
 | D3 | Hybrid = Pinecone dense + MongoDB `$search` BM25, fused with RRF in the app | Pinecone Documents API full-text (text must live in Pinecone); Pinecone sparse-dense (hashed bag-of-words leaves the infra; score weighting needs tuning); legacy Mongo `$text` (weaker scoring) | Text stays home; RRF needs no score normalization; BM25 handles exact identifiers that dense models miss | Eval shows hybrid adds < 2 points recall |
 | D4 | Deterministic chunk IDs `{doc}:{version}:{ordinal}` + version swap | Random UUIDs; delete-then-insert | Idempotent retries, zero-downtime re-ingest, prefix listing for cleanup | — |
-| D5 | Two LLM adapters: OpenAI-compatible + Gemini (`google-genai`) | One adapter per vendor; LangChain | Ollama, vLLM, LM Studio and OpenAI all speak the OpenAI API; `google-generativeai` is deprecated | — |
-| D6 | Remove LangChain | Keep it | Used for one splitter and two calls; direct code is clearer and easier to test | — |
+| D5 | Two LLM adapters: OpenAI-compatible + Gemini, both on LangChain chat models | One adapter per vendor; raw vendor SDKs | Ollama, vLLM, LM Studio and OpenAI all speak the OpenAI API; `google-generativeai` is deprecated | — |
+| D6 | Keep LangChain behind the ports (splitters, embeddings, chat models); drop `langchain-pinecone` (user decision, 2026-11-22; originally "remove LangChain") | Remove LangChain entirely; keep the LangChain Pinecone store | A familiar, widely used toolkit with solid splitters and chat clients; behind our own interfaces it stays swappable and testable with fakes. `PineconeVectorStore` always stores chunk text in metadata, which breaks principle 1, so the vector adapter uses the Pinecone SDK directly | A LangChain upgrade breaks an adapter, or its abstractions block a phase 4 change (e.g. streaming citations) |
 | D7 | Models in-process | Separate inference service (e.g. TEI) | Simplest; TEI CPU images are awkward on arm64 | Memory or p95 targets missed |
 | D8 | Inline `[n]` citations, validated after streaming | JSON structured output (v1) | Streams naturally; invalid markers are dropped; the `grounded` flag replaces the v1 "not found" string check | — |
 | D9 | Chat over SSE via `fetch` streaming (POST + Authorization header) | WebSockets; `EventSource` | One-way stream is enough; `EventSource` can't send auth headers | — |
