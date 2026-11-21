@@ -1,0 +1,26 @@
+"""Request bodies. Unknown fields are rejected so clients can't smuggle e.g. `user_id`."""
+
+from typing import Annotated
+
+from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, UrlConstraints
+
+
+class ProjectCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=100)
+    description: str = Field(default="", max_length=500)
+
+
+class UrlIngestRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: str
+    url: Annotated[AnyHttpUrl, UrlConstraints(max_length=2048)]
+
+
+class ChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    project_id: str
+    content: str = Field(min_length=1, max_length=4000)

@@ -6,6 +6,7 @@ import fitz  # PyMuPDF
 from app.tasks.celery_app import celery_app
 from app.rag import pipeline
 from app.core.config import settings
+from app.core.net import assert_public_http_url
 from bson import ObjectId
 import logging
 import pymongo
@@ -30,7 +31,9 @@ def process_website_task(doc_id: str, project_id: str, url: str):
     
     try:
         update_doc_status(doc_id, "processing")
-        
+        # Re-check at fetch time: DNS may have changed since the API accepted the URL.
+        assert_public_http_url(url)
+
         jina_url = f"https://r.jina.ai/{url}"
         response = requests.get(jina_url, timeout=30)
         response.raise_for_status()

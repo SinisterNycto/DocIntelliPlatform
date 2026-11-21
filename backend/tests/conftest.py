@@ -86,3 +86,14 @@ def login(app):
         app.dependency_overrides[get_current_user] = lambda: user_id
 
     return _login
+
+
+@pytest.fixture(autouse=True)
+def celery_tasks(monkeypatch):
+    """Never enqueue real Celery jobs (that would need a broker); record calls instead."""
+    from app.api import documents
+
+    website, pdf = MagicMock(), MagicMock()
+    monkeypatch.setattr(documents, "process_website_task", website)
+    monkeypatch.setattr(documents, "process_pdf_task", pdf)
+    return type("CeleryTasks", (), {"website": website, "pdf": pdf})
