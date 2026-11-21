@@ -34,6 +34,11 @@ jobs:
         run: ruff format --check .
       - name: Tests (real MongoDB and Redis via testcontainers)
         run: pytest -q
+      - name: Lint eval harness
+        run: ruff check ../eval && ruff format --check ../eval
+      - name: Eval harness tests
+        working-directory: eval
+        run: pytest -q
       - name: Dependency audit
         run: pip-audit -r requirements.txt --progress-spinner off
 

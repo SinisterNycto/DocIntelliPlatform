@@ -20,6 +20,8 @@ __pycache__/
 backend/data/
 .pytest_cache/
 .superpowers/
+eval/.state.json
+eval/.cache/
 
 # Frontend
 node_modules/

@@ -1,0 +1,5 @@
+extend = "../backend/ruff.toml"
+
+[lint.per-file-ignores]
+# Tests use asserts and fake secrets by design (paths here are relative to eval/).
+"tests/**" = ["S101", "S105", "S106", "S603"]
