@@ -18,7 +18,7 @@ Privacy-first RAG documentation assistant. Being rebuilt as v2 on branch **`reva
 | Phase | State | Notes |
 |---|---|---|
 | 1 Security & foundations | **complete** (2026-11-21) | plan: `docs/superpowers/plans/2026-11-21-phase-1-security.md`; threat model: `docs/security.md`; 94 tests, ruff, pip-audit and npm audit clean |
-| 2 Eval suite + v1 baseline | **complete** (2026-11-22) | plan: `docs/superpowers/plans/2026-11-21-phase-2-eval.md`; harness and docs in `eval/`; baselines in `eval/results/v1/` (Gemma 4 answers + Gemma 4 judge: recall@5 0.91, MRR 0.73, correctness 0.83, faithfulness 0.97, refusal accuracy 1.00, false refusals 15%) and `eval/results/v1-retrieval/` (no LLM); work is on branch `phase-2-eval`; 243 eval + 117 backend tests, ruff clean; judge was **not** hand-checked |
+| 2 Eval suite + v1 baseline | **complete** (2026-11-22) | plan: `docs/superpowers/plans/2026-11-21-phase-2-eval.md`; harness and docs in `eval/`; baselines in `eval/results/v1/` (Gemma 4 answers + Gemma 4 judge: recall@5 0.91, MRR 0.73, correctness 0.83, faithfulness 0.97, refusal accuracy 1.00, false refusals 15%) and `eval/results/v1-retrieval/` (no LLM); merged into `revamp`; 243 eval + 117 backend tests, ruff clean; judge was **not** hand-checked |
 | 3 Data layer & privacy | not started | |
 | 4 Retrieval quality | not started | |
 | 5 Product backend | not started | |
@@ -26,7 +26,7 @@ Privacy-first RAG documentation assistant. Being rebuilt as v2 on branch **`reva
 | 7 Enterprise depth | not started | |
 | 8 Ship | not started | |
 
-**Next action:** with the user's OK, fast-forward `revamp` to `phase-2-eval` (the branch lives in the worktree `.claude/worktrees/nifty-hamilton-14ea94`; then delete that branch, its `claude/…` twin and the worktree). Phase 3 starts in a new chat: write its plan first.
+**Next action:** phase 3 starts in a new chat: write its plan first. Optional cleanup of phase 2 leftovers (ask the user first): `make eval-teardown`, then delete the worktree `.claude/worktrees/nifty-hamilton-14ea94` and the branches `phase-2-eval` and `claude/nifty-hamilton-14ea94`.
 
 ### Phase 2 notes
 - **Free-tier LLM limits drive the baseline.** The user's free Gemini key allows only 20 requests/day for `gemini-2.5-flash` (one run needs ~385). The baseline answers and judges with `gemma-4-26b-a4b-it` (30 req/min, 16K tokens/min, 14.4K req/day). v1's model is now the `LLM_MODEL` setting (default unchanged); `make eval-up` sets it from `GEN_MODEL`, the judge uses `JUDGE_MODEL`, and both names are recorded in `meta.json`. The user wants no paid services. Phase 3's local Ollama model removes the quota problem.
