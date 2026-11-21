@@ -1,82 +1,121 @@
 # DocIntelli v2 — Revamp Roadmap
 
-Branch: `revamp` (main stays untouched and keeps serving the current demo until phase 7).
+Branch: `revamp`. Main stays untouched and keeps serving the current demo until phase 8.
+Target design: `docs/architecture.md`. Each phase gets its own detailed plan in `docs/superpowers/plans/`, written right before the phase starts, because its details depend on what earlier phases learn.
 
 ## Decision: level up this project, don't start a new one
+- The idea is sound, and the skeleton (FastAPI + Celery + React + Clerk + MongoDB + Pinecone, one namespace per project) is the right shape. A new project would rebuild the same skeleton.
+- What's missing is depth: privacy that's actually true, measured retrieval quality, security, operability, polish.
+- The revamp itself is the interview story: "here's v1, here's what was wrong, here are the numbers after each fix."
 
-- The idea is fine and the skeleton (FastAPI + Celery + React + Clerk, one namespace per project) is the right shape. A new project would rebuild the same skeleton and land at the same place.
-- What's missing is depth, not breadth: privacy that is actually true, measured retrieval quality, security, and polish. Those are exactly what a revamp adds.
-- A revamp gives a better interview story than a fresh repo: "here is v1, here is what was wrong with it, here are the numbers after I fixed it."
+## The pitch we're building toward
+> A privacy-first documentation assistant. Document text never leaves your infrastructure: MongoDB holds the text, Pinecone holds only vectors, and the LLM runs locally by default. Answers stream with chunk-level citations, and retrieval quality is tracked by an eval suite: v1 scored X, v2 scores Y.
 
-## The one-line pitch we're building toward
+### Why MongoDB + Pinecone (how to answer "why not pgvector?")
+Don't say "because I used Postgres elsewhere." Say:
+- **MongoDB** is the system of record: a flexible schema for heterogeneous sources (pages, PDFs, repos), self-hostable, and its search engine (mongot) gives BM25 full-text search for the lexical half of hybrid retrieval.
+- **Pinecone** does dense retrieval: serverless, a namespace per tenant, and no vector-index memory load on the system of record. It stores **vectors and opaque IDs only**, so the vector provider never sees document text.
+- The cost is two systems to keep consistent. Deterministic chunk IDs, version swaps and a reconciler handle that (`architecture.md` §5). Being able to explain that trade-off is a strength in an interview.
 
-> A self-hostable documentation assistant: `docker compose up` runs fully offline (local LLM, local embeddings, Postgres + pgvector), answers are grounded with chunk-level citations, and retrieval quality is measured by an eval suite in CI.
-
-## Stack decisions
-
-| Keep | Change | Why |
-|---|---|---|
-| FastAPI, Celery + Redis, React + Vite + TS, Clerk | — | Already the right tools; rewriting them adds nothing to the story |
-| — | MongoDB + Pinecone → **Postgres + pgvector** | Pinecone stores chunk plaintext in a third-party cloud (contradicts the pitch); one DB gives transactional deletes, native full-text search for hybrid retrieval, and one fewer service |
-| — | Gemini-only → **LLM provider interface**, Ollama default, Gemini/OpenAI-compatible optional | Makes "runs fully offline" true while keeping a fast hosted option for the public demo |
-| — | Jina Reader → **local extraction** (trafilatura; Playwright fallback for SPAs) | Jina sees every ingested page and can't reach VPN-only docs |
-| — | PyMuPDF plain text → **pymupdf4llm** | Keeps headings, tables and code blocks for structure-aware chunking |
-| — | all-MiniLM-L6-v2 → **bge-small-en-v1.5** (decided by eval in phase 3) | MiniLM is weak on code/identifiers and truncates at 256 tokens |
-| — | LangChain → **direct SDK calls** | Only used for one splitter and two LLM calls; plain code is easier to explain line by line |
+## Stack changes
+| Area | v1 | v2 | Why |
+|---|---|---|---|
+| Mongo driver | Motor | PyMongo async | Motor is deprecated |
+| Vector store usage | LangChain wrapper, chunk text stored in Pinecone | Pinecone SDK directly, vectors + IDs only; text in a Mongo `chunks` collection | Privacy; lets the app control IDs and deletes |
+| Lexical search | none | MongoDB `$search` (BM25) fused with dense via RRF | Technical docs are full of exact identifiers |
+| LLM | Gemini only, via LangChain | Provider interface: OpenAI-compatible (Ollama default) + Gemini (`google-genai`) | Local by default; hosted for the public demo |
+| Extraction | Jina Reader, PyMuPDF plain text | Local fetch + trafilatura; Markdown-preserving PDF extraction | Jina sees every page and can't reach VPN-only docs |
+| Chunking | 1000 characters | Markdown-aware, token-sized, heading path kept | MiniLM silently truncated long chunks |
+| Embedder / reranker | MiniLM, no reranker | Chosen by eval | — |
+| Framework | LangChain | Direct code | Easier to explain and test |
+| Tests / CI | none | pytest + testcontainers, GitHub Actions from phase 1 | — |
 
 ## Phases
+Every phase: tests first, small lowercase commits as we go, and a working app at the end.
 
-Each phase ends with working software, its own tests, and small lowercase commits along the way.
+### Phase 1 — Security and foundations
+*Plan: `docs/superpowers/plans/2026-11-21-phase-1-security.md`*
+Done first because it hardens the API layer that every later phase builds on, and it creates the test setup and CI that every later phase relies on.
+- Test harness against real MongoDB and Redis (testcontainers); switch to PyMongo async
+- Remove the deploy hacks, committed FAISS pickles, dead code and unused dependencies
+- Harden JWT checks; typed request schemas; one ownership check; SSRF guard
+- Harden uploads and fix the docker-compose PDF bug; rate limits and quotas
+- Security headers, generic errors, DB ports not exposed
+- Sanitized markdown in the UI; structured sources; fake trace removed
+- Secret scan, dependency audit, `docs/security.md`
+- Ruff + GitHub Actions CI
 
-### Phase 1 — Security & hygiene *(detailed plan: `docs/superpowers/plans/2026-11-21-phase-1-security.md`)*
-First because almost all of it lives in the API layer, which survives the storage swap in phase 2, and because it adds the test harness every later phase relies on.
-- Test harness (pytest, dependency overrides, lazy model loading)
-- Remove deploy hacks, committed FAISS pickles, dead code, unused deps
-- JWT hardening (JWKS rotation, `azp` check, no error leakage)
-- Typed request schemas, a single ownership dependency (404 not 403), SSRF guard for URL ingestion
-- Upload hardening (size cap, magic bytes, safe paths) + fix the PDF bug in docker-compose
-- Per-user rate limits and quotas
-- CORS/security headers, generic error handler, DB ports not exposed, config validation
-- Raw-HTML rendering removed from the UI; sources returned as structured data; fake pipeline trace removed
-- Secret scan of history + dependency audit
+**Done when:** all tests pass in CI, the app works end to end in docker-compose, and `docs/security.md` exists.
 
-### Phase 2 — Storage & privacy: make the pitch true
-- Postgres + pgvector schema (`users`, `projects`, `documents`, `chunks`, `messages`) with Alembic migrations; MongoDB and Pinecone removed
-- `LLMProvider` interface: `OllamaProvider` (default), `GeminiProvider`; selected by config
-- Local extraction for URLs and PDFs (no Jina)
-- `docker compose up` runs with zero external API keys except Clerk
-- Ingestion idempotency (content hash), delete by `document_id`, partial-failure cleanup, Celery retries
+### Phase 2 — Measurement: eval suite and v1 baseline
+Before changing retrieval, measure v1 so the improvements have a starting number.
+- `POST /api/projects/{id}/search` returns ranked chunks (also reused by MCP later)
+- Three corpora:
+  - a public Markdown/HTML doc site
+  - a long technical PDF
+  - a **fictional company handbook and runbooks** the LLM can't have memorized
+- 80–100 questions labelled with evidence quotes: single-hop, multi-hop, unanswerable, multi-turn
+- Black-box harness over HTTP reports recall@k, MRR, faithfulness, answer correctness, refusal accuracy, citation precision and p50/p95 latency. An LLM judge is spot-checked by hand on 20 items and the agreement is reported.
+- v1 baseline committed to `eval/results/`
 
-### Phase 3 — Retrieval quality, measured
-Eval first, then every change is justified by numbers.
-1. Eval harness: 60–100 questions over 2–3 real doc sets (human-written, multi-hop, unanswerable); runs the **production** pipeline at the production `k`; reports recall@5, MRR, faithfulness, answer correctness, "correctly refused" rate, p50/p95 latency
-2. Baseline v1 numbers recorded
-3. Structure-aware, token-sized chunking (headings path kept as metadata, code blocks never split)
-4. Embedder comparison (MiniLM vs bge-small vs nomic) → pick by eval
-5. Hybrid search (pgvector + Postgres full-text, fused with reciprocal rank fusion)
-6. Cross-encoder reranker (bge-reranker-base)
-7. Chunk-ID citations: model returns the IDs it used; answers carry inline `[1]` markers; "not found" becomes a structured flag
-8. Results table (before/after per step) committed to the README
+**Done when:** `make eval` produces a results table for v1.
 
-### Phase 4 — Product backend
-- Streaming answers over Server-Sent Events
-- Multiple chat threads per project
-- Ingestion: whole-site crawl from sitemap, Git/Markdown repo ingestion, scheduled re-sync with change detection
-- Thumbs up/down feedback stored per answer (feeds the eval set)
+### Phase 3 — Data layer and privacy
+- Spikes first: PDF extractor and license (`architecture.md` §13), mongot in dev/CI, Pinecone SDK behaviour
+- Ports and adapters (`architecture.md` §7) with fakes; LangChain removed
+- `chunks` collection in Mongo; Pinecone holds vectors + IDs only; new index per embedder
+- Local fetching (SSRF-safe, redirects re-checked) + trafilatura; new PDF extractor
+- Ingestion state machine with progress, deterministic IDs, version swap, idempotent retries
+- Deletion through the `deleting` state + hourly reconciler (Celery beat)
+- LLM providers: OpenAI-compatible (Ollama default) and Gemini; switched by config
+- docker-compose: mongot-enabled MongoDB, worker queues, Ollama documented as a native host install on macOS
 
-### Phase 5 — Frontend rebuild (using your frontend skills)
-After phase 4 so the UI is built against stable API contracts (streaming, citations, threads).
-- Design system and new landing page
-- Workspace UI: document list with live ingestion progress, chat with streaming, citation chips that open the exact source snippet
-- Empty, loading and error states; accessibility; mobile layout
+**Done when:** eval rerun shows no regression vs v1, and a privacy check confirms no chunk text in Pinecone metadata.
 
-### Phase 6 — Enterprise depth
-- Organizations and teams; per-document access control enforced as a retrieval filter (users only get answers from docs they can see)
-- MCP server exposing project search, so internal docs are usable from IDE agents
-- Observability: per-stage latency, tokens, retrieved chunks per query (OpenTelemetry + self-hosted Langfuse); audit log
+### Phase 4 — Retrieval quality, measured
+Each step is kept only if eval improves:
+1. Structure-aware, token-sized chunking with heading context
+2. Embedder comparison
+3. Hybrid: mongot BM25 + dense, fused with RRF
+4. Cross-encoder reranker (within the latency budget)
+5. Context window size and neighbouring chunks
+6. Condensation strategy for multi-turn questions
+7. Generator comparison (local models vs Gemini)
+8. Inline `[n]` citations, validated after generation, with a `grounded` flag
 
-### Phase 7 — Ship
-- GitHub Actions: lint, type check, tests, eval regression gate
-- Real deployment (single VPS or Fly.io with compose), public demo using the hosted LLM provider
-- README rewrite: architecture diagram, eval table, demo GIF, "run it offline in one command"
-- Merge `revamp` into main; clean up the old "bypass" commit messages on main (needs a force push — your call at that time)
+**Done when:** the README has a before/after table for every step, with honest numbers, including steps that didn't help.
+
+### Phase 5 — Product backend
+- Streaming answers over SSE (`retrieval`, `token`, `citations`, `done`, `error` events)
+- Chat threads (several per project)
+- Sources: crawl a whole site from its sitemap (robots.txt respected, page cap), Git repo ingestion, Markdown uploads, scheduled re-sync that skips unchanged pages by content hash
+- Query traces stored per answer; thumbs up/down feedback (bad answers feed the eval set)
+- OpenAPI schema cleaned up for type generation
+
+**Done when:** every API the new frontend needs exists, is typed and is tested.
+
+### Phase 6 — Frontend rebuild (using your frontend skills)
+After phase 5, so the UI is built against stable contracts.
+- Design system, landing page, sign-in
+- Workspace: sources panel with live ingestion progress, streaming chat, citation chips that open the exact source passage
+- **Retrieval inspector:** the real pipeline trace per answer (candidates, ranks, rerank scores, timings), replacing v1's fake trace
+- Eval dashboard page showing the committed results
+- Typed API client generated from OpenAPI; empty, loading and error states; accessibility; mobile layout
+- Vitest component tests + one Playwright smoke test
+
+### Phase 7 — Enterprise depth
+- Clerk Organizations: org-owned projects, admin/member roles
+- MCP server (`/mcp`) exposing project search and document fetch, authenticated with hashed, scoped, revocable personal API tokens
+- OpenTelemetry traces and metrics; audit log of admin actions
+- Stretch: per-document access control enforced as a Pinecone metadata filter
+
+### Phase 8 — Ship
+- Deploy:
+  - API, worker, Redis and Caddy (TLS) on one small VPS
+  - MongoDB Atlas M0 (search included) for the demo
+  - Pinecone serverless free tier
+  - Gemini as the demo LLM
+  - frontend on Vercel
+- Seeded read-only demo workspace so recruiters can try it in 30 seconds
+- README rewrite: architecture diagram, eval table, demo GIF, "run it privately with one command"
+- Merge `revamp` into main; add a LICENSE; clean up the old "bypass" commit messages on main (needs a force push — your call then)

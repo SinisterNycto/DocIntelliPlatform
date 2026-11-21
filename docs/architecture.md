@@ -1,0 +1,216 @@
+# DocIntelli v2 — Target Architecture
+
+This is the system we are building toward. `docs/roadmap.md` says in what order; each phase gets its own detailed plan in `docs/superpowers/plans/` right before it starts.
+
+## 1. Goals and non-goals
+
+**Goals**
+- Answer questions over a team's private documentation with grounded, clickable, chunk-level citations.
+- Privacy by design: document text never leaves infrastructure you control (§8).
+- Retrieval quality that is measured, not claimed: an eval suite whose numbers appear in the README.
+- Multi-tenant: projects isolated per user, later per organization with roles.
+- Operable: idempotent ingestion, self-healing deletes, real traces of every answer.
+
+**Non-goals**
+- A general web crawler or search engine.
+- Fine-tuning models.
+- Real-time collaborative editing of documents.
+- Supporting every file format. Scope: web pages, PDFs, Markdown/MDX/RST, Git repos.
+
+## 2. Principles
+
+1. **Plaintext stays home.** Text lives in MongoDB (self-hostable). Pinecone receives only vectors and opaque IDs. The LLM is local by default.
+2. **Every external service sits behind an interface** (§7), so it can be swapped or faked in tests.
+3. **Measure before changing retrieval.** No retrieval change merges without before/after eval numbers.
+4. **Boring and explainable.** No framework we can't explain line by line. LangChain is removed.
+
+## 3. System overview
+
+```mermaid
+flowchart LR
+  subgraph Browser
+    FE[React app]
+  end
+  FE -- Clerk session JWT --> API
+  FE <-- SSE token stream --> API
+  Clerk[(Clerk)] -. JWKS .-> API
+
+  subgraph Your infrastructure
+    API[FastAPI api]
+    W[Celery worker + beat]
+    R[(Redis<br/>broker, rate limits)]
+    M[(MongoDB 8.2+<br/>system of record<br/>+ mongot full-text)]
+    LLM[LLM runtime<br/>Ollama / vLLM]
+    API --> R
+    W --> R
+    API --> M
+    W --> M
+    API --> LLM
+  end
+
+  API -- query vector --> P[(Pinecone<br/>vectors + IDs only)]
+  W -- upsert vectors --> P
+  W -- fetch pages --> Web((Doc sites / Git))
+  API -. optional hosted LLM .-> G[(Gemini / OpenAI-compatible)]
+```
+
+| Component | Responsibility |
+|---|---|
+| **api** (FastAPI) | Auth, authorization, rate limits, CRUD, the query pipeline, SSE streaming, `/search` for eval and MCP, `/mcp` (phase 7) |
+| **worker** (Celery) | Ingestion pipeline, deletion, re-sync, reconciliation (Celery beat) |
+| **MongoDB** | System of record: projects, documents, chunk text, threads, messages, traces. Lexical search through mongot (`$search`, BM25) |
+| **Pinecone** | Dense vector retrieval. One namespace per project |
+| **Redis** | Celery broker, rate-limit counters |
+| **LLM runtime** | Ollama on the host by default (on macOS it must run natively; Docker on Mac has no GPU access). Any OpenAI-compatible server works |
+| **Clerk** | Identity: users now, organizations and roles in phase 7 |
+
+## 4. Data model
+
+### MongoDB collections
+
+| Collection | Key fields | Indexes |
+|---|---|---|
+| `projects` | `owner_id`, `org_id?`, `name`, `description`, `embedder_id`, `stats{documents,chunks}`, `created_at` | `(owner_id, created_at)`, `(org_id)` |
+| `sources` *(phase 5)* | `project_id`, `type: url\|sitemap\|git\|upload`, `config{…}`, `sync{schedule,last_synced_at,status}` | `(project_id)` |
+| `documents` | `project_id`, `source_id?`, `uri`, `title`, `content_hash`, `version`, `active_version`, `status`, `progress{done,total}`, `error{code,message}`, `chunk_count`, `bytes`, timestamps | `(project_id, status)`, unique `(project_id, uri)` |
+| `chunks` | `_id = "{document_id}:{version}:{ordinal}"`, `project_id`, `document_id`, `version`, `ordinal`, `text`, `heading_path[]`, `page?`, `anchor?`, `token_count` | `(document_id, version)`; mongot search index on `text` with `project_id` as a filter field |
+| `threads` *(phase 5)* | `project_id`, `user_id`, `title`, timestamps | `(project_id, user_id, updated_at)` |
+| `messages` | `thread_id`, `project_id`, `user_id`, `role`, `content`, `citations[{n,chunk_id,document_id,label,url,page}]`, `grounded`, `trace_id`, `feedback?{rating,comment}`, `created_at` | `(thread_id, created_at)` |
+| `query_traces` | `message_id`, `project_id`, `timings{condense,embed,dense,lexical,fuse,fetch,rerank,ttft,total}`, `candidates[{chunk_id,dense_rank,lexical_rank,rrf,rerank_score}]`, `models{llm,embedder,reranker}`, `tokens{in,out}` | `(project_id, created_at)`, TTL 30 days |
+| `api_tokens` *(phase 7)* | `user_id`, `name`, `prefix`, `sha256_hash`, `scopes[]`, `last_used_at`, `revoked_at` | unique `(prefix)` |
+
+`documents.status` is a state machine: `queued → fetching → parsing → embedding → indexing → ready`, with `failed` reachable from any working state and `deleting` reachable from any state.
+
+### Pinecone layout
+- One serverless dense index per environment and embedder: `docintelli-{env}-{embedder_slug}` (cosine, dimension from the embedder). Changing the embedder means a new index plus a background re-embed, so the old index keeps serving until the switch.
+- Namespace = `project_id`. Record ID = chunk ID. Metadata: `document_id`, `version`, `ordinal`. In phase 7, add the access-control fields used as filters.
+- **No text, titles or URLs** in Pinecone. URLs can leak internal hostnames.
+
+## 5. Flows
+
+### Ingestion
+1. The API validates the request (SSRF guard, size limits, quotas), upserts the `documents` row (`queued`, `version + 1`) and enqueues `ingest_document(document_id, version)`.
+2. The worker runs: fetch (httpx; SSRF re-checked on every redirect; timeouts; byte cap) → extract to Markdown (§7 `Extractor`) → structure-aware chunking → write `chunks` for this version → embed in batches → upsert to Pinecone in batches of 100. `progress` is updated after every stage and batch.
+3. Commit with a conditional update: set `active_version = version` and `status = ready` **only if** the status isn't `deleting` and `version` is still the latest. Then enqueue deletion of the previous version's vectors and chunks.
+4. Idempotency comes from deterministic IDs: re-running a task overwrites the same records. If `content_hash` is unchanged on re-sync, the document is skipped.
+5. Celery: `acks_late`, a time limit per task, retries with exponential backoff for network errors only, and separate `ingest` and `maintenance` queues.
+
+### Query (one chat turn)
+1. Auth → rate limit → load the thread's last N turns.
+2. If there is history, condense it into a standalone question (fast model, 3 s timeout, falls back to the raw question).
+3. In parallel: embed the query → Pinecone dense top 40, and mongot `$search` BM25 top 40 filtered to the project.
+4. Fuse with reciprocal rank fusion (k = 60). Fetch chunk texts from Mongo. **Drop chunks whose `version != active_version` or whose document is `deleting`**; this makes re-ingest and delete invisible to readers.
+5. Cross-encoder rerank → top 6. Optionally add neighbouring chunks (decided by eval).
+6. Prompt: chunks wrapped as `<document index="n">`, marked as untrusted data, with an instruction to cite `[n]` inline or answer with the refusal sentinel.
+7. Stream over SSE with these events: `retrieval` (source list), `token`, `citations` (validated markers mapped to chunk IDs; unknown markers dropped), `done` (`grounded` flag, `message_id`), `error`.
+8. Persist the message and its `query_trace`.
+
+### Deletion and reconciliation
+- Delete document: set `status = deleting` (it disappears from answers immediately) → the worker deletes vectors by the chunk IDs in Mongo, falling back to Pinecone `list(prefix="{document_id}:")` → delete chunks → delete the document.
+- Delete project: the same per document, then `delete_namespace`.
+- Hourly reconciler (Celery beat):
+  - documents stuck in a working state for more than 30 min → retried or marked `failed`
+  - `deleting` documents → deletion resumed
+  - namespaces of projects that no longer exist → dropped
+
+## 6. Retrieval pipeline decisions to be made by eval (phase 4)
+
+| Knob | Candidates |
+|---|---|
+| Chunking | Markdown-aware sections; code fences kept whole; 256 / 384 / 512 tokens measured with the embedder's tokenizer; 10–15 % overlap; heading path prepended to the embedded text |
+| Embedder | `all-MiniLM-L6-v2` (v1 baseline), `bge-small-en-v1.5`, `nomic-embed-text-v1.5`, `snowflake-arctic-embed-s` |
+| Lexical | none vs mongot BM25 (standard analyzer vs one tuned for code identifiers) |
+| Reranker | none, `cross-encoder/ms-marco-MiniLM-L-6-v2`, `bge-reranker-base` (latency budget §11) |
+| Context | top 4 / 6 / 8, with and without neighbouring chunks |
+| Condensation | LLM rewrite vs embedding the last turn + question |
+| Generator | current 7–14B instruct models in Ollama vs Gemini Flash (quality vs latency) |
+
+## 7. Internal interfaces
+
+All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes in `backend/tests/fakes/`.
+
+| Protocol | Methods | Real implementations | Test fake |
+|---|---|---|---|
+| `VectorIndex` | `upsert(ns, items)`, `query(ns, vector, top_k, filter)`, `delete_ids(ns, ids)`, `delete_namespace(ns)`, `list_ids(ns, prefix)` | `PineconeIndex` | `InMemoryVectorIndex` (numpy cosine) |
+| `LexicalIndex` | `search(project_id, query, top_k)` | `MongoSearchIndex` (`$search`) | `InMemoryBM25` |
+| `Embedder` | `id`, `dim`, `embed_documents(texts)`, `embed_query(text)` | `SentenceTransformerEmbedder` | `HashEmbedder` (deterministic) |
+| `Reranker` | `rerank(query, texts) -> scores` | `CrossEncoderReranker` | identity |
+| `LLMProvider` | `stream(messages, max_tokens)`, `complete(messages, max_tokens)` | `OpenAICompatibleProvider` (Ollama, vLLM, LM Studio, OpenAI), `GeminiProvider` (`google-genai`) | `ScriptedLLM` |
+| `Fetcher` | `fetch(url) -> FetchResult` | `HttpFetcher` (+ optional `BrowserFetcher`, Playwright) | dict-backed |
+| `Extractor` | `extract(raw, content_type, uri) -> ExtractedDoc(markdown, title, pages)` | HTML: `trafilatura`; PDF: decided in phase 3 (§13); Markdown: passthrough | — |
+
+Models run in-process (api: embedder + reranker; worker: embedder). If memory or latency measurements show a problem, they move to a dedicated inference service; the interfaces don't change.
+
+## 8. Privacy model
+
+| Data | Private profile (default) | Demo profile (public deploy) |
+|---|---|---|
+| Raw documents and chunk text | MongoDB, self-hosted | MongoDB Atlas (public sample docs only) |
+| Document URLs and titles | MongoDB only | same |
+| Embeddings and query vectors | Pinecone | Pinecone |
+| Questions + retrieved chunks | Local LLM | Gemini |
+| Page fetches | Directly from the worker | same |
+| Identity (email) | Clerk | Clerk |
+
+**Residual risks we state openly:** embeddings are partially invertible (research such as vec2text recovers text from some embedding models), so Pinecone holds *derived* data, not nothing. Clerk sees user emails. For an air-gapped deployment, swap `PineconeIndex` for a self-hosted `VectorIndex`; that is a one-adapter change.
+
+## 9. Security model
+Summary here; full threat model in `docs/security.md` (phase 1, task 9).
+- Clerk JWT checks: RS256 only, issuer, `azp`, expiry; JWKS rotation handled.
+- Every project-scoped route goes through one ownership dependency (404 for missing and foreign projects alike).
+- SSRF guard at the API and again before every fetch and redirect.
+- Upload size cap and `%PDF-` magic check; files never stored under user-supplied names.
+- Per-user rate limits and quotas.
+- Retrieved text and LLM output treated as untrusted: delimited in prompts, markdown sanitized in the UI.
+- Security headers, generic 500s, no database ports exposed, config validated at startup in production.
+- Phase 7: hashed, scoped, revocable API tokens for MCP.
+
+## 10. Testing strategy
+
+| Layer | Tooling | Runs |
+|---|---|---|
+| Unit | pytest with fakes from §7 | every push |
+| Integration | real MongoDB and Redis via testcontainers; `InMemoryVectorIndex` for Pinecone | every push (CI runners have Docker) |
+| Pinecone contract | `pytest -m pinecone` against a dedicated test index in a separate Pinecone project (Pinecone Local reached end of life in Oct 2026) | manually + nightly in CI with a secret |
+| Eval | black-box over HTTP (`/search`, chat); see `eval/README.md` (phase 2) | retrieval subset in CI as a regression gate; full run manually, results committed |
+| Frontend | Vitest + Testing Library; one Playwright smoke test (sign in → create project → ingest → ask → citation opens) | every push / pre-release |
+
+## 11. Non-functional targets
+
+| Metric | Target |
+|---|---|
+| Retrieval stage (embed + dense ∥ lexical + fetch + rerank), p95 | < 500 ms |
+| Time to first token, p95 | < 2.5 s (Gemini Flash); < 6 s (local 8B model on an M-series Mac, Ollama native) |
+| 100-page text PDF ingested | < 2 min on the CPU worker |
+| Retrieval recall@6 (evidence in final context) | ≥ 0.85 |
+| Faithfulness (claims supported by cited chunks) | ≥ 0.90 |
+| Correct refusal on unanswerable questions | ≥ 0.80 |
+| Monthly cost of the public demo | ≤ one small VPS; everything else on free tiers |
+
+Quality targets are goals; phase 2 records the v1 baseline and phase 4 reports what we actually reach.
+
+## 12. Decision log
+
+| # | Decision | Alternatives considered | Why | Revisit if |
+|---|---|---|---|---|
+| D1 | MongoDB stays the system of record | Postgres + pgvector | Flexible schema fits heterogeneous sources; self-hostable; mongot gives BM25 full-text in Community 8.2+; keeps this project's stack distinct from the author's Postgres project | Need for multi-document transactions grows |
+| D2 | Pinecone for dense retrieval, **vectors + opaque IDs only** | Pinecone with text in metadata (v1); MongoDB Vector Search | Serverless, no ANN memory pressure on the system of record, namespace-per-tenant isolation; storing no text keeps principle 1 | Air-gapped requirement → self-hosted `VectorIndex` |
+| D3 | Hybrid = Pinecone dense + MongoDB `$search` BM25, fused with RRF in the app | Pinecone Documents API full-text (text must live in Pinecone); Pinecone sparse-dense (hashed bag-of-words leaves the infra; score weighting needs tuning); legacy Mongo `$text` (weaker scoring) | Text stays home; RRF needs no score normalization; BM25 handles exact identifiers that dense models miss | Eval shows hybrid adds < 2 points recall |
+| D4 | Deterministic chunk IDs `{doc}:{version}:{ordinal}` + version swap | Random UUIDs; delete-then-insert | Idempotent retries, zero-downtime re-ingest, prefix listing for cleanup | — |
+| D5 | Two LLM adapters: OpenAI-compatible + Gemini (`google-genai`) | One adapter per vendor; LangChain | Ollama, vLLM, LM Studio and OpenAI all speak the OpenAI API; `google-generativeai` is deprecated | — |
+| D6 | Remove LangChain | Keep it | Used for one splitter and two calls; direct code is clearer and easier to test | — |
+| D7 | Models in-process | Separate inference service (e.g. TEI) | Simplest; TEI CPU images are awkward on arm64 | Memory or p95 targets missed |
+| D8 | Inline `[n]` citations, validated after streaming | JSON structured output (v1) | Streams naturally; invalid markers are dropped; the `grounded` flag replaces the v1 "not found" string check | — |
+| D9 | Chat over SSE via `fetch` streaming (POST + Authorization header) | WebSockets; `EventSource` | One-way stream is enough; `EventSource` can't send auth headers | — |
+| D10 | Ingestion progress by polling (React Query, while any document isn't terminal) | SSE/WebSocket push | Simple; at most a few seconds of staleness is fine | — |
+| D11 | PyMongo native async (`AsyncMongoClient`) | Motor | Motor is deprecated in favor of PyMongo's async API | — |
+| D12 | Real Mongo/Redis in tests via testcontainers; Pinecone faked + opt-in contract tests | mongomock/fakeredis; Pinecone Local | Mocks drift from real behavior (and mongomock can't run `$search`); Pinecone Local is end-of-life | — |
+| D13 | Eval is black-box over HTTP, labels are **evidence quotes** (not chunk IDs), and one corpus is fictional | Chunk-ID labels (v1); public docs only | Labels survive chunking changes; the fictional corpus can't be answered from the LLM's training data, so it truly tests retrieval | — |
+| D14 | Organizations through Clerk Organizations (phase 7) | Own org/role tables | Clerk puts `org_id` and `org_role` in the JWT; less code to secure | — |
+| D15 | CPU-only torch wheels in Docker and CI | Default PyPI torch | Default Linux torch pulls GBs of CUDA libraries | GPU deployment |
+
+## 13. Open questions (spikes at the start of the phase that needs them)
+- **PDF extractor and project license (phase 3):** `pymupdf4llm` is AGPL-3.0, which forces the project to be AGPL if we distribute images; `docling` is MIT but heavier and slower on CPU. The spike measures speed and quality on the eval PDF. The repo currently has no LICENSE file.
+- **mongot in dev/CI (phase 3):** confirm `mongodb/mongodb-atlas-local` runs on arm64 under testcontainers, and that a search index with a `project_id` filter field works there and on Atlas M0.
+- **Pinecone SDK (phase 3):** confirm the API version used by `pinecone` 10.x for classic dense indexes, `list(prefix=…)` behavior, and how long freshness takes after an upsert (eval waits by polling namespace counts, never `sleep`).
+- **Analyzer for code identifiers (phase 4):** does splitting `snake_case` / `camelCase` / dotted names improve lexical recall?
