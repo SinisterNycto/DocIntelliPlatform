@@ -6,6 +6,7 @@ Clients always get the same generic 401; the real reason is logged server-side.
 """
 
 import asyncio
+import hmac
 import json
 import logging
 import time
@@ -103,6 +104,23 @@ def get_jwks_cache() -> JWKSCache:
     return JWKSCache(fetch=_fetch_clerk_jwks)
 
 
+_eval_token_logged = False
+
+
+def _eval_user(token: str) -> str | None:
+    """The eval user, if `token` is the dev-only eval token (never in production)."""
+    global _eval_token_logged
+    expected = settings.EVAL_AUTH_TOKEN
+    if settings.ENV != "development" or not expected:
+        return None
+    if not hmac.compare_digest(token.encode(), expected.encode()):
+        return None
+    if not _eval_token_logged:
+        logger.warning("eval auth token enabled (development only)")
+        _eval_token_logged = True
+    return settings.EVAL_USER_ID
+
+
 def _unauthorized(reason: str) -> HTTPException:
     logger.info("Rejected token: %s", reason)
     return HTTPException(
@@ -117,6 +135,10 @@ async def get_current_user(
     if credentials is None or not credentials.credentials:
         raise _unauthorized("missing bearer token")
     token = credentials.credentials
+
+    eval_user = _eval_user(token)
+    if eval_user is not None:
+        return eval_user
 
     try:
         header = jwt.get_unverified_header(token)

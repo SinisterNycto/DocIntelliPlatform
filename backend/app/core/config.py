@@ -34,11 +34,22 @@ class Settings(BaseSettings):
     MAX_PROJECTS_PER_USER: int = 20
     MAX_DOCUMENTS_PER_PROJECT: int = 100
 
+    # Dev-only static bearer token for the eval harness (eval/). Never valid in production.
+    EVAL_AUTH_TOKEN: str = ""
+    EVAL_USER_ID: str = "eval-user"
+
     @field_validator("CLERK_AUTHORIZED_PARTIES", "CORS_ORIGINS", mode="before")
     @classmethod
     def _split_csv(cls, value):
         if isinstance(value, str):
             return [part.strip() for part in value.split(",") if part.strip()]
+        return value
+
+    @field_validator("EVAL_AUTH_TOKEN")
+    @classmethod
+    def _eval_token_length(cls, value: str) -> str:
+        if value and len(value) < 32:
+            raise ValueError("EVAL_AUTH_TOKEN must be at least 32 characters")
         return value
 
     @model_validator(mode="after")
@@ -53,6 +64,8 @@ class Settings(BaseSettings):
             missing = [name for name in required if not getattr(self, name)]
             if missing:
                 raise ValueError(f"missing required production settings: {', '.join(missing)}")
+            if self.EVAL_AUTH_TOKEN:
+                raise ValueError("EVAL_AUTH_TOKEN must not be set in production")
         return self
 
     @property

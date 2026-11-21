@@ -196,3 +196,73 @@ async def test_development_defaults_authorized_parties_to_dev_origins(
 
     assert allowed.status_code == 200
     assert foreign.status_code == 401
+
+
+EVAL_TOKEN = "e" * 40
+
+
+@pytest.fixture
+def eval_token(monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "EVAL_AUTH_TOKEN", EVAL_TOKEN)
+    monkeypatch.setattr(settings, "ENV", "development")
+    return EVAL_TOKEN
+
+
+async def test_eval_token_accepted_in_development(client, db, use_jwks, eval_token):
+    use_jwks(FakeJWKS([]))
+    headers = {"Authorization": f"Bearer {eval_token}"}
+
+    listed = await client.get("/api/projects/", headers=headers)
+    created = await client.post("/api/projects/", json={"name": "eval"}, headers=headers)
+
+    assert listed.status_code == 200
+    assert created.status_code in (200, 201)
+    stored = await db.projects.find_one({"name": "eval"})
+    assert stored["user_id"] == "eval-user"
+
+
+async def test_wrong_eval_token_is_401(client, use_jwks, eval_token):
+    use_jwks(FakeJWKS([]))
+
+    response = await get_projects(client, "f" * 40)
+
+    assert response.status_code == 401
+    assert response.json() == INVALID
+
+
+async def test_eval_token_ignored_in_production(client, use_jwks, eval_token, monkeypatch):
+    from app.core.config import settings
+
+    monkeypatch.setattr(settings, "ENV", "production")
+    use_jwks(FakeJWKS([]))
+
+    response = await get_projects(client, eval_token)
+
+    assert response.status_code == 401
+
+
+def test_production_config_rejects_eval_token():
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    prod = {
+        "ENV": "production",
+        "CLERK_ISSUER_URL": "https://clerk.example.com",
+        "CLERK_AUTHORIZED_PARTIES": "https://app.example.com",
+        "CORS_ORIGINS": "https://app.example.com",
+        "CLERK_WEBHOOK_SECRET": "whsec_dGVzdA==",
+    }
+    with pytest.raises(ValidationError, match="EVAL_AUTH_TOKEN"):
+        Settings(_env_file=None, **prod, EVAL_AUTH_TOKEN="x" * 40)
+
+
+def test_short_eval_token_rejected():
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError, match="EVAL_AUTH_TOKEN"):
+        Settings(_env_file=None, EVAL_AUTH_TOKEN="short")
