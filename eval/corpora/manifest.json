@@ -1,0 +1,203 @@
+{
+  "corpora": [
+    {
+      "name": "httpx",
+      "docs": [
+        {
+          "doc": "httpx-advanced-authentication",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/authentication.md",
+          "snapshot": "httpx/advanced__authentication.md"
+        },
+        {
+          "doc": "httpx-advanced-clients",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/clients.md",
+          "snapshot": "httpx/advanced__clients.md"
+        },
+        {
+          "doc": "httpx-advanced-event-hooks",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/event-hooks.md",
+          "snapshot": "httpx/advanced__event-hooks.md"
+        },
+        {
+          "doc": "httpx-advanced-extensions",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/extensions.md",
+          "snapshot": "httpx/advanced__extensions.md"
+        },
+        {
+          "doc": "httpx-advanced-proxies",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/proxies.md",
+          "snapshot": "httpx/advanced__proxies.md"
+        },
+        {
+          "doc": "httpx-advanced-resource-limits",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/resource-limits.md",
+          "snapshot": "httpx/advanced__resource-limits.md"
+        },
+        {
+          "doc": "httpx-advanced-ssl",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/ssl.md",
+          "snapshot": "httpx/advanced__ssl.md"
+        },
+        {
+          "doc": "httpx-advanced-text-encodings",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/text-encodings.md",
+          "snapshot": "httpx/advanced__text-encodings.md"
+        },
+        {
+          "doc": "httpx-advanced-timeouts",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/timeouts.md",
+          "snapshot": "httpx/advanced__timeouts.md"
+        },
+        {
+          "doc": "httpx-advanced-transports",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/transports.md",
+          "snapshot": "httpx/advanced__transports.md"
+        },
+        {
+          "doc": "httpx-api",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/api.md",
+          "snapshot": "httpx/api.md"
+        },
+        {
+          "doc": "httpx-async",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/async.md",
+          "snapshot": "httpx/async.md"
+        },
+        {
+          "doc": "httpx-compatibility",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md",
+          "snapshot": "httpx/compatibility.md"
+        },
+        {
+          "doc": "httpx-environment-variables",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/environment_variables.md",
+          "snapshot": "httpx/environment_variables.md"
+        },
+        {
+          "doc": "httpx-exceptions",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/exceptions.md",
+          "snapshot": "httpx/exceptions.md"
+        },
+        {
+          "doc": "httpx-http2",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/http2.md",
+          "snapshot": "httpx/http2.md"
+        },
+        {
+          "doc": "httpx-index",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/index.md",
+          "snapshot": "httpx/index.md"
+        },
+        {
+          "doc": "httpx-logging",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/logging.md",
+          "snapshot": "httpx/logging.md"
+        },
+        {
+          "doc": "httpx-quickstart",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/quickstart.md",
+          "snapshot": "httpx/quickstart.md"
+        },
+        {
+          "doc": "httpx-troubleshooting",
+          "kind": "url",
+          "location": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/troubleshooting.md",
+          "snapshot": "httpx/troubleshooting.md"
+        }
+      ]
+    },
+    {
+      "name": "rfc9110",
+      "docs": [
+        {
+          "doc": "rfc9110",
+          "kind": "pdf",
+          "location": "https://www.rfc-editor.org/rfc/rfc9110.pdf",
+          "filename": "rfc9110.pdf",
+          "snapshot": "rfc9110/rfc9110.txt",
+          "sha256": "60b30efa1048900833d1758440247fe8ac85a3134f2327388dcb24e07d814c89"
+        }
+      ]
+    },
+    {
+      "name": "handbook",
+      "docs": [
+        {
+          "doc": "access-requests",
+          "kind": "pdf",
+          "location": "handbook/pdf/access-requests.pdf",
+          "filename": "access-requests.pdf",
+          "snapshot": "handbook/access-requests.md"
+        },
+        {
+          "doc": "database-failover",
+          "kind": "pdf",
+          "location": "handbook/pdf/database-failover.pdf",
+          "filename": "database-failover.pdf",
+          "snapshot": "handbook/database-failover.md"
+        },
+        {
+          "doc": "deploy-runbook",
+          "kind": "pdf",
+          "location": "handbook/pdf/deploy-runbook.pdf",
+          "filename": "deploy-runbook.pdf",
+          "snapshot": "handbook/deploy-runbook.md"
+        },
+        {
+          "doc": "employee-handbook",
+          "kind": "pdf",
+          "location": "handbook/pdf/employee-handbook.pdf",
+          "filename": "employee-handbook.pdf",
+          "snapshot": "handbook/employee-handbook.md"
+        },
+        {
+          "doc": "incident-response",
+          "kind": "pdf",
+          "location": "handbook/pdf/incident-response.pdf",
+          "filename": "incident-response.pdf",
+          "snapshot": "handbook/incident-response.md"
+        },
+        {
+          "doc": "offboarding-checklist",
+          "kind": "pdf",
+          "location": "handbook/pdf/offboarding-checklist.pdf",
+          "filename": "offboarding-checklist.pdf",
+          "snapshot": "handbook/offboarding-checklist.md"
+        },
+        {
+          "doc": "oncall-policy",
+          "kind": "pdf",
+          "location": "handbook/pdf/oncall-policy.pdf",
+          "filename": "oncall-policy.pdf",
+          "snapshot": "handbook/oncall-policy.md"
+        },
+        {
+          "doc": "procurement-policy",
+          "kind": "pdf",
+          "location": "handbook/pdf/procurement-policy.pdf",
+          "filename": "procurement-policy.pdf",
+          "snapshot": "handbook/procurement-policy.md"
+        }
+      ]
+    }
+  ]
+}

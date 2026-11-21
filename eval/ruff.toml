@@ -1,4 +1,6 @@
 extend = "../backend/ruff.toml"
+# Corpus snapshots must stay byte-identical to what the API ingests: never format them.
+extend-exclude = ["corpora"]
 
 [lint.per-file-ignores]
 # Tests use asserts and fake secrets by design (paths here are relative to eval/).
