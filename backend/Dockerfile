@@ -11,6 +11,8 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir --default-timeout=1000 -r requirements.txt
 
 RUN useradd -m -u 1000 app
+# Upload volume mount point; a named volume inherits this ownership.
+RUN mkdir -p /data/uploads && chown app:app /data/uploads
 COPY --chown=app:app . .
 USER app
 

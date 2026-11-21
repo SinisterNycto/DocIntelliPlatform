@@ -6,6 +6,7 @@ import fitz  # PyMuPDF
 from app.tasks.celery_app import celery_app
 from app.rag import pipeline
 from app.core.config import settings
+from app.core.files import is_within
 from app.core.net import assert_public_http_url
 from bson import ObjectId
 import logging
@@ -56,7 +57,13 @@ def process_website_task(doc_id: str, project_id: str, url: str):
 def process_pdf_task(doc_id: str, project_id: str, file_path: str, filename: str):
     """Extracts text from a saved PDF file and chunks it into Pinecone."""
     logger.info(f"Starting PDF ingestion for {filename}")
-    
+
+    # Only ever read (and later delete) files the API wrote into the upload directory.
+    if not is_within(file_path, settings.UPLOAD_DIR):
+        logger.error(f"Refusing to process {file_path}: outside {settings.UPLOAD_DIR}")
+        update_doc_status(doc_id, "failed", "invalid upload path")
+        return
+
     try:
         update_doc_status(doc_id, "processing")
         

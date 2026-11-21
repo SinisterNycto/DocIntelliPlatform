@@ -31,6 +31,7 @@ services:
       - ./backend/.env
     volumes:
       - ./backend:/app
+      - uploads:/data/uploads
     depends_on:
       - mongodb
       - redis
@@ -48,6 +49,7 @@ services:
       - ./backend/.env
     volumes:
       - ./backend:/app
+      - uploads:/data/uploads
     depends_on:
       - redis
       - mongodb
@@ -67,3 +69,4 @@ services:
 
 volumes:
   mongodb_data:
+  uploads:

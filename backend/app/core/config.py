@@ -16,6 +16,9 @@ class Settings(BaseSettings):
     CLERK_AUTHORIZED_PARTIES: Annotated[list[str], NoDecode] = []
     CLERK_WEBHOOK_SECRET: str = os.getenv("CLERK_WEBHOOK_SECRET", "")
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
+    # Shared between the api and the worker (a named volume in docker-compose).
+    UPLOAD_DIR: str = "/data/uploads"
+    MAX_UPLOAD_MB: int = 25
 
     @field_validator("CLERK_AUTHORIZED_PARTIES", mode="before")
     @classmethod

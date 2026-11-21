@@ -1,6 +1,5 @@
 import asyncio
-import os
-import shutil
+from pathlib import Path
 from typing import List
 
 from bson import ObjectId
@@ -9,7 +8,9 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from app.api.auth import get_current_user
 from app.api.deps import get_owned_project, load_owned_project
 from app.api.schemas import UrlIngestRequest
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.files import sanitize_filename
 from app.core.models import DocumentModel
 from app.core.net import UnsafeURLError, assert_public_http_url
 from app.tasks.ingestion import process_pdf_task, process_website_task
@@ -18,6 +19,8 @@ from app.vectorstore import pinecone_store
 router = APIRouter()
 
 DOCUMENT_NOT_FOUND = "document not found"
+_PDF_MAGIC = b"%PDF-"
+_CHUNK_BYTES = 1024 * 1024
 
 
 @router.get("/project/{project_id}", response_model=List[DocumentModel])
@@ -54,23 +57,52 @@ async def upload_pdf(
     file: UploadFile = File(...), project: dict = Depends(get_owned_project), db=Depends(get_db)
 ):
     project_id = str(project["_id"])
-    if not file.filename.endswith('.pdf'):
+    if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported")
 
-    new_doc = DocumentModel(project_id=project_id, filename=file.filename, status="pending")
-    result = await db.documents.insert_one(new_doc.model_dump(by_alias=True, exclude_none=True))
-    doc_id = str(result.inserted_id)
+    doc_id = ObjectId()
+    upload_dir = Path(settings.UPLOAD_DIR)
+    upload_dir.mkdir(parents=True, exist_ok=True)
+    # Never store under the user's filename: the path is always server-generated.
+    dest = upload_dir / f"{doc_id}.pdf"
+    await _save_pdf(file, dest, settings.MAX_UPLOAD_MB * 1024 * 1024)
 
-    upload_dir = "/tmp/uploads"
-    os.makedirs(upload_dir, exist_ok=True)
-    file_path = os.path.join(upload_dir, f"{doc_id}_{file.filename}")
+    display_name = sanitize_filename(file.filename)
+    new_doc = DocumentModel(id=doc_id, project_id=project_id, filename=display_name, status="pending")
+    try:
+        await db.documents.insert_one(new_doc.model_dump(by_alias=True, exclude_none=True))
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
 
-    with open(file_path, "wb") as buffer:
-        shutil.copyfileobj(file.file, buffer)
+    process_pdf_task.delay(str(doc_id), project_id, str(dest), display_name)
 
-    process_pdf_task.delay(doc_id, project_id, file_path, file.filename)
+    return {"message": "PDF ingestion started", "document_id": str(doc_id)}
 
-    return {"message": "PDF ingestion started", "document_id": doc_id}
+
+async def _save_pdf(file: UploadFile, dest: Path, max_bytes: int) -> None:
+    """Stream the upload to `dest`, enforcing the size cap and the PDF magic bytes.
+
+    Removes the partial file on any failure.
+    """
+    written = 0
+    try:
+        with open(dest, "wb") as out:
+            while chunk := await file.read(_CHUNK_BYTES):
+                if written == 0 and not chunk.startswith(_PDF_MAGIC):
+                    raise HTTPException(status_code=400, detail="file is not a valid pdf")
+                written += len(chunk)
+                if written > max_bytes:
+                    raise HTTPException(
+                        status_code=413,
+                        detail=f"file is larger than {max_bytes // (1024 * 1024)} MB",
+                    )
+                out.write(chunk)
+        if written == 0:
+            raise HTTPException(status_code=400, detail="file is not a valid pdf")
+    except BaseException:
+        dest.unlink(missing_ok=True)
+        raise
 
 
 @router.delete("/{document_id}")
