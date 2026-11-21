@@ -33,9 +33,7 @@ class VectorStoreManager:
         from langchain_pinecone import PineconeVectorStore
 
         return PineconeVectorStore(
-            index_name=self.index_name,
-            embedding=self.embeddings,
-            namespace=project_id
+            index_name=self.index_name, embedding=self.embeddings, namespace=project_id
         )
 
     def add_texts(self, project_id: str, texts: list[str], metadatas: list[dict] = None):
@@ -52,6 +50,7 @@ class VectorStoreManager:
             return
         try:
             from pinecone import Pinecone
+
             index = Pinecone(api_key=settings.PINECONE_API_KEY).Index(self.index_name)
             index.delete(filter={"source": {"$eq": source}}, namespace=project_id)
             logger.info(f"Deleted vectors for source {source} in namespace {project_id}")

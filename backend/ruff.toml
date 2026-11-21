@@ -1,0 +1,21 @@
+target-version = "py313"
+line-length = 100
+# Legacy v1 eval scripts; replaced by the eval suite in phase 2.
+extend-exclude = ["scripts"]
+
+[lint]
+select = ["E", "F", "I", "B", "UP", "S", "ASYNC"]
+
+[lint.per-file-ignores]
+# Tests use asserts and fake secrets by design.
+"tests/**" = ["S101", "S105", "S106", "S603"]
+
+[lint.flake8-bugbear]
+# FastAPI's dependency-injection markers are meant to be used as argument defaults.
+extend-immutable-calls = [
+    "fastapi.Depends",
+    "fastapi.Security",
+    "fastapi.Header",
+    "fastapi.File",
+    "fastapi.Query",
+]

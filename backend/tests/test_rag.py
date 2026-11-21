@@ -29,7 +29,9 @@ class FakeLLM:
 
 
 DOCS = [
-    Document(page_content="Use cluster.fork() to start workers.", metadata={"source": "https://x.dev/a"}),
+    Document(
+        page_content="Use cluster.fork() to start workers.", metadata={"source": "https://x.dev/a"}
+    ),
     Document(page_content="Workers share ports.", metadata={"source": "https://x.dev/a"}),
     Document(page_content="See chapter 3.", metadata={"source": "manual.pdf", "page": 3.0}),
 ]

@@ -46,7 +46,8 @@ async def test_non_objectid_project_404(client, login):
 
 
 @pytest.mark.parametrize(
-    "url", ["file:///etc/passwd", "http://127.0.0.1:8000/", "http://169.254.169.254/latest/meta-data"]
+    "url",
+    ["file:///etc/passwd", "http://127.0.0.1:8000/", "http://169.254.169.254/latest/meta-data"],
 )
 async def test_unsafe_ingest_url_422(client, db, own_project, celery_tasks, url):
     response = await client.post("/api/documents/url", json={"project_id": own_project, "url": url})

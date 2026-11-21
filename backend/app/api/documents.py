@@ -27,7 +27,10 @@ ingest_limit = Depends(rate_limit("ingest", limit=10, window_s=60))
 
 
 async def _check_document_quota(db, project_id: str) -> None:
-    if await db.documents.count_documents({"project_id": project_id}) >= settings.MAX_DOCUMENTS_PER_PROJECT:
+    if (
+        await db.documents.count_documents({"project_id": project_id})
+        >= settings.MAX_DOCUMENTS_PER_PROJECT
+    ):
         raise HTTPException(status_code=403, detail="document limit reached")
 
 
@@ -78,7 +81,9 @@ async def upload_pdf(
     await _save_pdf(file, dest, settings.MAX_UPLOAD_MB * 1024 * 1024)
 
     display_name = sanitize_filename(file.filename)
-    new_doc = DocumentModel(id=doc_id, project_id=project_id, filename=display_name, status="pending")
+    new_doc = DocumentModel(
+        id=doc_id, project_id=project_id, filename=display_name, status="pending"
+    )
     try:
         await db.documents.insert_one(new_doc.model_dump(by_alias=True, exclude_none=True))
     except Exception:

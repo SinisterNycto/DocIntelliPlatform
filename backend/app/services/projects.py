@@ -14,9 +14,7 @@ async def delete_project_data(db: AsyncDatabase, project_id: str) -> None:
     await db.messages.delete_many({"project_id": project_id})
     await db.documents.delete_many({"project_id": project_id})
     await db.projects.delete_one({"_id": ObjectId(project_id)})
-    await asyncio.to_thread(
-        pinecone_store.get_vector_store_manager().delete_namespace, project_id
-    )
+    await asyncio.to_thread(pinecone_store.get_vector_store_manager().delete_namespace, project_id)
 
 
 async def delete_user_data(db: AsyncDatabase, user_id: str) -> int:

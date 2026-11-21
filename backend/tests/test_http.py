@@ -61,7 +61,8 @@ async def test_cors_allows_dev_origin(client):
 
 
 @pytest.mark.parametrize(
-    "missing", ["CLERK_ISSUER_URL", "CLERK_AUTHORIZED_PARTIES", "CORS_ORIGINS", "CLERK_WEBHOOK_SECRET"]
+    "missing",
+    ["CLERK_ISSUER_URL", "CLERK_AUTHORIZED_PARTIES", "CORS_ORIGINS", "CLERK_WEBHOOK_SECRET"],
 )
 def test_production_requires_auth_config(missing):
     with pytest.raises(ValidationError, match=missing):

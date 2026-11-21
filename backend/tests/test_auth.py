@@ -135,8 +135,10 @@ async def test_alg_none_401(client, use_jwks, key_a):
 async def test_hs256_with_public_key_401(client, use_jwks, key_a):
     """Algorithm confusion: an HMAC token signed with the RSA public key as the secret."""
     use_jwks(FakeJWKS([key_a[1]]))
-    pem = key_a[0].public_key().public_bytes(
-        serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo
+    pem = (
+        key_a[0]
+        .public_key()
+        .public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
     )
     signing_input = unsigned_parts({"alg": "HS256", "typ": "JWT", "kid": "kid-a"})
     signature = hmac.new(pem, signing_input.encode(), hashlib.sha256).digest()
