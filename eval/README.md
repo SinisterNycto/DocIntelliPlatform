@@ -45,6 +45,7 @@ make eval-down
 The stages can also be run one at a time (`eval-fetch`, `eval-setup`, `eval-run`, `eval-judge`, `eval-report`):
 - `setup` creates one project per corpus (`eval-<corpus>`), ingests every document, waits until all are `completed`, then waits until search returns results. Project ids go in `eval/.state.json`, so later runs reuse them. A failed document stops setup with its name and error. `make eval-teardown` deletes the projects.
 - `run` overwrites `results/<label>/raw.jsonl` and `meta.json` (git sha, dataset hash). Add `ARGS="--limit 3"` or `ARGS="--corpus handbook"` for a quick check. With `--resume` it keeps the records that finished without error and asks only the rest, so a run can be spread over several sessions (`ARGS="--corpus httpx --resume"`, then the next corpus) or continued after a crash.
+- `run --retrieval-only` (`make eval-run LABEL=v1-retrieval ARGS="--retrieval-only"`, then `make eval-report LABEL=v1-retrieval`) only calls `/search`: no chat, no LLM, no quota, unanswerable questions skipped. It yields recall@k, MRR and search latency, and no judge step is needed. Multi-turn questions use their labelled standalone rewrite, so their retrieval numbers are an upper bound on what v1 gets after its own question rewriting.
 - `judge` writes `judged.jsonl` and resumes where it stopped if interrupted.
 - `report` writes `summary.json` and `results.md`.
 
