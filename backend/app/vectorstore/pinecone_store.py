@@ -1,27 +1,37 @@
-import os
 import logging
-from langchain_pinecone import PineconeVectorStore
-from langchain_huggingface import HuggingFaceEmbeddings
+import os
+from functools import cache
+
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
 
+
 class VectorStoreManager:
     def __init__(self):
-        self.embeddings = HuggingFaceEmbeddings(
-            model_name="all-MiniLM-L6-v2"
-        )
         self.index_name = settings.PINECONE_INDEX_NAME
-        
+        self._embeddings = None
+
         # Pinecone vector store relies on the PINECONE_API_KEY env variable
         if settings.PINECONE_API_KEY:
             os.environ["PINECONE_API_KEY"] = settings.PINECONE_API_KEY
 
-    def get_store(self, project_id: str) -> PineconeVectorStore:
+    @property
+    def embeddings(self):
+        """Load the embedding model on first use so importing the app stays cheap."""
+        if self._embeddings is None:
+            from langchain_huggingface import HuggingFaceEmbeddings
+
+            self._embeddings = HuggingFaceEmbeddings(model_name="all-MiniLM-L6-v2")
+        return self._embeddings
+
+    def get_store(self, project_id: str):
         if not settings.PINECONE_API_KEY:
             logger.error("PINECONE_API_KEY is not set.")
             return None
-            
+
+        from langchain_pinecone import PineconeVectorStore
+
         return PineconeVectorStore(
             index_name=self.index_name,
             embedding=self.embeddings,
@@ -59,4 +69,7 @@ class VectorStoreManager:
         else:
             logger.error("Failed to delete namespace: Pinecone store could not be initialized.")
 
-vector_store_manager = VectorStoreManager()
+
+@cache
+def get_vector_store_manager() -> VectorStoreManager:
+    return VectorStoreManager()

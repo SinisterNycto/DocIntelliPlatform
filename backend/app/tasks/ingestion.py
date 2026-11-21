@@ -1,9 +1,11 @@
 import os
+from functools import cache
+
 import requests
 from bs4 import BeautifulSoup
 import fitz  # PyMuPDF
 from app.tasks.celery_app import celery_app
-from app.rag.pipeline import rag_pipeline
+from app.rag import pipeline
 from app.core.config import settings
 from bson import ObjectId
 import logging
@@ -11,14 +13,16 @@ import pymongo
 
 logger = logging.getLogger(__name__)
 
-mongo_client = pymongo.MongoClient(settings.MONGODB_URI)
-sync_db = mongo_client[settings.DATABASE_NAME]
+@cache
+def get_sync_db():
+    """Celery workers use the sync driver; the client is created on first use."""
+    return pymongo.MongoClient(settings.MONGODB_URI)[settings.DATABASE_NAME]
 
 def update_doc_status(doc_id: str, status: str, error_msg: str = None):
     update_data = {"status": status}
     if error_msg:
         update_data["error_message"] = error_msg
-    sync_db.documents.update_one({"_id": ObjectId(doc_id)}, {"$set": update_data})
+    get_sync_db().documents.update_one({"_id": ObjectId(doc_id)}, {"$set": update_data})
 
 @celery_app.task
 def process_website_task(doc_id: str, project_id: str, url: str):
@@ -37,7 +41,7 @@ def process_website_task(doc_id: str, project_id: str, url: str):
         if len(text) < 50:
             raise ValueError("Extracted text is too short. Might be an invalid page.")
 
-        num_chunks = rag_pipeline.process_document(project_id, text, source=url)
+        num_chunks = pipeline.get_rag_pipeline().process_document(project_id, text, source=url)
         
         logger.info(f"Successfully processed {url} into {num_chunks} chunks.")
         update_doc_status(doc_id, "completed")
@@ -69,7 +73,7 @@ def process_pdf_task(doc_id: str, project_id: str, file_path: str, filename: str
 
         num_chunks = 0
         for page_number, page_text in pages:
-            num_chunks += rag_pipeline.process_document(
+            num_chunks += pipeline.get_rag_pipeline().process_document(
                 project_id, page_text, source=filename, page=page_number
             )
         

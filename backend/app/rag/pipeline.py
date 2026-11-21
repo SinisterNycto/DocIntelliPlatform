@@ -1,10 +1,8 @@
 import asyncio
+from functools import cache
 from typing import List
 from pydantic import BaseModel, Field
-from langchain_text_splitters import RecursiveCharacterTextSplitter
-from langchain_google_genai import ChatGoogleGenerativeAI
-from langchain_core.prompts import ChatPromptTemplate
-from app.vectorstore.pinecone_store import vector_store_manager
+from app.vectorstore import pinecone_store
 from app.core.config import settings
 import logging
 
@@ -25,6 +23,10 @@ class AnswerWithSources(BaseModel):
 
 class RAGPipeline:
     def __init__(self):
+        # Imported here: langchain_core pulls in transformers/torch at import time.
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        from langchain_text_splitters import RecursiveCharacterTextSplitter
+
         self.llm = None
         if settings.GEMINI_API_KEY:
             self.llm = ChatGoogleGenerativeAI(
@@ -41,6 +43,8 @@ class RAGPipeline:
 
     def process_document(self, project_id: str, text: str, source: str, chunk_size: int = 1000, chunk_overlap: int = 200, page: int = None):
         """Chunks text and adds it to the project's vector store in batches to respect API limits."""
+        from langchain_text_splitters import RecursiveCharacterTextSplitter
+
         text_splitter = RecursiveCharacterTextSplitter(
             chunk_size=chunk_size,
             chunk_overlap=chunk_overlap,
@@ -52,16 +56,18 @@ class RAGPipeline:
             meta["page"] = page
         metadatas = [dict(meta) for _ in chunks]
         
-        vector_store_manager.add_texts(project_id, chunks, metadatas)
+        pinecone_store.get_vector_store_manager().add_texts(project_id, chunks, metadatas)
                 
         return len(chunks)
 
     async def answer_question(self, project_id: str, question: str, chat_history: list = None, top_k: int = 5) -> dict:
         """Retrieves context and generates an answer."""
+        from langchain_core.prompts import ChatPromptTemplate
+
         if not self.llm:
             return {"answer": "Error: GEMINI_API_KEY is not set in backend/.env", "sources": []}
 
-        store = vector_store_manager.get_store(project_id)
+        store = pinecone_store.get_vector_store_manager().get_store(project_id)
         if not store:
             return {"answer": "I don't have any documents to read from yet! Please ingest some documents first.", "sources": []}
 
@@ -153,4 +159,6 @@ class RAGPipeline:
             logger.error(f"Error during LLM invocation: {e}")
             return {"answer": "An error occurred while communicating with the AI model.", "sources": []}
 
-rag_pipeline = RAGPipeline()
+@cache
+def get_rag_pipeline() -> RAGPipeline:
+    return RAGPipeline()

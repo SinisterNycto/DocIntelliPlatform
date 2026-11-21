@@ -1,0 +1,7 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+-r requirements.txt
+pytest
+pytest-asyncio
+testcontainers[mongodb,redis]
+ruff
+pip-audit

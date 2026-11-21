@@ -1,0 +1,87 @@
+"""Shared fixtures.
+
+Tests run against real MongoDB/Redis in throwaway containers. Pinecone, LLMs and
+embedding models are always faked, and these env vars stop the real `.env` keys
+from ever being used.
+"""
+
+import os
+
+_TEST_ENV = {
+    "GEMINI_API_KEY": "",
+    "PINECONE_API_KEY": "",
+    "PINECONE_INDEX_NAME": "test-index",
+    "CLERK_ISSUER_URL": "https://clerk.test",
+    "CLERK_WEBHOOK_SECRET": "",
+    "MONGODB_URI": "mongodb://unused-in-tests:1",
+    "REDIS_URL": "redis://unused-in-tests:1/0",
+    "FRONTEND_URL": "http://localhost:5173",
+    "HF_HUB_OFFLINE": "1",
+    "TRANSFORMERS_OFFLINE": "1",
+}
+os.environ.update(_TEST_ENV)
+
+import uuid  # noqa: E402
+from unittest.mock import MagicMock  # noqa: E402
+
+import httpx  # noqa: E402
+import pytest  # noqa: E402
+from pymongo import AsyncMongoClient  # noqa: E402
+from testcontainers.mongodb import MongoDbContainer  # noqa: E402
+
+
+@pytest.fixture(scope="session")
+def test_env() -> dict[str, str]:
+    return dict(_TEST_ENV)
+
+
+@pytest.fixture(scope="session")
+def mongo_url():
+    with MongoDbContainer("mongo:8.2") as container:
+        yield container.get_connection_url()
+
+
+@pytest.fixture
+async def db(mongo_url):
+    client = AsyncMongoClient(mongo_url)
+    name = f"test_{uuid.uuid4().hex}"
+    yield client[name]
+    await client.drop_database(name)
+    await client.close()
+
+
+@pytest.fixture
+def vectors(monkeypatch):
+    from app.vectorstore import pinecone_store
+
+    manager = MagicMock()
+    monkeypatch.setattr(pinecone_store, "get_vector_store_manager", lambda: manager)
+    return manager
+
+
+@pytest.fixture
+def app(db, vectors):
+    from app.core.database import get_db
+    from app.main import create_app
+
+    application = create_app()
+    application.dependency_overrides[get_db] = lambda: db
+    yield application
+    application.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def client(app):
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        yield c
+
+
+@pytest.fixture
+def login(app):
+    from app.api.auth import get_current_user
+
+    def _login(user_id: str) -> None:
+        app.dependency_overrides[get_current_user] = lambda: user_id
+
+    return _login
