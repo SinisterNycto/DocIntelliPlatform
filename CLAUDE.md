@@ -18,7 +18,7 @@ Privacy-first RAG documentation assistant. Being rebuilt as v2 on branch **`reva
 | Phase | State | Notes |
 |---|---|---|
 | 1 Security & foundations | **complete** (2026-11-21) | plan: `docs/superpowers/plans/2026-11-21-phase-1-security.md`; threat model: `docs/security.md`; 94 tests, ruff, pip-audit and npm audit clean |
-| 2 Eval suite + v1 baseline | not started | |
+| 2 Eval suite + v1 baseline | **in progress** | plan: `docs/superpowers/plans/2026-11-21-phase-2-eval.md`; tasks 1–9 done on branch `phase-2-eval` (worktree `.claude/worktrees/nifty-hamilton-14ea94`); task 10 (real v1 baseline run) waits on the user: question review + `EVAL_AUTH_TOKEN` in `backend/.env` |
 | 3 Data layer & privacy | not started | |
 | 4 Retrieval quality | not started | |
 | 5 Product backend | not started | |
@@ -26,7 +26,12 @@ Privacy-first RAG documentation assistant. Being rebuilt as v2 on branch **`reva
 | 7 Enterprise depth | not started | |
 | 8 Ship | not started | |
 
-**Next action:** start phase 2 (only after the user confirms): write `docs/superpowers/plans/YYYY-MM-DD-phase-2-eval.md` with the writing-plans skill, commit it, then execute it.
+**Next action:** finish phase 2 task 10 (see the plan): symlink the worktree's `backend/.env` to the main checkout's, `make eval-index`, `make eval-up`, smoke run, full `make eval LABEL=v1`, spot-check with the user, then fast-forward `revamp` to `phase-2-eval` (ask first).
+
+### Phase 2 notes so far
+- v1 bug found while building the eval (keep for phase 4): `send_message` stores the user message before loading history, so every turn runs the condensation LLM call and the question appears twice in the prompt.
+- Eval token, `/search`, chat `contexts` and `DELETE /api/chat/project/{id}` were added to the API for the black-box harness.
+- ruff 0.17 formats code blocks inside Markdown: `eval/ruff.toml` excludes `corpora/` so snapshots stay byte-identical.
 
 ### Carried over from phase 1
 - Deferred to phase 3: delete-by-source can collide on duplicate filenames; Celery `.delay()` blocks inside async handlers; real Gemini/Pinecone calls on LangChain 1.x were never exercised by tests (only fakes).

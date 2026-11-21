@@ -49,7 +49,8 @@ The stages can also be run one at a time (`eval-fetch`, `eval-setup`, `eval-run`
 - `report` writes `summary.json` and `results.md`.
 
 ## Cost and rate limits
-- A full run makes about 90 searches and 105 chat calls (v1 uses Gemini 2.5 Flash, plus one condensation call per follow-up turn), then up to 180 judge calls.
+- A full run makes about 90 searches and 105 chat turns, then up to 180 judge calls. Each v1 chat turn costs two Gemini 2.5 Flash calls: v1 saves the user's message before loading history, so even a first question goes through the condensation call (and appears twice in the answer prompt). That is v1 behaviour being measured, not a harness choice.
+- On a free-tier Gemini key, v1's own calls can hit Gemini's rate limit; v1 then answers with its error text, which the harness counts in `errors`. If the smoke run shows many, lower the pace or use a paid key.
 - The API's own limits (chat 20/min, ingestion 10/min, search 60/min) are waited out using `Retry-After`. The judge is throttled to `EVAL_JUDGE_RPM` (default 10) and backs off on 429/503. Expect 30–60 minutes for a full run.
 
 ## Tests
