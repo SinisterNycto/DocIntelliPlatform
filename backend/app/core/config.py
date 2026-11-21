@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     REDIS_URL: str = "redis://localhost:6379/0"
 
     GEMINI_API_KEY: str = ""
+    # Gemini-API model that answers questions (the eval stack points this at another model).
+    LLM_MODEL: str = "gemini-2.5-flash"
     PINECONE_API_KEY: str = ""
     PINECONE_INDEX_NAME: str = "docintelli"
 

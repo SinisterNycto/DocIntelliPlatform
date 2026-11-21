@@ -96,7 +96,7 @@ class RAGPipeline:
         self.llm = None
         if settings.GEMINI_API_KEY:
             self.llm = ChatGoogleGenerativeAI(
-                model="gemini-2.5-flash",
+                model=settings.LLM_MODEL,
                 google_api_key=settings.GEMINI_API_KEY,  # type: ignore
                 temperature=0.2,
             )

@@ -146,3 +146,29 @@ async def test_answer_question_llm_timeout_has_no_contexts(rag, monkeypatch):
 
     assert result["answer"].startswith("I'm sorry, the AI model timed out")
     assert result["contexts"] == []
+
+
+def test_llm_model_comes_from_settings(monkeypatch, vectors):
+    import langchain_google_genai
+
+    from app.core.config import settings
+
+    seen = {}
+
+    class RecordingChat:
+        def __init__(self, **kwargs):
+            seen.update(kwargs)
+
+    monkeypatch.setattr(langchain_google_genai, "ChatGoogleGenerativeAI", RecordingChat)
+    monkeypatch.setattr(settings, "GEMINI_API_KEY", "key")
+    monkeypatch.setattr(settings, "LLM_MODEL", "some-other-model")
+
+    RAGPipeline()
+
+    assert seen["model"] == "some-other-model"
+
+
+def test_llm_model_defaults_to_gemini_flash():
+    from app.core.config import Settings
+
+    assert Settings(_env_file=None).LLM_MODEL == "gemini-2.5-flash"

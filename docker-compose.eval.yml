@@ -6,6 +6,9 @@ services:
       - ENV=development
       - PINECONE_INDEX_NAME=docintelli-eval
       - EVAL_AUTH_TOKEN=${EVAL_AUTH_TOKEN:?set EVAL_AUTH_TOKEN in backend/.env}
+      # Free-tier Gemini 2.5 Flash allows only 20 requests a day, so the baseline answers with
+      # Gemma 4. Override with EVAL_LLM_MODEL=gemini-2.5-flash on a key with real quota.
+      - LLM_MODEL=${EVAL_LLM_MODEL:-gemma-4-26b-a4b-it}
 
   celery_worker:
     environment:
