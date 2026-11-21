@@ -4,7 +4,7 @@ from app.api.auth import get_current_user
 from app.api.deps import get_owned_project, load_owned_project
 from app.api.schemas import ChatRequest
 from app.core.database import get_db
-from app.core.models import ChatMessageModel
+from app.core.models import ChatMessageModel, ChatReply
 from app.core.ratelimit import rate_limit
 from app.rag import pipeline
 
@@ -21,7 +21,15 @@ async def get_chat_history(project: dict = Depends(get_owned_project), db=Depend
     return messages
 
 
-@router.post("/", dependencies=[Depends(rate_limit("chat", limit=20, window_s=60))])
+@router.delete("/project/{project_id}")
+async def clear_chat_history(project: dict = Depends(get_owned_project), db=Depends(get_db)):
+    result = await db.messages.delete_many({"project_id": str(project["_id"])})
+    return {"deleted": result.deleted_count}
+
+
+@router.post(
+    "/", response_model=ChatReply, dependencies=[Depends(rate_limit("chat", limit=20, window_s=60))]
+)
 async def send_message(
     body: ChatRequest, user_id: str = Depends(get_current_user), db=Depends(get_db)
 ):
@@ -52,4 +60,4 @@ async def send_message(
     )
     assistant_msg.id = result_insert.inserted_id
 
-    return assistant_msg
+    return ChatReply(**assistant_msg.model_dump(), contexts=result.get("contexts", []))

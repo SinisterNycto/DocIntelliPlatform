@@ -154,7 +154,11 @@ class RAGPipeline:
         from langchain_core.prompts import ChatPromptTemplate
 
         if not self.llm:
-            return {"answer": "Error: GEMINI_API_KEY is not set in backend/.env", "sources": []}
+            return {
+                "answer": "Error: GEMINI_API_KEY is not set in backend/.env",
+                "sources": [],
+                "contexts": [],
+            }
 
         store = pinecone_store.get_vector_store_manager().get_store(project_id)
         if not store:
@@ -164,6 +168,7 @@ class RAGPipeline:
                     "Please ingest some documents first."
                 ),
                 "sources": [],
+                "contexts": [],
             }
 
         standalone_question = question
@@ -204,9 +209,11 @@ class RAGPipeline:
                     "I'm sorry, retrieving context timed out. Please try again in a moment."
                 ),
                 "sources": [],
+                "contexts": [],
             }
 
         context = build_context(docs)
+        contexts = [{"text": doc.page_content, "source": _source_for(doc.metadata)} for doc in docs]
         # The prompt template treats braces as variables; escape them in the context.
         context = context.replace("{", "{{").replace("}", "}}")
 
@@ -246,7 +253,7 @@ class RAGPipeline:
                         seen.add(source["label"])
                         sources.append(source)
 
-            return {"answer": final_answer, "sources": sources}
+            return {"answer": final_answer, "sources": sources, "contexts": contexts}
         except TimeoutError:
             logger.error("LLM invocation timed out.")
             return {
@@ -255,12 +262,14 @@ class RAGPipeline:
                     "rate-limited or the network is slow. Please try again in a moment."
                 ),
                 "sources": [],
+                "contexts": [],
             }
         except Exception as e:
             logger.error(f"Error during LLM invocation: {e}")
             return {
                 "answer": "An error occurred while communicating with the AI model.",
                 "sources": [],
+                "contexts": [],
             }
 
 

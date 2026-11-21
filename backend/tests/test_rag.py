@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 from langchain_core.documents import Document
 from langchain_core.runnables import RunnableLambda
@@ -114,3 +116,33 @@ async def test_pipeline_search_without_store_is_empty(vectors):
     vectors.get_store.return_value = None
 
     assert await RAGPipeline().search("p1", "query", 5) == []
+
+
+async def test_answer_question_returns_prompt_contexts(rag):
+    result = await rag.answer_question("p1", "how do I start workers?")
+
+    assert [c["text"] for c in result["contexts"]] == [d.page_content for d in DOCS]
+    assert result["contexts"][2]["source"] == {
+        "label": "manual.pdf (page 3)",
+        "url": None,
+        "page": 3,
+    }
+
+
+async def test_answer_question_llm_timeout_has_no_contexts(rag, monkeypatch):
+    real_wait_for = asyncio.wait_for
+    calls = []
+
+    async def llm_times_out(awaitable, timeout):  # noqa: ASYNC109 - mirrors wait_for
+        calls.append(timeout)
+        if len(calls) == 1:  # the similarity search
+            return await real_wait_for(awaitable, timeout)
+        awaitable.close()
+        raise TimeoutError
+
+    monkeypatch.setattr("app.rag.pipeline.asyncio.wait_for", llm_times_out)
+
+    result = await rag.answer_question("p1", "how do I start workers?")
+
+    assert result["answer"].startswith("I'm sorry, the AI model timed out")
+    assert result["contexts"] == []

@@ -70,3 +70,14 @@ class ChatMessageModel(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
+
+
+class ContextChunk(BaseModel):
+    text: str
+    source: dict[str, Any]
+
+
+class ChatReply(ChatMessageModel):
+    """An assistant message plus the chunks that were in its prompt (returned, never stored)."""
+
+    contexts: list[ContextChunk] = []
