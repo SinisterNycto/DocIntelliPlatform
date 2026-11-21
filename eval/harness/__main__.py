@@ -10,8 +10,11 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from harness.client import ApiClient
-from harness.dataset import load_items
+from harness.dataset import load_items, load_manifest
+from harness.judge import GeminiJudge, judge_run
+from harness.report import render_markdown, summarize
 from harness.run import run_items
+from harness.spotcheck import agreement, make_sheet
 
 EVAL_DIR = Path(__file__).resolve().parent.parent
 DATASET = EVAL_DIR / "datasets" / "questions.jsonl"
@@ -69,6 +72,59 @@ def cmd_run(args: argparse.Namespace) -> None:
             print(f"[{n}/{len(items)}] {record['item_id']}: {status}", file=sys.stderr)
 
 
+def _run_dir(label: str) -> Path:
+    run_dir = RESULTS / label
+    if not (run_dir / "raw.jsonl").exists():
+        sys.exit(f"no results/{label}/raw.jsonl: run `python -m harness run --label {label}`")
+    return run_dir
+
+
+def _items() -> dict:
+    return {item.id: item for item in load_items(DATASET)}
+
+
+def _read_jsonl(path: Path) -> list[dict]:
+    return [json.loads(line) for line in path.read_text().splitlines()]
+
+
+def cmd_judge(args: argparse.Namespace) -> None:
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        sys.exit("GEMINI_API_KEY is not set")
+    rpm = int(os.environ.get("EVAL_JUDGE_RPM", "10"))
+    judge_run(_run_dir(args.label), GeminiJudge(api_key, rpm=rpm), _items())
+
+
+def _write_report(run_dir: Path) -> None:
+    judged = run_dir / "judged.jsonl"
+    if not judged.exists():
+        sys.exit(f"no {judged.name}: run `python -m harness judge {run_dir.name}`")
+    summary = summarize(_read_jsonl(judged), _items(), load_manifest(MANIFEST))
+    meta = json.loads((run_dir / "meta.json").read_text())
+    agreement_path = run_dir / "agreement.json"
+    agreed = json.loads(agreement_path.read_text()) if agreement_path.exists() else None
+    (run_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
+    (run_dir / "results.md").write_text(render_markdown(summary, meta, agreed))
+    print(f"wrote {run_dir / 'results.md'}")
+
+
+def cmd_report(args: argparse.Namespace) -> None:
+    _write_report(_run_dir(args.label))
+
+
+def cmd_spotcheck(args: argparse.Namespace) -> None:
+    run_dir = _run_dir(args.label)
+    make_sheet(run_dir / "judged.jsonl", run_dir / "spotcheck.csv", _items())
+    print(f"fill in human_label / human_refusal in {run_dir / 'spotcheck.csv'}")
+
+
+def cmd_agreement(args: argparse.Namespace) -> None:
+    run_dir = _run_dir(args.label)
+    result = agreement(run_dir / "spotcheck.csv")
+    (run_dir / "agreement.json").write_text(json.dumps(result, indent=2) + "\n")
+    _write_report(run_dir)
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="harness")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -78,6 +134,16 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--corpus")
     run.add_argument("--limit", type=int)
     run.set_defaults(func=cmd_run)
+
+    for name, func, text in (
+        ("judge", cmd_judge, "judge results/LABEL/raw.jsonl with Gemini"),
+        ("report", cmd_report, "write summary.json and results.md"),
+        ("spotcheck", cmd_spotcheck, "sample 20 judged items for a hand check"),
+        ("agreement", cmd_agreement, "score the filled-in spotcheck.csv, re-render results.md"),
+    ):
+        stage = sub.add_parser(name, help=text)
+        stage.add_argument("label")
+        stage.set_defaults(func=func)
 
     args = parser.parse_args(argv)
     args.func(args)

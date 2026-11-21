@@ -38,3 +38,21 @@ def test_partial_quote_fuzzy_threshold():
     assert evidence_in(chunk_70, QUOTE)
     assert not evidence_in(chunk_70, QUOTE, fuzzy=False)
     assert not evidence_in(chunk_40, QUOTE)
+
+
+def test_short_coincidental_overlap_does_not_match():
+    assert not evidence_in("see beta fact", "alpha fact")
+
+
+def test_middle_of_quote_does_not_count_as_split():
+    # A chunk boundary splits a quote into a prefix and a suffix; a block from the
+    # middle of the quote is a coincidence, not a split.
+    middle = QUOTE[int(len(QUOTE) * 0.15) : int(len(QUOTE) * 0.85)]
+
+    assert not evidence_in(f"unrelated. {middle} unrelated.", QUOTE)
+
+
+def test_quote_suffix_at_chunk_start_matches():
+    suffix = QUOTE[int(len(QUOTE) * 0.3) :]
+
+    assert evidence_in(f"{suffix}. Next paragraph.", QUOTE)
