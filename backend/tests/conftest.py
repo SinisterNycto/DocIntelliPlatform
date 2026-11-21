@@ -16,7 +16,7 @@ _TEST_ENV = {
     "CLERK_WEBHOOK_SECRET": "",
     "MONGODB_URI": "mongodb://unused-in-tests:1",
     "REDIS_URL": "redis://unused-in-tests:1/0",
-    "FRONTEND_URL": "http://localhost:5173",
+    "CORS_ORIGINS": "",
     "HF_HUB_OFFLINE": "1",
     "TRANSFORMERS_OFFLINE": "1",
 }

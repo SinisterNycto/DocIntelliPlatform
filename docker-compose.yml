@@ -1,11 +1,8 @@
-version: '3.8'
-
+# mongodb and redis are reachable only on the compose network (no host ports).
 services:
   mongodb:
     image: mongo:8.2
     container_name: docintelli_mongodb
-    ports:
-      - "27017:27017"
     volumes:
       - mongodb_data:/data/db
     restart: unless-stopped
@@ -13,8 +10,6 @@ services:
   redis:
     image: redis:alpine
     container_name: docintelli_redis
-    ports:
-      - "6379:6379"
     restart: unless-stopped
 
   backend:

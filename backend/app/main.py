@@ -7,6 +7,7 @@ from app.api import chat, documents, projects, webhooks
 from app.core.config import Settings
 from app.core.config import settings as default_settings
 from app.core.database import get_db, init_db
+from app.core.middleware import RequestContextMiddleware, unhandled_exception_handler
 
 
 @asynccontextmanager
@@ -17,28 +18,28 @@ async def lifespan(app: FastAPI):
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or default_settings
+    public_docs = settings.ENV != "production"
 
     app = FastAPI(
         title="Documentation Intelligence Platform API",
         description="API for ingesting docs, managing projects, and RAG chat.",
         version="1.0.0",
         lifespan=lifespan,
+        docs_url="/docs" if public_docs else None,
+        redoc_url="/redoc" if public_docs else None,
+        openapi_url="/openapi.json" if public_docs else None,
     )
 
-    origins = [
-        "http://localhost:5173",  # Frontend dev server
-        "http://127.0.0.1:5173",
-    ]
-    if settings.FRONTEND_URL and settings.FRONTEND_URL not in origins:
-        origins.append(settings.FRONTEND_URL)
-
+    # Auth is a bearer token, not a cookie, so credentials stay off.
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=origins,
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=settings.cors_origins,
+        allow_credentials=False,
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type"],
     )
+    app.add_middleware(RequestContextMiddleware)
+    app.add_exception_handler(Exception, unhandled_exception_handler)
 
     app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
     app.include_router(documents.router, prefix="/api/documents", tags=["documents"])
