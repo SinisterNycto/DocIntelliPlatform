@@ -107,3 +107,43 @@ def test_markdown_has_caveats():
     assert "same model" in plain
     assert "17/20" in checked
     assert "0.71" in checked
+
+
+def retrieval_only(item, texts):
+    record = make_record(item, texts)
+    record["turns"] = []
+    del record["judge"]
+    return record
+
+
+def test_summary_of_retrieval_only_records():
+    recs = [
+        retrieval_only(SINGLE, [FILLER, "the alpha fact is here"]),
+        retrieval_only(MULTI, [FILLER, "see beta fact"]),
+    ]
+
+    overall = summarize(recs, ITEMS, MANIFEST)["overall"]
+
+    assert overall["n"] == 2
+    assert overall["recall@3"] == pytest.approx((1 + 0.5) / 2)
+    assert overall["mrr"] == pytest.approx(0.5)
+    assert overall["search_p50"] == 0.1
+    for metric in ("context_recall", "correctness", "faithfulness", "chat_p50"):
+        assert overall[metric] is None
+
+
+def test_markdown_for_retrieval_only_run_omits_answer_claims():
+    summary = summarize(
+        [retrieval_only(SINGLE, [FILLER, "the alpha fact is here"])], ITEMS, MANIFEST
+    )
+
+    text = render_markdown(summary, {"label": "v1", "retrieval_only": True}, None)
+
+    assert "Retrieval only" in text
+    assert "self-preference" not in text
+    assert "Hand check" not in text
+    assert "Generator" not in text
+    for header in ("faithful", "correct", "refusal acc", "chat p50"):
+        assert header not in text
+    assert "R@5" in text
+    assert "search p50" in text

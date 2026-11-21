@@ -74,7 +74,9 @@ def cmd_run(args: argparse.Namespace) -> None:
     items = [
         i
         for i in load_items(DATASET)
-        if (not args.corpus or i.corpus == args.corpus) and i.id not in done
+        if (not args.corpus or i.corpus == args.corpus)
+        and i.id not in done
+        and not (args.retrieval_only and i.type == "unanswerable")
     ]
     items = items[: args.limit] if args.limit else items
 
@@ -88,13 +90,17 @@ def cmd_run(args: argparse.Namespace) -> None:
             "api_url": os.environ.get("EVAL_API_URL", DEFAULT_API_URL),
             "top_k": SEARCH_TOP_K,
             "dataset_sha256": hashlib.sha256(DATASET.read_bytes()).hexdigest(),
+            "retrieval_only": args.retrieval_only,
         }
 
     with raw_path.open("w") as out:
         for record in kept:
             out.write(json.dumps(record) + "\n")
         total = len(kept)
-        for n, record in enumerate(run_items(_client(), items, state, SEARCH_TOP_K), start=1):
+        for n, record in enumerate(
+            run_items(_client(), items, state, SEARCH_TOP_K, chat=not args.retrieval_only),
+            start=1,
+        ):
             out.write(json.dumps(record) + "\n")
             out.flush()
             total += 1
@@ -128,11 +134,12 @@ def cmd_judge(args: argparse.Namespace) -> None:
 
 
 def _write_report(run_dir: Path) -> None:
-    judged = run_dir / "judged.jsonl"
+    meta = json.loads((run_dir / "meta.json").read_text())
+    # A retrieval-only run has no answers to judge, so its report reads raw.jsonl directly.
+    judged = run_dir / ("raw.jsonl" if meta.get("retrieval_only") else "judged.jsonl")
     if not judged.exists():
         sys.exit(f"no {judged.name}: run `python -m harness judge {run_dir.name}`")
     summary = summarize(_read_jsonl(judged), _items(), load_manifest(MANIFEST))
-    meta = json.loads((run_dir / "meta.json").read_text())
     agreement_path = run_dir / "agreement.json"
     agreed = json.loads(agreement_path.read_text()) if agreement_path.exists() else None
     (run_dir / "summary.json").write_text(json.dumps(summary, indent=2) + "\n")
@@ -170,6 +177,11 @@ def main(argv: list[str] | None = None) -> None:
     run.add_argument("--label", required=True)
     run.add_argument("--corpus")
     run.add_argument("--limit", type=int)
+    run.add_argument(
+        "--retrieval-only",
+        action="store_true",
+        help="search only: no chat turns, no LLM; skips unanswerable questions",
+    )
     run.add_argument(
         "--resume", action="store_true", help="keep finished records, ask only the rest"
     )

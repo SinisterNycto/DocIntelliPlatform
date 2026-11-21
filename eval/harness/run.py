@@ -16,7 +16,9 @@ def _llm_failed(answer: str) -> bool:
     return answer.startswith(_V1_ERROR_PREFIX) or answer == _V1_ERROR_ANSWER
 
 
-def run_item(client: ApiClient, item: Item, project_id: str, top_k: int) -> dict:
+def run_item(
+    client: ApiClient, item: Item, project_id: str, top_k: int, *, chat: bool = True
+) -> dict:
     record = {
         "item_id": item.id,
         "corpus": item.corpus,
@@ -26,10 +28,11 @@ def run_item(client: ApiClient, item: Item, project_id: str, top_k: int) -> dict
         "error": None,
     }
     try:
-        client.clear_chat(project_id)
+        if chat:
+            client.clear_chat(project_id)
         results, latency = client.search(project_id, item.standalone, top_k)
         record["search"] = {"query": item.standalone, "results": results, "latency_s": latency}
-        for question in item.turns:
+        for question in item.turns if chat else ():
             reply, latency = client.chat(project_id, question)
             answer = reply.get("content", "")
             record["turns"].append(
@@ -58,7 +61,12 @@ def load_done(raw_path: Path) -> list[dict]:
 
 
 def run_items(
-    client: ApiClient, items: Iterable[Item], state: dict[str, str], top_k: int = 10
+    client: ApiClient,
+    items: Iterable[Item],
+    state: dict[str, str],
+    top_k: int = 10,
+    *,
+    chat: bool = True,
 ) -> Iterator[dict]:
     for item in items:
-        yield run_item(client, item, state[item.corpus], top_k)
+        yield run_item(client, item, state[item.corpus], top_k, chat=chat)

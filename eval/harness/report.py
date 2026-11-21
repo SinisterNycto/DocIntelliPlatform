@@ -88,10 +88,9 @@ def summarize(records: list[dict], items: dict[str, Item], manifest: list[Corpus
                 groups[name]["errors"] += 1
             continue
         values = _item_values(record, item, doc_for)
-        latencies = {
-            "search": record["search"]["latency_s"],
-            "chat": record["turns"][-1]["latency_s"],
-        }
+        latencies = {"search": record["search"]["latency_s"]}
+        if record["turns"]:
+            latencies["chat"] = record["turns"][-1]["latency_s"]
         for name in names:
             for key, value in values.items():
                 groups[name]["values"][key].append(value)
@@ -134,6 +133,16 @@ COLUMNS = (
 )
 
 
+RETRIEVAL_KEYS = {
+    "n",
+    "errors",
+    *(f"recall@{k}" for k in KS),
+    "mrr",
+    "search_p50",
+    "search_p95",
+}
+
+
 def _cell(key: str, value) -> str:
     if value is None:
         return "–"
@@ -145,20 +154,37 @@ def _cell(key: str, value) -> str:
 
 
 def render_markdown(summary: dict, meta: dict, agreement: dict | None) -> str:
+    retrieval_only = meta.get("retrieval_only", False)
+    columns = [c for c in COLUMNS if not retrieval_only or c[0] in RETRIEVAL_KEYS]
     lines = [
         f"# Eval results: {meta.get('label', '?')}",
         "",
         f"- Run: {meta.get('started_at', '?')} at commit `{meta.get('git_sha', '?')[:7]}`",
-        "- Generator: Gemini 2.5 Flash · embedder: all-MiniLM-L6-v2 · judge: Gemini 2.5 Flash",
+        "- Retrieval only: no answers were generated or judged; embedder: all-MiniLM-L6-v2; "
+        "metrics use `/search` top 10 with the standalone question"
+        if retrieval_only
+        else "- Generator: Gemini 2.5 Flash · embedder: all-MiniLM-L6-v2 · judge: Gemini 2.5 Flash",
         "- Chat retrieves top 5 chunks; retrieval metrics use `/search` top 10 with the "
-        "standalone question",
+        "standalone question"
+        if not retrieval_only
+        else "- Unanswerable questions are skipped: they have no evidence to retrieve.",
         "",
-        "| group | " + " | ".join(label for _, label in COLUMNS) + " |",
-        "|---|" + "---:|" * len(COLUMNS),
+        "| group | " + " | ".join(label for _, label in columns) + " |",
+        "|---|" + "---:|" * len(columns),
     ]
     for name, row in summary.items():
-        cells = " | ".join(_cell(key, row.get(key)) for key, _ in COLUMNS)
+        cells = " | ".join(_cell(key, row.get(key)) for key, _ in columns)
         lines.append(f"| {name} | {cells} |")
+
+    if retrieval_only:
+        lines += [
+            "",
+            "## Caveats",
+            "",
+            "- Retrieval metrics are computed from evidence quotes, so no model is involved.",
+            "",
+        ]
+        return "\n".join(lines)
 
     lines += [
         "",

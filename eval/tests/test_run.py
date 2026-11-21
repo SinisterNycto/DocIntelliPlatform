@@ -94,3 +94,14 @@ def test_load_done_keeps_only_records_without_errors(tmp_path):
 
 def test_load_done_without_a_file_is_empty(tmp_path):
     assert load_done(tmp_path / "missing.jsonl") == []
+
+
+def test_run_without_chat_only_searches():
+    api = api_with()
+
+    [record] = list(run_items(make_client(api, []), [item("c-single_hop-01")], STATE, chat=False))
+
+    assert [(m, p) for m, p, _ in api.log] == [("POST", "/api/projects/p1/search")]
+    assert record["turns"] == []
+    assert record["search"]["results"][0]["text"] == "chunk"
+    assert record["error"] is None
