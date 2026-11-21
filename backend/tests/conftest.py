@@ -12,6 +12,7 @@ _TEST_ENV = {
     "PINECONE_API_KEY": "",
     "PINECONE_INDEX_NAME": "test-index",
     "CLERK_ISSUER_URL": "https://clerk.test",
+    "CLERK_AUTHORIZED_PARTIES": "http://localhost:5173",
     "CLERK_WEBHOOK_SECRET": "",
     "MONGODB_URI": "mongodb://unused-in-tests:1",
     "REDIS_URL": "redis://unused-in-tests:1/0",

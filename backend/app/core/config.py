@@ -1,5 +1,8 @@
-from pydantic_settings import BaseSettings
 import os
+from typing import Annotated
+
+from pydantic import field_validator
+from pydantic_settings import BaseSettings, NoDecode
 
 class Settings(BaseSettings):
     MONGODB_URI: str = os.getenv("MONGODB_URI", "mongodb://mongodb:27017")
@@ -9,8 +12,17 @@ class Settings(BaseSettings):
     PINECONE_API_KEY: str = os.getenv("PINECONE_API_KEY", "")
     PINECONE_INDEX_NAME: str = os.getenv("PINECONE_INDEX_NAME", "docintelli")
     CLERK_ISSUER_URL: str = os.getenv("CLERK_ISSUER_URL", "")
+    # Origins allowed in the token's `azp` claim (comma-separated in the environment).
+    CLERK_AUTHORIZED_PARTIES: Annotated[list[str], NoDecode] = []
     CLERK_WEBHOOK_SECRET: str = os.getenv("CLERK_WEBHOOK_SECRET", "")
     FRONTEND_URL: str = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
+    @field_validator("CLERK_AUTHORIZED_PARTIES", mode="before")
+    @classmethod
+    def _split_csv(cls, value):
+        if isinstance(value, str):
+            return [part.strip() for part in value.split(",") if part.strip()]
+        return value
 
     class Config:
         env_file = ".env"
