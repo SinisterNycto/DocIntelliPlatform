@@ -4,7 +4,7 @@ from app.core.database import get_db
 from app.core.models import ProjectModel
 from bson import ObjectId
 from app.api.auth import get_current_user
-from app.vectorstore import pinecone_store
+from app.services.projects import delete_project_data
 
 router = APIRouter()
 
@@ -47,14 +47,6 @@ async def delete_project(project_id: str, user_id: str = Depends(get_current_use
     if not project:
         raise HTTPException(status_code=404, detail="Project not found")
         
-    # Delete the project document
-    await db.projects.delete_one({"_id": ObjectId(project_id), "user_id": user_id})
-    
-    # Delete all associated documents and chat messages
-    await db.documents.delete_many({"project_id": project_id})
-    await db.messages.delete_many({"project_id": project_id})
-    
-    # Delete the vector namespace
-    pinecone_store.get_vector_store_manager().delete_namespace(project_id)
-    
+    await delete_project_data(db, project_id)
+
     return {"status": "success", "message": "Project deleted successfully"}

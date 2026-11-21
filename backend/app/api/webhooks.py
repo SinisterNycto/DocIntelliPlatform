@@ -1,22 +1,27 @@
-import os
-from fastapi import APIRouter, Request, HTTPException, Header
-from svix.webhooks import Webhook, WebhookVerificationError
+import json
 import logging
+
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from svix.webhooks import Webhook, WebhookVerificationError
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.services.projects import delete_user_data
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
-CLERK_WEBHOOK_SECRET = os.getenv("CLERK_WEBHOOK_SECRET")
 
 @router.post("/clerk")
 async def clerk_webhook(
     request: Request,
     svix_id: str = Header(None, alias="svix-id"),
     svix_timestamp: str = Header(None, alias="svix-timestamp"),
-    svix_signature: str = Header(None, alias="svix-signature")
+    svix_signature: str = Header(None, alias="svix-signature"),
+    db=Depends(get_db),
 ):
-    if not CLERK_WEBHOOK_SECRET:
+    if not settings.CLERK_WEBHOOK_SECRET:
         logger.error("CLERK_WEBHOOK_SECRET is not set")
         raise HTTPException(status_code=500, detail="Server configuration error")
 
@@ -24,37 +29,26 @@ async def clerk_webhook(
         raise HTTPException(status_code=400, detail="Missing Svix headers")
 
     payload = await request.body()
-    
-    # Initialize Svix Webhook
-    wh = Webhook(CLERK_WEBHOOK_SECRET)
-    
+
     try:
-        # Verify the webhook signature
-        event = wh.verify(
+        Webhook(settings.CLERK_WEBHOOK_SECRET).verify(
             payload,
             {
                 "svix-id": svix_id,
                 "svix-timestamp": svix_timestamp,
-                "svix-signature": svix_signature
-            }
+                "svix-signature": svix_signature,
+            },
         )
     except WebhookVerificationError as e:
-        logger.error(f"Webhook verification failed: {e}")
-        raise HTTPException(status_code=400, detail="Invalid webhook signature")
-        
-    event_type = event.get("type")
-    data = event.get("data", {})
-    
-    if event_type == "user.created":
-        user_id = data.get("id")
-        email = data.get("email_addresses", [{}])[0].get("email_address", "")
-        # TODO: Get MongoDB client from app state and insert user record
-        # For now, we log it
-        logger.info(f"Clerk User Created: {user_id} - {email}")
-        
-    elif event_type == "user.deleted":
-        user_id = data.get("id")
-        logger.info(f"Clerk User Deleted: {user_id}")
-        # TODO: Delete user from MongoDB and cascade delete projects
-        
+        logger.warning(f"Webhook verification failed: {e}")
+        raise HTTPException(status_code=400, detail="Invalid webhook signature") from e
+
+    # svix >= 2 returns None from verify(); parse the body we just verified.
+    event = json.loads(payload)
+
+    if event.get("type") == "user.deleted":
+        user_id = (event.get("data") or {}).get("id")
+        if user_id:
+            await delete_user_data(db, user_id)
+
     return {"success": True}

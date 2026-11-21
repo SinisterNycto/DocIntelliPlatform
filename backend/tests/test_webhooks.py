@@ -1,0 +1,63 @@
+import base64
+import json
+from datetime import UTC, datetime
+
+import pytest
+from svix.webhooks import Webhook
+
+from app.core.config import settings
+
+SECRET = "whsec_" + base64.b64encode(b"test-webhook-secret-0123456789ab").decode()
+
+
+@pytest.fixture(autouse=True)
+def webhook_secret(monkeypatch):
+    monkeypatch.setattr(settings, "CLERK_WEBHOOK_SECRET", SECRET)
+
+
+def signed_headers(body: str, secret: str = SECRET) -> dict[str, str]:
+    msg_id = "msg_test_1"
+    now = datetime.now(tz=UTC)
+    signature = Webhook(secret).sign(msg_id, now, body)
+    return {
+        "svix-id": msg_id,
+        "svix-timestamp": str(int(now.timestamp())),
+        "svix-signature": signature,
+        "content-type": "application/json",
+    }
+
+
+async def seed(db):
+    await db.projects.insert_many(
+        [
+            {"user_id": "user_a", "name": "a1"},
+            {"user_id": "user_a", "name": "a2"},
+            {"user_id": "user_b", "name": "b1"},
+        ]
+    )
+
+
+async def test_user_deleted_webhook_cascades(client, db, vectors):
+    await seed(db)
+    body = json.dumps({"type": "user.deleted", "data": {"id": "user_a"}})
+
+    response = await client.post("/api/webhooks/clerk", content=body, headers=signed_headers(body))
+
+    assert response.status_code == 200
+    remaining = [p["name"] async for p in db.projects.find({})]
+    assert remaining == ["b1"]
+    assert vectors.delete_namespace.call_count == 2
+
+
+async def test_webhook_bad_signature_rejected(client, db, vectors):
+    await seed(db)
+    body = json.dumps({"type": "user.deleted", "data": {"id": "user_a"}})
+    wrong = "whsec_" + base64.b64encode(b"a-different-secret-0123456789abc").decode()
+
+    response = await client.post(
+        "/api/webhooks/clerk", content=body, headers=signed_headers(body, secret=wrong)
+    )
+
+    assert response.status_code == 400
+    assert await db.projects.count_documents({}) == 3
+    vectors.delete_namespace.assert_not_called()
