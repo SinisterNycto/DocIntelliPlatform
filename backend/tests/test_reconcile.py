@@ -96,3 +96,48 @@ def test_reconcile_drops_orphan_namespaces(sync_db, services):
 
     assert sorted(services.vectors.list_namespaces()) == sorted([live, "contract-test"])
     assert counts["orphan_namespaces"] == 1
+
+
+def test_reconcile_leaves_documents_waiting_in_the_queue(sync_db, services):
+    """A long backlog is not a stuck run: queued time doesn't count against INGEST_STUCK_MINUTES."""
+    pid = _project(sync_db)
+    waiting = _new_doc(sync_db, project_id=pid, status="queued", status_changed_at=OLD)
+    enqueue = Recorder()
+
+    counts = reconcile(sync_db, services.vectors, NOW, enqueue)
+
+    assert counts["retried"] == counts["failed"] == 0
+    assert enqueue.calls == []
+    assert _doc(sync_db, waiting).get("attempts", 0) == 0
+
+
+def test_reconcile_requeues_a_document_whose_message_was_lost(sync_db, services):
+    pid = _project(sync_db)
+    lost = _new_doc(
+        sync_db, project_id=pid, status="queued", status_changed_at=NOW - timedelta(hours=7)
+    )
+    enqueue = Recorder()
+
+    counts = reconcile(sync_db, services.vectors, NOW, enqueue)
+
+    assert counts["retried"] == 1
+    assert enqueue.calls == [("ingest", lost, 1)]
+
+
+def test_reconcile_giving_up_on_a_stuck_upload_removes_its_file(sync_db, services, tmp_path):
+    pid = _project(sync_db)
+    worn = _new_doc(
+        sync_db,
+        uri="upload:guide.pdf",
+        kind="upload",
+        project_id=pid,
+        status="parsing",
+        status_changed_at=OLD,
+        attempts=3,
+    )
+    (tmp_path / f"{worn}-v1.pdf").write_bytes(b"%PDF-1.4\n")
+
+    reconcile(sync_db, services.vectors, NOW, Recorder(), upload_dir=str(tmp_path))
+
+    assert _doc(sync_db, worn)["status"] == "failed"
+    assert list(tmp_path.iterdir()) == []

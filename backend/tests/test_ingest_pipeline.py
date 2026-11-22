@@ -11,6 +11,7 @@ from app.ingest.deletion import purge_version
 from app.ingest.pipeline import IngestOutcome, run_ingestion
 from app.ports import FetchResult, TransientError
 from tests.fakes.embedder import HashEmbedder
+from tests.fakes.vectors import InMemoryVectorIndex
 
 PAGE_URL = "https://docs.example.com/transports.md"
 SECTION = (
@@ -274,3 +275,86 @@ def test_superseded_before_start_does_nothing(sync_db, services):
 
     assert _run(sync_db, services, doc_id, version=1).status == "superseded"
     assert services.fetcher.requested == []
+
+
+def test_redelivery_after_ready_leaves_the_active_version_alone(sync_db, services):
+    """acks_late can redeliver a finished task (killed before the ack, or a broker timeout)."""
+    _serve(services)
+    doc_id = _new_doc(sync_db)
+    _run(sync_db, services, doc_id)
+    before = list(sync_db.chunks.find({"document_id": doc_id}).sort("ordinal"))
+    _serve(services, content=b"# Changed\n\nThe page now says something else entirely.")
+
+    outcome = _run(sync_db, services, doc_id)
+
+    assert outcome.status == "superseded"
+    assert _doc(sync_db, doc_id)["status"] == "ready"
+    assert list(sync_db.chunks.find({"document_id": doc_id}).sort("ordinal")) == before
+    assert services.fetcher.requested == [PAGE_URL]  # only the first run fetched
+
+
+def test_redelivery_of_a_finished_upload_is_not_marked_failed(sync_db, services, tmp_path):
+    doc_id = _new_doc(sync_db, uri="upload:guide.pdf", kind="upload")
+    sync_db.documents.update_one(
+        {"_id": ObjectId(doc_id)}, {"$set": {"status": "ready", "active_version": 1}}
+    )  # the first run finished and removed the uploaded file
+
+    outcome = _run(sync_db, services, doc_id, upload_dir=str(tmp_path))
+
+    assert outcome.status == "superseded"
+    assert _doc(sync_db, doc_id)["status"] == "ready"
+
+
+def test_redelivery_after_failed_does_nothing(sync_db, services):
+    _serve(services, content=b"")
+    doc_id = _new_doc(sync_db)
+    _run(sync_db, services, doc_id)
+    _serve(services)
+
+    assert _run(sync_db, services, doc_id).status == "superseded"
+    assert _doc(sync_db, doc_id)["status"] == "failed"
+
+
+class LaggingListing(InMemoryVectorIndex):
+    """Pinecone lists new vectors only seconds after the write: fresh IDs aren't listed yet."""
+
+    def __init__(self, on_upsert):
+        super().__init__()
+        self.fresh: set[str] = set()
+        self.on_upsert = on_upsert
+
+    def upsert(self, namespace, records):
+        super().upsert(namespace, records)
+        self.fresh.update(r.id for r in records)
+        self.on_upsert()
+
+    def list_ids(self, namespace, prefix):
+        return [i for i in super().list_ids(namespace, prefix) if i not in self.fresh]
+
+
+def _stored_ids(vectors, prefix: str) -> list[str]:
+    return [i for store in vectors.namespaces.values() for i in store if i.startswith(prefix)]
+
+
+def test_superseded_after_upsert_purges_vectors_not_yet_listed(sync_db, services):
+    _serve(services)
+    doc_id = _new_doc(sync_db)
+    services.vectors = LaggingListing(lambda: _bump(sync_db, doc_id))
+
+    outcome = _run(sync_db, services, doc_id)
+
+    assert outcome.status == "superseded"
+    assert _stored_ids(services.vectors, f"{doc_id}:1:") == []
+
+
+def test_deleted_after_upsert_purges_vectors_not_yet_listed(sync_db, services):
+    _serve(services)
+    doc_id = _new_doc(sync_db)
+
+    def mark_deleting():
+        sync_db.documents.update_one({"_id": ObjectId(doc_id)}, {"$set": {"status": "deleting"}})
+
+    services.vectors = LaggingListing(mark_deleting)
+
+    assert _run(sync_db, services, doc_id).status == "superseded"
+    assert _stored_ids(services.vectors, f"{doc_id}:") == []

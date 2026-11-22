@@ -31,3 +31,12 @@ def test_celery_uses_the_configured_limits():
 
     assert celery_app.conf.task_time_limit == settings.INGEST_TIME_LIMIT_S
     assert celery_app.conf.task_soft_time_limit == settings.INGEST_TIME_LIMIT_S - 60
+
+
+def test_broker_does_not_redeliver_a_task_that_is_still_running():
+    """With acks_late, Redis redelivers any task unacked after visibility_timeout (default 1 h)."""
+    from app.tasks.celery_app import celery_app
+
+    limit = celery_app.conf.task_time_limit
+    assert celery_app.conf.broker_transport_options["visibility_timeout"] > limit
+    assert celery_app.conf.result_backend_transport_options["visibility_timeout"] > limit

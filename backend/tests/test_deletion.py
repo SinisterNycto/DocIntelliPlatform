@@ -71,3 +71,29 @@ def test_delete_project_removes_everything(sync_db, services, page):
     assert sync_db.chunks.count_documents({}) == 0
     assert [m["content"] for m in sync_db.messages.find()] == ["keep"]
     assert pid not in services.vectors.list_namespaces()
+
+
+def _uploads(tmp_path, *doc_ids_and_versions):
+    for doc_id, version in doc_ids_and_versions:
+        (tmp_path / f"{doc_id}-v{version}.pdf").write_bytes(b"%PDF-1.4\n")
+
+
+def test_delete_document_removes_its_uploaded_files(sync_db, services, tmp_path):
+    doc_id = _new_doc(sync_db, uri="upload:guide.pdf", kind="upload")
+    other = _new_doc(sync_db, uri="upload:other.pdf", kind="upload")
+    _uploads(tmp_path, (doc_id, 1), (doc_id, 2), (other, 1))
+
+    delete_document_data(sync_db, services.vectors, doc_id, upload_dir=str(tmp_path))
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == [f"{other}-v1.pdf"]
+
+
+def test_delete_project_removes_uploaded_files(sync_db, services, tmp_path):
+    pid = str(ObjectId())
+    sync_db.projects.insert_one({"_id": ObjectId(pid), "user_id": "u", "status": "deleting"})
+    doc_id = _new_doc(sync_db, uri="upload:guide.pdf", kind="upload", project_id=pid)
+    _uploads(tmp_path, (doc_id, 1))
+
+    delete_project_data(sync_db, services.vectors, pid, upload_dir=str(tmp_path))
+
+    assert list(tmp_path.iterdir()) == []

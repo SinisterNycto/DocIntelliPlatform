@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     # Ingestion retries (Celery) and the reconciler's limits.
     INGEST_MAX_ATTEMPTS: int = 3
     INGEST_STUCK_MINUTES: int = 30
+    # Waiting in the queue isn't being stuck: a `queued` document is re-enqueued only after
+    # this long (its message was probably lost, e.g. the enqueue failed).
+    INGEST_QUEUED_STUCK_HOURS: int = 6
     # Hard limit per ingestion task; the soft limit is 60 s earlier. Raise it for very large
     # PDFs on slow machines or links (the eval stack uses 3600).
     INGEST_TIME_LIMIT_S: int = 900

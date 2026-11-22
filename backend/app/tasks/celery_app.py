@@ -22,6 +22,10 @@ celery_app.conf.update(
     worker_prefetch_multiplier=1,
     task_time_limit=settings.INGEST_TIME_LIMIT_S,
     task_soft_time_limit=settings.INGEST_TIME_LIMIT_S - 60,
+    # Redis redelivers an unacked task after visibility_timeout (default 1 h); it must outlast
+    # the task limit, or a long run gets a concurrent duplicate.
+    broker_transport_options={"visibility_timeout": settings.INGEST_TIME_LIMIT_S + 600},
+    result_backend_transport_options={"visibility_timeout": settings.INGEST_TIME_LIMIT_S + 600},
     task_routes={
         "app.tasks.ingestion.*": {"queue": "ingest"},
         "app.tasks.maintenance.*": {"queue": "maintenance"},

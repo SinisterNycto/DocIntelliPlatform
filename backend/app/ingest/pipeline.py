@@ -68,13 +68,18 @@ def run_ingestion(
     db: Database, services: Services, document_id: str, version: int, upload_dir: str
 ) -> IngestOutcome:
     doc = db.documents.find_one({"_id": ObjectId(document_id)})
-    if doc is None or doc["version"] != version or doc["status"] == "deleting":
+    # Only a version still in a working state runs: a redelivered task for a version that already
+    # finished (acks_late after a kill, a broker timeout) must not touch the live chunks. A Celery
+    # retry leaves the status at its working stage, so retries still pass.
+    if doc is None or doc["version"] != version or doc["status"] not in state.WORKING:
         return IngestOutcome("superseded")
     project_id, previous = doc["project_id"], doc.get("active_version")
 
+    written: list[str] = []  # vector IDs this run may have upserted
+
     def stop() -> IngestOutcome:
         if version != previous:
-            purge_version(db, services.vectors, project_id, document_id, version)
+            purge_version(db, services.vectors, project_id, document_id, version, written)
         return IngestOutcome("superseded")
 
     if not state.advance(db, document_id, version, "fetching"):
@@ -103,6 +108,7 @@ def run_ingestion(
         return IngestOutcome("failed")
 
     chunk_ids = [f"{document_id}:{version}:{d.ordinal}" for d in drafts]
+    written.extend(chunk_ids)
     db.chunks.bulk_write(
         [
             ReplaceOne(

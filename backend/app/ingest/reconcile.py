@@ -1,6 +1,7 @@
 """Hourly self-healing (architecture.md §5): resume work a crashed worker or a lost message left.
 
 - documents stuck in a working state → re-enqueued, or `failed` after INGEST_MAX_ATTEMPTS
+  (`queued` ones only after INGEST_QUEUED_STUCK_HOURS: a backlog is not a stuck run)
 - documents and projects stuck in `deleting` → deletion re-enqueued
 - vector namespaces whose project no longer exists → dropped
 
@@ -16,6 +17,7 @@ from pymongo.database import Database
 
 from app.core.config import settings
 from app.ingest import state
+from app.ingest.deletion import remove_uploads
 from app.ports import VectorIndex
 
 
@@ -27,20 +29,35 @@ class Enqueuer(Protocol):
     def delete_project(self, project_id: str) -> None: ...
 
 
-def reconcile(db: Database, vectors: VectorIndex, now: datetime, enqueue: Enqueuer) -> dict:
+def reconcile(
+    db: Database,
+    vectors: VectorIndex,
+    now: datetime,
+    enqueue: Enqueuer,
+    upload_dir: str | None = None,
+) -> dict:
     cutoff = now - timedelta(minutes=settings.INGEST_STUCK_MINUTES)
     counts = dict.fromkeys(
         ("retried", "failed", "deleting_documents", "deleting_projects", "orphan_namespaces"), 0
     )
 
+    running = [s for s in state.WORKING if s != "queued"]
+    queued_cutoff = now - timedelta(hours=settings.INGEST_QUEUED_STUCK_HOURS)
     stuck = db.documents.find(
-        {"status": {"$in": list(state.WORKING)}, "status_changed_at": {"$lt": cutoff}}
+        {
+            "$or": [
+                {"status": {"$in": running}, "status_changed_at": {"$lt": cutoff}},
+                {"status": "queued", "status_changed_at": {"$lt": queued_cutoff}},
+            ]
+        }
     )
     for doc in stuck:
         document_id, version = str(doc["_id"]), doc["version"]
         if doc.get("attempts", 0) >= settings.INGEST_MAX_ATTEMPTS:
             if state.fail(db, document_id, version, "stuck", "ingestion stopped responding"):
                 counts["failed"] += 1
+                if upload_dir:
+                    remove_uploads(upload_dir, document_id)
             continue
         claimed = db.documents.update_one(
             {"_id": doc["_id"], "version": version, "status": doc["status"]},

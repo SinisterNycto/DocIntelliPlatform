@@ -3,6 +3,7 @@
 import logging
 from datetime import UTC, datetime
 
+from app.core.config import settings
 from app.ingest.deletion import delete_document_data, delete_project_data
 from app.ingest.reconcile import reconcile as reconcile_once
 from app.ports import TransientError
@@ -16,12 +17,22 @@ _RETRY = {"autoretry_for": (TransientError,), "retry_backoff": 10, "max_retries"
 
 @celery_app.task(**_RETRY)
 def delete_document(document_id: str) -> None:
-    delete_document_data(ingestion.get_sync_db(), ingestion.get_services().vectors, document_id)
+    delete_document_data(
+        ingestion.get_sync_db(),
+        ingestion.get_services().vectors,
+        document_id,
+        upload_dir=settings.UPLOAD_DIR,
+    )
 
 
 @celery_app.task(**_RETRY)
 def delete_project(project_id: str) -> None:
-    delete_project_data(ingestion.get_sync_db(), ingestion.get_services().vectors, project_id)
+    delete_project_data(
+        ingestion.get_sync_db(),
+        ingestion.get_services().vectors,
+        project_id,
+        upload_dir=settings.UPLOAD_DIR,
+    )
 
 
 class CeleryEnqueuer:
@@ -42,6 +53,7 @@ def reconcile() -> dict:
         ingestion.get_services().vectors,
         datetime.now(UTC),
         CeleryEnqueuer(),
+        upload_dir=settings.UPLOAD_DIR,
     )
     logger.info("reconcile: %s", counts)
     return counts
