@@ -10,7 +10,7 @@ PY := $(VENV)/bin/python
 COMPOSE := BACKEND_PORT=8001 docker compose -f docker-compose.yml -f docker-compose.eval.yml
 WITH_ENV := set -a; . ../backend/.env; set +a;
 
-.PHONY: eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown
+.PHONY: eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
 
 eval: eval-fetch eval-setup eval-run eval-judge eval-report
 
@@ -43,3 +43,7 @@ eval-agreement:
 
 eval-teardown:
 	@cd eval && $(WITH_ENV) $(PY) -m harness teardown
+
+# Pinecone must hold vectors and IDs only: checks every vector's metadata in the eval namespaces.
+privacy-check:
+	@cd eval && $(WITH_ENV) $(PY) -m tools.privacy_check --out results/$(LABEL)/privacy.json
