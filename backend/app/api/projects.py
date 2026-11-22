@@ -9,7 +9,7 @@ from app.core.database import get_db
 from app.core.models import ProjectModel
 from app.core.ratelimit import rate_limit
 from app.rag.retrieval import retrieve
-from app.services.projects import delete_project_data
+from app.services.projects import request_project_deletion
 
 router = APIRouter()
 
@@ -17,7 +17,9 @@ router = APIRouter()
 @router.get("/", response_model=list[ProjectModel])
 async def list_projects(user_id: str = Depends(get_current_user), db=Depends(get_db)):
     projects = []
-    cursor = db.projects.find({"user_id": user_id}).sort("created_at", -1)
+    cursor = db.projects.find({"user_id": user_id, "status": {"$ne": "deleting"}}).sort(
+        "created_at", -1
+    )
     async for document in cursor:
         projects.append(ProjectModel(**document))
     return projects
@@ -31,7 +33,8 @@ async def list_projects(user_id: str = Depends(get_current_user), db=Depends(get
 async def create_project(
     body: ProjectCreate, user_id: str = Depends(get_current_user), db=Depends(get_db)
 ):
-    if await db.projects.count_documents({"user_id": user_id}) >= settings.MAX_PROJECTS_PER_USER:
+    active = {"user_id": user_id, "status": {"$ne": "deleting"}}
+    if await db.projects.count_documents(active) >= settings.MAX_PROJECTS_PER_USER:
         raise HTTPException(status_code=403, detail="project limit reached")
     new_project = ProjectModel(
         user_id=user_id,
@@ -49,10 +52,10 @@ async def get_project(project: dict = Depends(get_owned_project)):
     return ProjectModel(**project)
 
 
-@router.delete("/{project_id}")
+@router.delete("/{project_id}", status_code=202)
 async def delete_project(project: dict = Depends(get_owned_project), db=Depends(get_db)):
-    await delete_project_data(db, str(project["_id"]))
-    return {"status": "success", "message": "Project deleted successfully"}
+    await request_project_deletion(db, str(project["_id"]))
+    return {"status": "accepted", "message": "project deletion started"}
 
 
 @router.post(

@@ -1,0 +1,73 @@
+import pytest
+from bson import ObjectId
+
+from app.ingest.deletion import delete_document_data, delete_project_data
+from app.ingest.pipeline import run_ingestion
+from app.ports import FetchResult
+from tests.test_ingest_pipeline import PAGE, PAGE_URL, _bump, _new_doc
+
+
+def _ingest(sync_db, services, doc_id, version=1):
+    assert run_ingestion(sync_db, services, doc_id, version, "/nonexistent").status == "ready"
+
+
+@pytest.fixture
+def page(services):
+    services.fetcher.pages[PAGE_URL] = FetchResult(PAGE_URL, PAGE, "text/markdown")
+
+
+def test_delete_document_removes_everything(sync_db, services, page):
+    doc_id = _new_doc(sync_db)
+    _ingest(sync_db, services, doc_id)
+    services.fetcher.pages[PAGE_URL] = FetchResult(PAGE_URL, PAGE + b"\n\nv2", "text/markdown")
+    _ingest(sync_db, services, doc_id, _bump(sync_db, doc_id))  # v1 left unpurged
+    sync_db.documents.update_one({"_id": ObjectId(doc_id)}, {"$set": {"status": "deleting"}})
+
+    delete_document_data(sync_db, services.vectors, doc_id)
+    delete_document_data(sync_db, services.vectors, doc_id)  # repeat is harmless
+
+    assert sync_db.documents.count_documents({}) == 0
+    assert sync_db.chunks.count_documents({}) == 0
+    assert services.vectors.list_ids("p1", "") == []
+
+
+def test_delete_finds_vectors_without_chunk_rows(sync_db, services, page):
+    doc_id = _new_doc(sync_db)
+    _ingest(sync_db, services, doc_id)
+    sync_db.chunks.delete_many({})  # e.g. a crash after upsert, before the chunk rows survived
+
+    delete_document_data(sync_db, services.vectors, doc_id)
+
+    assert services.vectors.list_ids("p1", "") == []
+
+
+def test_delete_document_leaves_other_documents(sync_db, services, page):
+    keep = _new_doc(sync_db, uri="https://docs.example.com/keep.md")
+    services.fetcher.pages["https://docs.example.com/keep.md"] = FetchResult(
+        "https://docs.example.com/keep.md", b"# Keep\n\nSomething else entirely.", "text/markdown"
+    )
+    _ingest(sync_db, services, keep)
+    gone = _new_doc(sync_db)
+    _ingest(sync_db, services, gone)
+
+    delete_document_data(sync_db, services.vectors, gone)
+
+    assert sync_db.chunks.distinct("document_id") == [keep]
+    assert all(i.startswith(f"{keep}:") for i in services.vectors.list_ids("p1", ""))
+
+
+def test_delete_project_removes_everything(sync_db, services, page):
+    pid = str(ObjectId())
+    sync_db.projects.insert_one({"_id": ObjectId(pid), "user_id": "u", "status": "deleting"})
+    doc_id = _new_doc(sync_db, project_id=pid)
+    _ingest(sync_db, services, doc_id)
+    sync_db.messages.insert_one({"project_id": pid, "role": "user", "content": "hi"})
+    sync_db.messages.insert_one({"project_id": "other", "role": "user", "content": "keep"})
+
+    delete_project_data(sync_db, services.vectors, pid)
+
+    assert sync_db.projects.count_documents({}) == 0
+    assert sync_db.documents.count_documents({}) == 0
+    assert sync_db.chunks.count_documents({}) == 0
+    assert [m["content"] for m in sync_db.messages.find()] == ["keep"]
+    assert pid not in services.vectors.list_namespaces()

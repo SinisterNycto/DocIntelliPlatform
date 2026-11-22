@@ -24,7 +24,6 @@ os.environ.update(_TEST_ENV)
 
 import uuid  # noqa: E402
 from types import SimpleNamespace  # noqa: E402
-from unittest.mock import MagicMock  # noqa: E402
 
 import httpx  # noqa: E402
 import pytest  # noqa: E402
@@ -88,15 +87,6 @@ async def redis(redis_url):
 
 
 @pytest.fixture
-def vectors(monkeypatch):
-    from app.vectorstore import pinecone_store
-
-    manager = MagicMock()
-    monkeypatch.setattr(pinecone_store, "get_vector_store_manager", lambda: manager)
-    return manager
-
-
-@pytest.fixture
 def services(monkeypatch):
     """Fakes for every port, used by both the API (dependency override) and worker code."""
     from app import container
@@ -116,7 +106,7 @@ def services(monkeypatch):
 
 
 @pytest.fixture
-def app(db, redis, vectors, services):
+def app(db, redis, services):
     from app.core.database import get_db
     from app.core.ratelimit import get_redis
     from app.main import create_app
@@ -159,5 +149,13 @@ def celery_tasks(monkeypatch):
     async def ingest(document_id: str, version: int) -> None:
         recorder.calls.append(("ingest", document_id, version))
 
+    async def delete_document(document_id: str) -> None:
+        recorder.calls.append(("delete_document", document_id))
+
+    async def delete_project(project_id: str) -> None:
+        recorder.calls.append(("delete_project", project_id))
+
     monkeypatch.setattr(enqueue, "enqueue_ingest", ingest)
+    monkeypatch.setattr(enqueue, "enqueue_delete_document", delete_document)
+    monkeypatch.setattr(enqueue, "enqueue_delete_project", delete_project)
     return recorder

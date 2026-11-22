@@ -1,0 +1,81 @@
+"""Hourly self-healing (architecture.md §5): resume work a crashed worker or a lost message left.
+
+- documents stuck in a working state → re-enqueued, or `failed` after INGEST_MAX_ATTEMPTS
+- documents and projects stuck in `deleting` → deletion re-enqueued
+- vector namespaces whose project no longer exists → dropped
+
+Assumes one Pinecone index per environment (PINECONE_INDEX_PREFIX), so every app namespace in
+the index belongs to this database. Namespaces that aren't project IDs are left alone.
+"""
+
+from datetime import datetime, timedelta
+from typing import Protocol
+
+from bson import ObjectId
+from pymongo.database import Database
+
+from app.core.config import settings
+from app.ingest import state
+from app.ports import VectorIndex
+
+
+class Enqueuer(Protocol):
+    def ingest(self, document_id: str, version: int) -> None: ...
+
+    def delete_document(self, document_id: str) -> None: ...
+
+    def delete_project(self, project_id: str) -> None: ...
+
+
+def reconcile(db: Database, vectors: VectorIndex, now: datetime, enqueue: Enqueuer) -> dict:
+    cutoff = now - timedelta(minutes=settings.INGEST_STUCK_MINUTES)
+    counts = dict.fromkeys(
+        ("retried", "failed", "deleting_documents", "deleting_projects", "orphan_namespaces"), 0
+    )
+
+    stuck = db.documents.find(
+        {"status": {"$in": list(state.WORKING)}, "status_changed_at": {"$lt": cutoff}}
+    )
+    for doc in stuck:
+        document_id, version = str(doc["_id"]), doc["version"]
+        if doc.get("attempts", 0) >= settings.INGEST_MAX_ATTEMPTS:
+            if state.fail(db, document_id, version, "stuck", "ingestion stopped responding"):
+                counts["failed"] += 1
+            continue
+        claimed = db.documents.update_one(
+            {"_id": doc["_id"], "version": version, "status": doc["status"]},
+            {"$inc": {"attempts": 1}, "$set": {"status_changed_at": now}},
+        )
+        if claimed.matched_count:
+            enqueue.ingest(document_id, version)
+            counts["retried"] += 1
+
+    deleting_projects = {
+        str(p["_id"])
+        for p in db.projects.find({"status": "deleting"}, {"_id": 1, "deleting_since": 1})
+    }
+    for project in db.projects.find(
+        {
+            "status": "deleting",
+            "$or": [{"deleting_since": {"$lt": cutoff}}, {"deleting_since": None}],
+        },
+        {"_id": 1},
+    ):
+        enqueue.delete_project(str(project["_id"]))
+        counts["deleting_projects"] += 1
+
+    for doc in db.documents.find(
+        {"status": "deleting", "status_changed_at": {"$lt": cutoff}}, {"project_id": 1}
+    ):
+        if doc["project_id"] in deleting_projects:
+            continue  # the project's deletion removes it
+        enqueue.delete_document(str(doc["_id"]))
+        counts["deleting_documents"] += 1
+
+    for namespace in vectors.list_namespaces():
+        if not ObjectId.is_valid(namespace):
+            continue
+        if db.projects.find_one({"_id": ObjectId(namespace)}, {"_id": 1}) is None:
+            vectors.delete_namespace(namespace)
+            counts["orphan_namespaces"] += 1
+    return counts

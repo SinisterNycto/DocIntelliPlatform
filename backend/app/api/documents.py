@@ -1,5 +1,6 @@
 import asyncio
 import uuid
+from datetime import UTC, datetime
 
 import anyio
 from bson import ObjectId
@@ -17,7 +18,6 @@ from app.core.ratelimit import rate_limit
 from app.ingest.pipeline import upload_path
 from app.ingest.state import DocumentBusy, upsert_document
 from app.tasks import enqueue
-from app.vectorstore import pinecone_store
 
 router = APIRouter()
 
@@ -124,7 +124,7 @@ async def _save_pdf(file: UploadFile, dest: anyio.Path, max_bytes: int) -> None:
         raise
 
 
-@router.delete("/{document_id}")
+@router.delete("/{document_id}", status_code=202)
 async def delete_document(
     document_id: str, user_id: str = Depends(get_current_user), db=Depends(get_db)
 ):
@@ -139,9 +139,11 @@ async def delete_document(
         # Someone else's document looks exactly like a missing one.
         raise HTTPException(status_code=404, detail=DOCUMENT_NOT_FOUND) from exc
 
-    source = doc.get("url") or doc.get("filename")
-    pinecone_store.get_vector_store_manager().delete_by_source(doc["project_id"], source)
-
-    await db.documents.delete_one({"_id": ObjectId(document_id)})
-
-    return {"message": "Document deleted successfully"}
+    # Hidden from answers and search at once; the worker removes vectors and chunks.
+    now = datetime.now(UTC)
+    await db.documents.update_one(
+        {"_id": doc["_id"]},
+        {"$set": {"status": "deleting", "status_changed_at": now, "updated_at": now}},
+    )
+    await enqueue.enqueue_delete_document(document_id)
+    return {"message": "document deletion started"}

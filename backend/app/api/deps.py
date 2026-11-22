@@ -13,12 +13,14 @@ PROJECT_NOT_FOUND = "project not found"
 async def load_owned_project(db: AsyncDatabase, project_id: str, user_id: str) -> dict:
     """Return the project if `user_id` owns it.
 
-    Missing, malformed and foreign IDs all get the same 404, so callers can't probe
-    which project IDs exist.
+    Missing, malformed, foreign and being-deleted IDs all get the same 404, so callers can't
+    probe which project IDs exist.
     """
     if not ObjectId.is_valid(project_id):
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND)
-    project = await db.projects.find_one({"_id": ObjectId(project_id), "user_id": user_id})
+    project = await db.projects.find_one(
+        {"_id": ObjectId(project_id), "user_id": user_id, "status": {"$ne": "deleting"}}
+    )
     if project is None:
         raise HTTPException(status_code=404, detail=PROJECT_NOT_FOUND)
     return project

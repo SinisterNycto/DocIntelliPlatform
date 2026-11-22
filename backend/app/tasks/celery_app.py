@@ -6,7 +6,7 @@ celery_app = Celery(
     "docintelli_worker",
     broker=settings.REDIS_URL,
     backend=settings.REDIS_URL,
-    include=["app.tasks.ingestion"],
+    include=["app.tasks.ingestion", "app.tasks.maintenance"],
 )
 
 celery_app.conf.update(
@@ -25,5 +25,8 @@ celery_app.conf.update(
     task_routes={
         "app.tasks.ingestion.*": {"queue": "ingest"},
         "app.tasks.maintenance.*": {"queue": "maintenance"},
+    },
+    beat_schedule={
+        "reconcile-hourly": {"task": "app.tasks.maintenance.reconcile", "schedule": 3600.0},
     },
 )

@@ -13,6 +13,11 @@ def test_celery_config():
         "app.tasks.maintenance.*": {"queue": "maintenance"},
     }
     assert "app.tasks.ingestion" in conf.include
+    assert "app.tasks.maintenance" in conf.include
+    assert conf.beat_schedule["reconcile-hourly"] == {
+        "task": "app.tasks.maintenance.reconcile",
+        "schedule": 3600.0,
+    }
 
 
 def test_ingestion_tasks_route_to_ingest_queue():

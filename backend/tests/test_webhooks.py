@@ -37,19 +37,20 @@ async def seed(db):
     )
 
 
-async def test_user_deleted_webhook_cascades(client, db, vectors):
+async def test_user_deleted_webhook_cascades(client, db, celery_tasks):
     await seed(db)
     body = json.dumps({"type": "user.deleted", "data": {"id": "user_a"}})
 
     response = await client.post("/api/webhooks/clerk", content=body, headers=signed_headers(body))
 
     assert response.status_code == 200
-    remaining = [p["name"] async for p in db.projects.find({})]
-    assert remaining == ["b1"]
-    assert vectors.delete_namespace.call_count == 2
+    statuses = {p["name"]: p.get("status", "active") async for p in db.projects.find({})}
+    assert statuses == {"a1": "deleting", "a2": "deleting", "b1": "active"}
+    deleting = {str(p["_id"]) async for p in db.projects.find({"status": "deleting"})}
+    assert sorted(celery_tasks.calls) == sorted(("delete_project", pid) for pid in deleting)
 
 
-async def test_webhook_bad_signature_rejected(client, db, vectors):
+async def test_webhook_bad_signature_rejected(client, db, celery_tasks):
     await seed(db)
     body = json.dumps({"type": "user.deleted", "data": {"id": "user_a"}})
     wrong = "whsec_" + base64.b64encode(b"a-different-secret-0123456789abc").decode()
@@ -59,5 +60,5 @@ async def test_webhook_bad_signature_rejected(client, db, vectors):
     )
 
     assert response.status_code == 400
-    assert await db.projects.count_documents({}) == 3
-    vectors.delete_namespace.assert_not_called()
+    assert await db.projects.count_documents({"status": "deleting"}) == 0
+    assert celery_tasks.calls == []
