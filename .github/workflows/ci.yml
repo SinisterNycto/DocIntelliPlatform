@@ -28,12 +28,21 @@ jobs:
             backend/requirements-dev.txt
       - name: Install dependencies
         run: pip install -r requirements-dev.txt
+      - name: Cache docling models
+        uses: actions/cache@v4
+        with:
+          path: ~/docling-models
+          key: docling-models-${{ hashFiles('backend/requirements.txt') }}
+      - name: Download docling models (layout + tables) for -m docling tests
+        run: docling-tools models download layout tableformer -o ~/docling-models
       - name: Lint
         run: ruff check .
       - name: Format
         run: ruff format --check .
       - name: Tests (real MongoDB and Redis via testcontainers)
         run: pytest -q
+        env:
+          DOCLING_ARTIFACTS_PATH: /home/runner/docling-models
       - name: Lint eval harness
         run: ruff check ../eval && ruff format --check ../eval
       - name: Eval harness tests

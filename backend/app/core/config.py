@@ -45,6 +45,8 @@ class Settings(BaseSettings):
     # Pages the worker fetches itself: byte cap and per-request timeout.
     FETCH_MAX_MB: int = 10
     FETCH_TIMEOUT_S: float = 20
+    # Pre-downloaded docling models (the Docker image bakes them in); empty = docling's cache.
+    DOCLING_ARTIFACTS_PATH: str = ""
     MAX_PROJECTS_PER_USER: int = 20
     MAX_DOCUMENTS_PER_PROJECT: int = 100
 
