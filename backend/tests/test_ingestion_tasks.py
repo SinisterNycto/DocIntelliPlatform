@@ -2,6 +2,7 @@ import pytest  # noqa: E402
 from bson import ObjectId  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
+from app.ingest.pipeline import IngestOutcome  # noqa: E402
 from app.ports import FetchResult  # noqa: E402
 from app.tasks import ingestion
 from tests.test_ingest_pipeline import PAGE, PAGE_URL, _bump, _doc, _new_doc  # noqa: E402
@@ -116,3 +117,69 @@ def test_purge_task_removes_an_old_version(worker, sync_db, services):
 
 def test_purge_task_ignores_deleted_documents(worker, sync_db):
     ingestion.purge_document_version.run(str(ObjectId()), 1)  # no error
+
+
+def _mark_crashed_run(sync_db, doc_id: str, crashes: int) -> None:
+    """A previous delivery was killed mid-run (e.g. out of memory): its run marker is still set."""
+    sync_db.documents.update_one(
+        {"_id": ObjectId(doc_id)}, {"$set": {"in_flight": True, "crashes": crashes}}
+    )
+
+
+def test_clean_run_leaves_no_run_marker(worker, sync_db):
+    doc_id = _new_doc(sync_db)
+
+    ingestion.ingest_document.apply(args=(doc_id, 1))
+
+    doc = _doc(sync_db, doc_id)
+    assert doc["status"] == "ready"
+    assert not doc.get("in_flight")
+    assert doc.get("crashes", 0) == 0
+
+
+def test_one_crashed_delivery_is_counted_then_retried(worker, sync_db):
+    doc_id = _new_doc(sync_db)
+    _mark_crashed_run(sync_db, doc_id, crashes=0)
+
+    ingestion.ingest_document.apply(args=(doc_id, 1))
+
+    doc = _doc(sync_db, doc_id)
+    assert doc["status"] == "ready"
+    assert doc["crashes"] == 1
+    assert not doc.get("in_flight")
+
+
+def test_repeated_worker_crashes_mark_failed_instead_of_looping(worker, sync_db, monkeypatch):
+    doc_id = _new_doc(sync_db)
+    _mark_crashed_run(sync_db, doc_id, crashes=settings.INGEST_MAX_ATTEMPTS - 1)
+    calls = []
+    monkeypatch.setattr(ingestion, "run_ingestion", lambda *a: calls.append(a))
+
+    result = ingestion.ingest_document.apply(args=(doc_id, 1))
+
+    doc = _doc(sync_db, doc_id)
+    assert result.get() == "failed"
+    assert doc["status"] == "failed"
+    assert doc["error"]["code"] == "worker_crashed"
+    assert not doc.get("in_flight")
+    assert calls == []
+
+
+def test_run_marker_cleared_when_a_transient_error_schedules_a_retry(
+    worker, sync_db, services, monkeypatch
+):
+    doc_id = _new_doc(sync_db)
+    seen = []
+
+    def run_once_failing(db, *a):
+        seen.append(db.documents.find_one({"_id": ObjectId(doc_id)}).get("in_flight"))
+        if len(seen) == 1:
+            raise ingestion.TransientError("blip")
+        return IngestOutcome("ready", None)
+
+    monkeypatch.setattr(ingestion, "run_ingestion", run_once_failing)
+
+    ingestion.ingest_document.apply(args=(doc_id, 1))
+
+    assert seen == [True, True]  # each run saw its own marker, not a crash
+    assert _doc(sync_db, doc_id).get("crashes", 0) == 0

@@ -36,8 +36,31 @@ def _remove_upload(document_id: str, version: int) -> None:
 
 @celery_app.task(bind=True, max_retries=settings.INGEST_MAX_ATTEMPTS)
 def ingest_document(self, document_id: str, version: int) -> str:
-    """Ingest one version of a document. Transient failures retry with exponential backoff."""
+    """Ingest one version of a document. Transient failures retry with exponential backoff.
+
+    A run that kills the worker is redelivered (acks_late); `begin_run` counts those, and after
+    INGEST_MAX_ATTEMPTS the document fails instead of crashing the worker forever.
+    """
     db = get_sync_db()
+    if state.begin_run(db, document_id, version) >= settings.INGEST_MAX_ATTEMPTS:
+        logger.error("%s v%d crashed the worker repeatedly; giving up", document_id, version)
+        state.fail(
+            db,
+            document_id,
+            version,
+            "worker_crashed",
+            "processing this document kept crashing the worker; it may be too large",
+        )
+        state.end_run(db, document_id, version)
+        _remove_upload(document_id, version)
+        return "failed"
+    try:
+        return _ingest(self, db, document_id, version)
+    finally:
+        state.end_run(db, document_id, version)
+
+
+def _ingest(self, db, document_id: str, version: int) -> str:
     try:
         outcome = run_ingestion(db, get_services(), document_id, version, settings.UPLOAD_DIR)
     except TransientError as exc:

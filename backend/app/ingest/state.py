@@ -37,9 +37,11 @@ async def upsert_document(
             "progress": {"done": 0, "total": 0},
             "error": None,
             "attempts": 0,
+            "crashes": 0,
             "updated_at": now,
             "status_changed_at": now,
         },
+        "$unset": {"in_flight": ""},
         "$setOnInsert": {
             "kind": kind,
             "filename": filename,
@@ -128,4 +130,31 @@ def mark_skipped(db: Database, document_id: str, version: int) -> bool:
 def fail(db: Database, document_id: str, version: int, code: str, message: str) -> bool:
     return _set(
         db, document_id, version, {"status": "failed", "error": {"code": code, "message": message}}
+    )
+
+
+def begin_run(db: Database, document_id: str, version: int) -> int:
+    """Mark a run as in flight and return how many earlier runs were killed mid-way.
+
+    Every normal exit calls `end_run`, so a marker still set at the start means the previous
+    delivery died (e.g. the worker was killed for running out of memory) and Celery redelivered it.
+    """
+    previous = db.documents.find_one_and_update(
+        _guard(document_id, version), {"$set": {"in_flight": True}}
+    )
+    if previous is None:
+        return 0
+    if not previous.get("in_flight"):
+        return previous.get("crashes", 0)
+    updated = db.documents.find_one_and_update(
+        _guard(document_id, version),
+        {"$inc": {"crashes": 1}},
+        return_document=ReturnDocument.AFTER,
+    )
+    return updated["crashes"] if updated else 0
+
+
+def end_run(db: Database, document_id: str, version: int) -> None:
+    db.documents.update_one(
+        {"_id": ObjectId(document_id), "version": version}, {"$unset": {"in_flight": ""}}
     )

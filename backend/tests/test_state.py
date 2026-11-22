@@ -181,3 +181,26 @@ def test_document_out_for_upload_has_no_url():
     )
 
     assert (out.url, out.error_message, out.progress) == (None, None, {"done": 0, "total": 0})
+
+
+async def test_new_version_starts_with_no_crash_history(adb, sync_db):
+    doc_id, _, _ = await state.upsert_document(adb, "p1", "url", "https://x.dev/a", "a")
+    sync_db.documents.update_one(
+        {"_id": ObjectId(doc_id)}, {"$set": {"in_flight": True, "crashes": 2}}
+    )
+
+    await state.upsert_document(adb, "p1", "url", "https://x.dev/a", "a")
+
+    doc = sync_db.documents.find_one({"_id": ObjectId(doc_id)})
+    assert doc["crashes"] == 0
+    assert "in_flight" not in doc
+
+
+async def test_begin_run_counts_only_runs_that_never_ended(adb, sync_db):
+    doc_id, _, _ = await state.upsert_document(adb, "p1", "url", "https://x.dev/a", "a")
+
+    assert state.begin_run(sync_db, doc_id, 1) == 0
+    state.end_run(sync_db, doc_id, 1)
+    assert state.begin_run(sync_db, doc_id, 1) == 0  # the last run ended normally
+    assert state.begin_run(sync_db, doc_id, 1) == 1  # that run was killed before ending
+    assert state.begin_run(sync_db, doc_id, 1) == 2
