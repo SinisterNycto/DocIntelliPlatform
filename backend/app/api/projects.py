@@ -32,7 +32,12 @@ async def create_project(
 ):
     if await db.projects.count_documents({"user_id": user_id}) >= settings.MAX_PROJECTS_PER_USER:
         raise HTTPException(status_code=403, detail="project limit reached")
-    new_project = ProjectModel(user_id=user_id, name=body.name, description=body.description)
+    new_project = ProjectModel(
+        user_id=user_id,
+        name=body.name,
+        description=body.description,
+        embedder_id=settings.EMBEDDER_MODEL,
+    )
     result = await db.projects.insert_one(new_project.model_dump(by_alias=True, exclude_none=True))
     new_project.id = result.inserted_id
     return new_project

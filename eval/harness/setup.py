@@ -11,7 +11,8 @@ from pathlib import Path
 from harness.client import ApiClient, ApiError
 from harness.dataset import Corpus, CorpusDoc, Item
 
-TERMINAL_OK = "completed"
+# v1 reported finished documents as "completed", v2 as "ready".
+TERMINAL_OK = frozenset({"completed", "ready"})
 TERMINAL_FAILED = "failed"
 
 
@@ -34,7 +35,7 @@ def _project_ready(client: ApiClient, project_id: str, corpus: Corpus) -> bool |
         if exc.status == 404:
             return None
         raise
-    done = [d for d in documents if d.get("status") == TERMINAL_OK]
+    done = [d for d in documents if d.get("status") in TERMINAL_OK]
     return len(documents) == len(corpus.docs) and len(done) == len(documents)
 
 
@@ -83,11 +84,11 @@ def _ingest_corpus(
                 reason = document.get("error_message") or "unknown error"
                 raise SetupError(f"{document.get('filename')}: {reason}")
         return len(latest) == len(corpus.docs) and all(
-            d.get("status") == TERMINAL_OK for d in latest
+            d.get("status") in TERMINAL_OK for d in latest
         )
 
     def unfinished() -> str:
-        names = [d.get("filename") for d in latest if d.get("status") != TERMINAL_OK]
+        names = [d.get("filename") for d in latest if d.get("status") not in TERMINAL_OK]
         return "ingestion of " + ", ".join(str(n) for n in names)
 
     _wait(ingested, unfinished, poll_s, timeout_s, sleep, clock)

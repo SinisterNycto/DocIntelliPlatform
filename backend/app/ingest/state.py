@@ -51,6 +51,9 @@ async def upsert_document(
             "created_at": now,
         },
     }
+    existing = await db.documents.find_one({"project_id": project_id, "uri": uri}, {"status": 1})
+    if existing and existing["status"] == "deleting":
+        raise DocumentBusy(uri)
     for _ in range(2):  # a concurrent first insert of the same uri loses once, then updates
         try:
             doc = await db.documents.find_one_and_update(

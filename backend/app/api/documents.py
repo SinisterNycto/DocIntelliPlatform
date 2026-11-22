@@ -1,4 +1,5 @@
 import asyncio
+import uuid
 
 import anyio
 from bson import ObjectId
@@ -10,22 +11,28 @@ from app.api.schemas import UrlIngestRequest
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.files import sanitize_filename
-from app.core.models import DocumentModel
+from app.core.models import DocumentOut
 from app.core.net import UnsafeURLError, assert_public_http_url
 from app.core.ratelimit import rate_limit
-from app.tasks.ingestion import process_pdf_task, process_website_task
+from app.ingest.pipeline import upload_path
+from app.ingest.state import DocumentBusy, upsert_document
+from app.tasks import enqueue
 from app.vectorstore import pinecone_store
 
 router = APIRouter()
 
 DOCUMENT_NOT_FOUND = "document not found"
+DOCUMENT_BUSY = "document is being deleted"
 _PDF_MAGIC = b"%PDF-"
 _CHUNK_BYTES = 1024 * 1024
 
 ingest_limit = Depends(rate_limit("ingest", limit=10, window_s=60))
 
 
-async def _check_document_quota(db, project_id: str) -> None:
+async def _check_document_quota(db, project_id: str, uri: str) -> None:
+    """Re-ingesting a known source doesn't count; only new documents do."""
+    if await db.documents.find_one({"project_id": project_id, "uri": uri}, {"_id": 1}):
+        return
     if (
         await db.documents.count_documents({"project_id": project_id})
         >= settings.MAX_DOCUMENTS_PER_PROJECT
@@ -33,13 +40,10 @@ async def _check_document_quota(db, project_id: str) -> None:
         raise HTTPException(status_code=403, detail="document limit reached")
 
 
-@router.get("/project/{project_id}", response_model=list[DocumentModel])
+@router.get("/project/{project_id}", response_model=list[DocumentOut])
 async def list_documents(project: dict = Depends(get_owned_project), db=Depends(get_db)):
-    documents = []
     cursor = db.documents.find({"project_id": str(project["_id"])}).sort("created_at", -1)
-    async for doc in cursor:
-        documents.append(DocumentModel(**doc))
-    return documents
+    return [DocumentOut.from_mongo(doc) async for doc in cursor]
 
 
 @router.post("/url", dependencies=[ingest_limit])
@@ -47,20 +51,19 @@ async def ingest_url(
     body: UrlIngestRequest, user_id: str = Depends(get_current_user), db=Depends(get_db)
 ):
     await load_owned_project(db, body.project_id, user_id)
-    await _check_document_quota(db, body.project_id)
     url = str(body.url)
+    await _check_document_quota(db, body.project_id, url)
     try:
         await asyncio.to_thread(assert_public_http_url, url)
     except UnsafeURLError as exc:
         raise HTTPException(status_code=422, detail="url must be a public http(s) address") from exc
 
-    new_doc = DocumentModel(project_id=body.project_id, filename=url, url=url, status="pending")
-    result = await db.documents.insert_one(new_doc.model_dump(by_alias=True, exclude_none=True))
-    doc_id = str(result.inserted_id)
-
-    process_website_task.delay(doc_id, body.project_id, url)
-
-    return {"message": "URL ingestion started", "document_id": doc_id}
+    try:
+        doc_id, version, _ = await upsert_document(db, body.project_id, "url", url, url)
+    except DocumentBusy as exc:
+        raise HTTPException(status_code=409, detail=DOCUMENT_BUSY) from exc
+    await enqueue.enqueue_ingest(doc_id, version)
+    return {"message": "URL ingestion started", "document_id": doc_id, "version": version}
 
 
 @router.post("/upload", dependencies=[ingest_limit])
@@ -70,28 +73,29 @@ async def upload_pdf(
     project_id = str(project["_id"])
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported")
-    await _check_document_quota(db, project_id)
+    display_name = sanitize_filename(file.filename)
+    uri = f"upload:{display_name}"
+    await _check_document_quota(db, project_id, uri)
 
-    doc_id = ObjectId()
     upload_dir = anyio.Path(settings.UPLOAD_DIR)
     await upload_dir.mkdir(parents=True, exist_ok=True)
-    # Never store under the user's filename: the path is always server-generated.
-    dest = upload_dir / f"{doc_id}.pdf"
-    await _save_pdf(file, dest, settings.MAX_UPLOAD_MB * 1024 * 1024)
-
-    display_name = sanitize_filename(file.filename)
-    new_doc = DocumentModel(
-        id=doc_id, project_id=project_id, filename=display_name, status="pending"
-    )
+    # Never stored under the user's filename: first a random temp name, then
+    # `{document_id}-v{version}.pdf` once the document row exists.
+    partial = upload_dir / f"{uuid.uuid4().hex}.part"
+    await _save_pdf(file, partial, settings.MAX_UPLOAD_MB * 1024 * 1024)
     try:
-        await db.documents.insert_one(new_doc.model_dump(by_alias=True, exclude_none=True))
-    except Exception:
-        await dest.unlink(missing_ok=True)
+        doc_id, version, _ = await upsert_document(db, project_id, "upload", uri, display_name)
+        await partial.rename(upload_path(settings.UPLOAD_DIR, doc_id, version))
+    except DocumentBusy as exc:
+        await partial.unlink(missing_ok=True)
+        raise HTTPException(status_code=409, detail=DOCUMENT_BUSY) from exc
+    except BaseException:
+        with anyio.CancelScope(shield=True):
+            await partial.unlink(missing_ok=True)
         raise
 
-    process_pdf_task.delay(str(doc_id), project_id, str(dest), display_name)
-
-    return {"message": "PDF ingestion started", "document_id": str(doc_id)}
+    await enqueue.enqueue_ingest(doc_id, version)
+    return {"message": "PDF ingestion started", "document_id": doc_id, "version": version}
 
 
 async def _save_pdf(file: UploadFile, dest: anyio.Path, max_bytes: int) -> None:

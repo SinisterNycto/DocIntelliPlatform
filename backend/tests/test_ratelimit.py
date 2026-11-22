@@ -104,8 +104,7 @@ async def test_document_quota_403(client, db, login, monkeypatch, tmp_path, cele
     assert by_url.json() == by_upload.json() == {"detail": "document limit reached"}
     assert await db.documents.count_documents({"project_id": pid}) == 1
     assert list(tmp_path.iterdir()) == []
-    celery_tasks.website.delay.assert_not_called()
-    celery_tasks.pdf.delay.assert_not_called()
+    assert celery_tasks.calls == []
 
 
 async def test_redis_down_fails_open(app, client, db, login, caplog):

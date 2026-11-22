@@ -142,6 +142,25 @@ def test_setup_ingests_and_waits(tmp_path, corpora_dir):
     assert clock.sleeps and set(clock.sleeps) == {5}
 
 
+def test_setup_accepts_ready_status(tmp_path, corpora_dir):
+    """v2 reports finished documents as `ready` (v1 said `completed`)."""
+    api = ingest_api(
+        [docs("indexing", "embedding"), docs("ready", "ready")],
+        [[{"rank": 1, "text": "x"}]],
+    )
+
+    assert run_setup(api, tmp_path, corpora_dir, Clock()) == {"c": "p1"}
+
+
+def test_setup_reuses_v2_state(tmp_path, corpora_dir):
+    (tmp_path / "state.json").write_text(json.dumps({"c": "p1"}))
+    api = ingest_api([docs("ready", "ready")], [[{"rank": 1, "text": "x"}]])
+
+    run_setup(api, tmp_path, corpora_dir, Clock())
+
+    assert api.calls("POST", r"/api/projects/") == []
+
+
 def test_setup_fails_on_failed_document(tmp_path, corpora_dir):
     api = ingest_api([docs("completed", "failed", error="Extracted text is too short")], [[]])
 

@@ -18,3 +18,11 @@ async def test_delete_project_removes_documents_and_messages(client, db, login, 
     assert await db.messages.count_documents({"project_id": pid}) == 0
     assert await db.documents.count_documents({"project_id": "other"}) == 1
     vectors.delete_namespace.assert_called_once_with(pid)
+
+
+async def test_new_project_records_embedder(client, login):
+    login("user_a")
+
+    response = await client.post("/api/projects/", json={"name": "docs"})
+
+    assert response.json()["embedder_id"] == "sentence-transformers/all-MiniLM-L6-v2"

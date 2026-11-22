@@ -1,27 +1,9 @@
-from unittest.mock import MagicMock
-
-from app.tasks import ingestion
-
-
-def test_website_task_rechecks_url_before_fetching(monkeypatch):
-    statuses = []
-    monkeypatch.setattr(ingestion, "update_doc_status", lambda *a: statuses.append(a))
-    fetch = MagicMock()
-    monkeypatch.setattr(ingestion.requests, "get", fetch)
-
-    ingestion.process_website_task.run("doc1", "proj1", "http://127.0.0.1:6379/")
-
-    fetch.assert_not_called()
-    assert statuses[-1][:2] == ("doc1", "failed")
-
-
-# --- v2 tasks -------------------------------------------------------------------------------
-
 import pytest  # noqa: E402
 from bson import ObjectId  # noqa: E402
 
 from app.core.config import settings  # noqa: E402
 from app.ports import FetchResult  # noqa: E402
+from app.tasks import ingestion
 from tests.test_ingest_pipeline import PAGE, PAGE_URL, _bump, _doc, _new_doc  # noqa: E402
 
 

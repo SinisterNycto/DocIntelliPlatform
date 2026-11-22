@@ -53,7 +53,7 @@ async def test_unsafe_ingest_url_422(client, db, own_project, celery_tasks, url)
     response = await client.post("/api/documents/url", json={"project_id": own_project, "url": url})
     assert response.status_code == 422
     assert await db.documents.count_documents({}) == 0
-    celery_tasks.website.delay.assert_not_called()
+    assert celery_tasks.calls == []
 
 
 async def test_public_ingest_url_accepted(client, db, own_project, celery_tasks):
@@ -62,4 +62,4 @@ async def test_public_ingest_url_accepted(client, db, own_project, celery_tasks)
     )
     assert response.status_code == 200
     assert await db.documents.count_documents({"project_id": own_project}) == 1
-    celery_tasks.website.delay.assert_called_once()
+    assert [c[0] for c in celery_tasks.calls] == ["ingest"]

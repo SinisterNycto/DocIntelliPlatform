@@ -23,6 +23,7 @@ _TEST_ENV = {
 os.environ.update(_TEST_ENV)
 
 import uuid  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
 from unittest.mock import MagicMock  # noqa: E402
 
 import httpx  # noqa: E402
@@ -46,8 +47,11 @@ def mongo_url():
 
 @pytest.fixture
 async def db(mongo_url):
+    from app.core.database import init_db
+
     client = AsyncMongoClient(mongo_url)
     name = f"test_{uuid.uuid4().hex}"
+    await init_db(client[name])  # the app does this at startup; ASGITransport skips lifespan
     yield client[name]
     await client.drop_database(name)
     await client.close()
@@ -142,10 +146,16 @@ def login(app):
 
 @pytest.fixture(autouse=True)
 def celery_tasks(monkeypatch):
-    """Never enqueue real Celery jobs (that would need a broker); record calls instead."""
-    from app.api import documents
+    """Never enqueue real Celery jobs (that would need a broker); record calls instead.
 
-    website, pdf = MagicMock(), MagicMock()
-    monkeypatch.setattr(documents, "process_website_task", website)
-    monkeypatch.setattr(documents, "process_pdf_task", pdf)
-    return type("CeleryTasks", (), {"website": website, "pdf": pdf})
+    `calls` holds `(name, *args)` tuples, e.g. `("ingest", document_id, 1)`.
+    """
+    from app.tasks import enqueue
+
+    recorder = SimpleNamespace(calls=[], real_enqueue_ingest=enqueue.enqueue_ingest)
+
+    async def ingest(document_id: str, version: int) -> None:
+        recorder.calls.append(("ingest", document_id, version))
+
+    monkeypatch.setattr(enqueue, "enqueue_ingest", ingest)
+    return recorder

@@ -48,8 +48,7 @@ async def test_foreign_project_is_404(client, db, login, foreign, vectors, celer
     assert await db.messages.count_documents({}) == 1
     vectors.delete_namespace.assert_not_called()
     vectors.delete_by_source.assert_not_called()
-    celery_tasks.website.delay.assert_not_called()
-    celery_tasks.pdf.delay.assert_not_called()
+    assert celery_tasks.calls == []
 
 
 async def test_missing_and_foreign_project_identical(client, login, foreign):

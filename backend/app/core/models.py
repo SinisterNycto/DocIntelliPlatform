@@ -51,18 +51,6 @@ class ProjectModel(BaseModel):
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
 
 
-class DocumentModel(BaseModel):
-    id: PyObjectId | None = Field(alias="_id", default=None)
-    project_id: str
-    filename: str
-    url: str | None = None
-    status: str = "pending"  # pending, processing, completed, failed
-    error_message: str | None = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-
-    model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
-
-
 class DocumentOut(BaseModel):
     """A document as the API returns it. Built from the Mongo row with `from_mongo`."""
 
