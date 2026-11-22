@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from app.adapters.embedder import HuggingFaceEmbedder
+from app.adapters.llm import build_llm
 from app.adapters.pinecone_index import PineconeIndex, index_name_for
 from app.core.config import settings
 from app.ports import Embedder, Fetcher, LLMProvider, VectorIndex
@@ -34,7 +35,7 @@ def _build_vectors(embedder: Embedder) -> VectorIndex:
 
 
 def _build_llm() -> LLMProvider:
-    raise NotImplementedError("llm providers arrive in task 4")
+    return build_llm(settings)
 
 
 def _build_fetcher() -> Fetcher:

@@ -7,6 +7,7 @@ pymongo>=4.13
 langchain-core>=1.0,<2
 langchain-text-splitters>=1.0,<2
 langchain-google-genai>=3.0,<5
+langchain-openai>=1.0,<2
 pinecone>=10.3,<11
 celery>=5.7,<6
 redis>=6.4,<9  # kombu's redis transport needs >=6.4

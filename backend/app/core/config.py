@@ -15,9 +15,14 @@ class Settings(BaseSettings):
     DATABASE_NAME: str = "docintelli"
     REDIS_URL: str = "redis://localhost:6379/0"
 
+    # Who answers questions. Local by default: Ollama's OpenAI-compatible API on the host.
+    # LLM_PROVIDER=gemini uses the Gemini API (GEMINI_API_KEY), e.g. for the public demo.
+    LLM_PROVIDER: Literal["openai_compatible", "gemini"] = "openai_compatible"
+    LLM_BASE_URL: str = "http://localhost:11434/v1"
+    LLM_API_KEY: str = ""
+    LLM_MODEL: str = "llama3.1:8b"
+    LLM_TIMEOUT_S: float = 60
     GEMINI_API_KEY: str = ""
-    # Gemini-API model that answers questions (the eval stack points this at another model).
-    LLM_MODEL: str = "gemini-2.5-flash"
     PINECONE_API_KEY: str = ""
     # One index per environment and embedder: "{prefix}-{embedder slug}", created on first upsert.
     PINECONE_INDEX_PREFIX: str = "docintelli-dev"

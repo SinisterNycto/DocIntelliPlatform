@@ -1,0 +1,130 @@
+"""LLM providers on LangChain chat models (D5, D6).
+
+`OpenAICompatibleProvider` talks to anything that speaks the OpenAI chat API: Ollama (the
+local default), vLLM, LM Studio, OpenAI. `GeminiProvider` talks to the Gemini API, which also
+serves Gemma models.
+"""
+
+from collections.abc import AsyncIterator
+
+import httpx
+import openai
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
+
+from app.ports import ChatMessage, LLMProvider, TransientError
+
+_MESSAGE_TYPES = {"system": SystemMessage, "user": HumanMessage, "assistant": AIMessage}
+_TRANSIENT = (
+    openai.RateLimitError,
+    openai.InternalServerError,
+    openai.APIConnectionError,
+    httpx.TransportError,
+)
+
+
+def _to_langchain(messages: list[ChatMessage]) -> list[BaseMessage]:
+    return [_MESSAGE_TYPES[m.role](content=m.content) for m in messages]
+
+
+def _is_transient(exc: BaseException | None) -> bool:
+    """Rate limits, 5xx and connection failures, also when wrapped by LangChain."""
+    while exc is not None:
+        if isinstance(exc, _TRANSIENT):
+            return True
+        status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+        if isinstance(status, int) and (status == 429 or status >= 500):
+            return True
+        exc = exc.__cause__
+    return False
+
+
+def _text(content) -> str:
+    """Message content as text (some models return a list of content parts)."""
+    if isinstance(content, str):
+        return content
+    parts = (part.get("text", "") if isinstance(part, dict) else str(part) for part in content)
+    return "".join(parts)
+
+
+class _ChatModelProvider:
+    model: str
+    _chat: BaseChatModel
+    _max_tokens_option = "max_tokens"  # the per-call option name differs between integrations
+
+    def _options(self, max_tokens: int, temperature: float) -> dict:
+        return {self._max_tokens_option: max_tokens, "temperature": temperature}
+
+    async def complete(
+        self, messages: list[ChatMessage], max_tokens: int = 2048, temperature: float = 0.2
+    ) -> str:
+        try:
+            reply = await self._chat.ainvoke(
+                _to_langchain(messages), **self._options(max_tokens, temperature)
+            )
+        except Exception as exc:
+            if _is_transient(exc):
+                raise TransientError(str(exc)) from exc
+            raise
+        return _text(reply.content)
+
+    async def stream(
+        self, messages: list[ChatMessage], max_tokens: int = 2048, temperature: float = 0.2
+    ) -> AsyncIterator[str]:
+        try:
+            async for chunk in self._chat.astream(
+                _to_langchain(messages), **self._options(max_tokens, temperature)
+            ):
+                yield _text(chunk.content)
+        except Exception as exc:
+            if _is_transient(exc):
+                raise TransientError(str(exc)) from exc
+            raise
+
+
+class OpenAICompatibleProvider(_ChatModelProvider):
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        model: str,
+        timeout_s: float,
+        http_async_client: httpx.AsyncClient | None = None,
+    ):
+        from langchain_openai import ChatOpenAI
+
+        self.model = model
+        self._chat = ChatOpenAI(
+            base_url=base_url,
+            api_key=api_key or "unused",  # Ollama ignores the key; the client requires one
+            model=model,
+            timeout=timeout_s,
+            max_retries=0,  # callers decide: Celery retries, the API answers with an error
+            http_async_client=http_async_client,
+        )
+
+
+class GeminiProvider(_ChatModelProvider):
+    _max_tokens_option = "max_output_tokens"
+
+    def __init__(
+        self, api_key: str, model: str, timeout_s: float, chat_model: BaseChatModel | None = None
+    ):
+        self.model = model
+        if chat_model is None:
+            from langchain_google_genai import ChatGoogleGenerativeAI
+
+            chat_model = ChatGoogleGenerativeAI(
+                model=model, api_key=api_key, request_timeout=timeout_s, retries=0
+            )
+        self._chat = chat_model
+
+
+def build_llm(settings) -> LLMProvider:
+    if settings.LLM_PROVIDER == "gemini":
+        if not settings.GEMINI_API_KEY:
+            raise ValueError("LLM_PROVIDER=gemini needs GEMINI_API_KEY")
+        return GeminiProvider(settings.GEMINI_API_KEY, settings.LLM_MODEL, settings.LLM_TIMEOUT_S)
+    return OpenAICompatibleProvider(
+        settings.LLM_BASE_URL, settings.LLM_API_KEY, settings.LLM_MODEL, settings.LLM_TIMEOUT_S
+    )

@@ -168,7 +168,11 @@ def test_llm_model_comes_from_settings(monkeypatch, vectors):
     assert seen["model"] == "some-other-model"
 
 
-def test_llm_model_defaults_to_gemini_flash():
+def test_llm_defaults_to_local_ollama():
     from app.core.config import Settings
 
-    assert Settings(_env_file=None).LLM_MODEL == "gemini-2.5-flash"
+    defaults = Settings(_env_file=None)
+
+    assert defaults.LLM_PROVIDER == "openai_compatible"
+    assert defaults.LLM_BASE_URL == "http://localhost:11434/v1"
+    assert defaults.LLM_MODEL == "llama3.1:8b"
