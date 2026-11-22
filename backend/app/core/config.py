@@ -19,7 +19,11 @@ class Settings(BaseSettings):
     # Gemini-API model that answers questions (the eval stack points this at another model).
     LLM_MODEL: str = "gemini-2.5-flash"
     PINECONE_API_KEY: str = ""
-    PINECONE_INDEX_NAME: str = "docintelli"
+    # One index per environment and embedder: "{prefix}-{embedder slug}", created on first upsert.
+    PINECONE_INDEX_PREFIX: str = "docintelli-dev"
+    PINECONE_CLOUD: str = "aws"
+    PINECONE_REGION: str = "us-east-1"
+    EMBEDDER_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
 
     CLERK_ISSUER_URL: str = ""
     # Origins allowed in the token's `azp` claim (comma-separated in the environment).

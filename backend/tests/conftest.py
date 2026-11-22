@@ -10,7 +10,7 @@ import os
 _TEST_ENV = {
     "GEMINI_API_KEY": "",
     "PINECONE_API_KEY": "",
-    "PINECONE_INDEX_NAME": "test-index",
+    "PINECONE_INDEX_PREFIX": "docintelli-test",
     "CLERK_ISSUER_URL": "https://clerk.test",
     "CLERK_AUTHORIZED_PARTIES": "http://localhost:5173",
     "CLERK_WEBHOOK_SECRET": "",

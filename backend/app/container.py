@@ -3,6 +3,9 @@
 from dataclasses import dataclass
 from functools import cache
 
+from app.adapters.embedder import HuggingFaceEmbedder
+from app.adapters.pinecone_index import PineconeIndex, index_name_for
+from app.core.config import settings
 from app.ports import Embedder, Fetcher, LLMProvider, VectorIndex
 
 
@@ -15,11 +18,19 @@ class Services:
 
 
 def _build_embedder() -> Embedder:
-    raise NotImplementedError("embedder adapter arrives in task 3")
+    return HuggingFaceEmbedder(settings.EMBEDDER_MODEL)
 
 
 def _build_vectors(embedder: Embedder) -> VectorIndex:
-    raise NotImplementedError("pinecone adapter arrives in task 3")
+    if not settings.PINECONE_API_KEY:
+        raise RuntimeError("PINECONE_API_KEY is not set")
+    return PineconeIndex(
+        api_key=settings.PINECONE_API_KEY,
+        index_name=index_name_for(settings.PINECONE_INDEX_PREFIX, embedder),
+        dim=embedder.dim,
+        cloud=settings.PINECONE_CLOUD,
+        region=settings.PINECONE_REGION,
+    )
 
 
 def _build_llm() -> LLMProvider:

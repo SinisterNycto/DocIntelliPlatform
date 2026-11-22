@@ -1,6 +1,7 @@
 """Behaviour every VectorIndex must share. The in-memory fake always runs; the Pinecone
 adapter runs only with `-m pinecone` against a real test index (see conftest)."""
 
+import os
 import time
 import uuid
 
@@ -13,7 +14,16 @@ FRESHNESS_TIMEOUT_S = 30.0
 
 
 def _pinecone_index():
-    pytest.skip("pinecone adapter not built yet (task 3)")
+    """A real index of dimension 384. conftest blanks PINECONE_API_KEY, so the key for these
+    opt-in tests comes from PINECONE_TEST_API_KEY. Tests only touch throwaway namespaces."""
+    from app.adapters.pinecone_index import PineconeIndex
+
+    api_key, name = os.environ.get("PINECONE_TEST_API_KEY"), os.environ.get("PINECONE_TEST_INDEX")
+    if not api_key or not name:
+        pytest.skip(
+            "set PINECONE_TEST_API_KEY and PINECONE_TEST_INDEX to run pinecone contract tests"
+        )
+    return PineconeIndex(api_key, name, 384, "aws", "us-east-1")
 
 
 @pytest.fixture(params=["memory", pytest.param("pinecone", marks=pytest.mark.pinecone)])
