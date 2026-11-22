@@ -33,8 +33,16 @@ Instead of relying on cloud providers for embeddings, the backend runs a local H
 
 ### Prerequisites
 * Docker and Docker Compose
-* A Pinecone account and API Key
-* A Google Cloud / Gemini account and API Key
+* A Pinecone account and API Key (Pinecone stores vectors and IDs only, never document text)
+* An LLM, one of:
+  * **Ollama on your machine (default, private):** see "Local LLM with Ollama" below
+  * **A Gemini API key:** set `LLM_PROVIDER=gemini` and `GEMINI_API_KEY` in `backend/.env` (questions and retrieved passages then go to Google)
+
+### Local LLM with Ollama
+Ollama runs natively on the host, not in Docker (Docker on macOS has no GPU access).
+1. Install it from [ollama.com](https://ollama.com) (or `brew install ollama`) and start it.
+2. Pull the default model (about 5 GB): `ollama pull llama3.1:8b`
+3. The containers reach it at `http://host.docker.internal:11434/v1` (the default `LLM_BASE_URL` in docker-compose). To use another model, set `LLM_MODEL` in `backend/.env`.
 
 ### Steps
 1. Clone the repository:
@@ -46,7 +54,7 @@ Instead of relying on cloud providers for embeddings, the backend runs a local H
 2. Set up environment variables:
    ```bash
    cp backend/.env.example backend/.env
-   # Edit backend/.env and fill in your Gemini API Key, Pinecone API Key, and Index Name
+   # Edit backend/.env: PINECONE_API_KEY, and GEMINI_API_KEY if you use LLM_PROVIDER=gemini
    ```
 
 3. Run the application:

@@ -59,6 +59,35 @@ async def db(mongo_url):
     await client.close()
 
 
+@pytest.fixture(scope="session")
+def atlas_url():
+    """MongoDB with mongot (search) for `-m mongot` tests; see docs/spikes (phase 3)."""
+    import time
+
+    from pymongo import MongoClient
+    from testcontainers.core.container import DockerContainer
+
+    container = DockerContainer("mongodb/mongodb-atlas-local:8.2").with_exposed_ports(27017)
+    container.start()
+    try:
+        host, port = container.get_container_host_ip(), container.get_exposed_port(27017)
+        url = f"mongodb://{host}:{port}/?directConnection=true"
+        client = MongoClient(url, serverSelectionTimeoutMS=1000)
+        deadline = time.monotonic() + 120
+        while True:
+            try:
+                client.admin.command("ping")
+                break
+            except Exception:
+                if time.monotonic() > deadline:
+                    raise
+                time.sleep(0.5)
+        client.close()
+        yield url
+    finally:
+        container.stop()
+
+
 @pytest.fixture
 def sync_db(mongo_url):
     """The sync driver the Celery worker uses, on its own throwaway database."""

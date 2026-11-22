@@ -43,6 +43,8 @@ jobs:
         run: pytest -q
         env:
           DOCLING_ARTIFACTS_PATH: /home/runner/docling-models
+      - name: Search tests (MongoDB with mongot)
+        run: pytest -q -m mongot
       - name: Lint eval harness
         run: ruff check ../eval && ruff format --check ../eval
       - name: Eval harness tests

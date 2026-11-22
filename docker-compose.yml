@@ -1,10 +1,26 @@
 # mongodb and redis are reachable only on the compose network (no host ports).
+# The LLM runs natively on the host (Ollama; Docker on macOS has no GPU): see README.
+x-backend-env: &backend-env
+  MONGODB_URI: mongodb://mongodb:27017/?directConnection=true
+  REDIS_URL: redis://redis:6379/0
+  MONGOT_ENABLED: "true"
+  LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+
 services:
   mongodb:
-    image: mongo:8.2
+    # MongoDB with mongot, for $search full-text (docs/spikes/2026-11-22-phase-3.md §2)
+    image: mongodb/mongodb-atlas-local:8.2
     container_name: docintelli_mongodb
     volumes:
       - mongodb_data:/data/db
+      - mongodb_config:/data/configdb
+      - mongot_data:/data/mongot
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/runner", "healthcheck"]
+      interval: 5s
+      timeout: 30s
+      retries: 30
+      start_period: 10s
     restart: unless-stopped
 
   redis:
@@ -19,17 +35,19 @@ services:
     container_name: docintelli_backend
     ports:
       - "${BACKEND_PORT:-8000}:8000"
-    environment:
-      - MONGODB_URI=mongodb://mongodb:27017
-      - REDIS_URL=redis://redis:6379/0
     env_file:
       - ./backend/.env
+    environment: *backend-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./backend:/app
       - uploads:/data/uploads
     depends_on:
-      - mongodb
-      - redis
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_started
     command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
 
   celery_worker:
@@ -37,18 +55,35 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     container_name: docintelli_worker
-    environment:
-      - MONGODB_URI=mongodb://mongodb:27017
-      - REDIS_URL=redis://redis:6379/0
     env_file:
       - ./backend/.env
+    environment: *backend-env
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./backend:/app
       - uploads:/data/uploads
     depends_on:
+      mongodb:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    command: celery -A app.tasks worker -Q ingest,maintenance --loglevel=info
+
+  celery_beat:
+    # Schedules the hourly reconciler; the worker runs it on the maintenance queue.
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: docintelli_beat
+    env_file:
+      - ./backend/.env
+    environment: *backend-env
+    volumes:
+      - ./backend:/app
+    depends_on:
       - redis
-      - mongodb
-    command: celery -A app.tasks worker --loglevel=info
+    command: celery -A app.tasks beat --loglevel=info --schedule /tmp/celerybeat-schedule
 
   frontend:
     build:
@@ -64,4 +99,6 @@ services:
 
 volumes:
   mongodb_data:
+  mongodb_config:
+  mongot_data:
   uploads:

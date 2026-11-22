@@ -31,7 +31,7 @@ Faithfulness, correctness and the refusal flag come from Gemini 2.5 Flash (tempe
 
 One-time setup:
 1. Add `EVAL_AUTH_TOKEN` to `backend/.env`: at least 32 random characters, e.g. from `python3 -c "import secrets; print(secrets.token_urlsafe(32))"`. The API accepts it only with `ENV=development` and refuses to start in production if it is set.
-2. `make eval-index` creates the `docintelli-eval` Pinecone index (384 dims, cosine), so eval data never touches the demo index.
+2. Nothing else: the eval stack writes vectors to its own Pinecone index, `docintelli-eval-<embedder>` (e.g. `docintelli-eval-minilm-l6`), which the API creates on first ingest, so eval data never touches the dev or demo index.
 
 Each run:
 ```bash

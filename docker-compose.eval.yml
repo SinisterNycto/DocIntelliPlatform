@@ -1,15 +1,18 @@
-# Eval stack (make eval-up): same services, but ingestion and search use the dedicated
-# docintelli-eval Pinecone index, and the dev-only eval token is enabled.
+# Eval stack (make eval-up): same services, but vectors go to the docintelli-eval-<embedder>
+# Pinecone index, answers come from Gemma 4 on the Gemini API (the model the v1 baseline used),
+# and the dev-only eval token is enabled.
+x-eval-env: &eval-env
+  ENV: development
+  PINECONE_INDEX_PREFIX: docintelli-eval
+  LLM_PROVIDER: gemini
+  # Free-tier Gemini 2.5 Flash allows only 20 requests a day, so evals answer with Gemma 4.
+  LLM_MODEL: ${EVAL_LLM_MODEL:-gemma-4-26b-a4b-it}
+
 services:
   backend:
     environment:
-      - ENV=development
-      - PINECONE_INDEX_NAME=docintelli-eval
-      - EVAL_AUTH_TOKEN=${EVAL_AUTH_TOKEN:?set EVAL_AUTH_TOKEN in backend/.env}
-      # Free-tier Gemini 2.5 Flash allows only 20 requests a day, so the baseline answers with
-      # Gemma 4. Override with EVAL_LLM_MODEL=gemini-2.5-flash on a key with real quota.
-      - LLM_MODEL=${EVAL_LLM_MODEL:-gemma-4-26b-a4b-it}
+      <<: *eval-env
+      EVAL_AUTH_TOKEN: ${EVAL_AUTH_TOKEN:?set EVAL_AUTH_TOKEN in backend/.env}
 
   celery_worker:
-    environment:
-      - PINECONE_INDEX_NAME=docintelli-eval
+    environment: *eval-env

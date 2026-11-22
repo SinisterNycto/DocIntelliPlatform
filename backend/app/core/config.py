@@ -12,6 +12,8 @@ class Settings(BaseSettings):
     ENV: Literal["development", "production"] = "development"
 
     MONGODB_URI: str = "mongodb://mongodb:27017"
+    # MongoDB with mongot (mongodb-atlas-local, Atlas): create the full-text search index.
+    MONGOT_ENABLED: bool = False
     DATABASE_NAME: str = "docintelli"
     REDIS_URL: str = "redis://localhost:6379/0"
 

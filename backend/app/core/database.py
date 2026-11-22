@@ -1,9 +1,17 @@
+import asyncio
+import logging
 from functools import cache
 
 from pymongo import ASCENDING, DESCENDING, AsyncMongoClient
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import CollectionInvalid, OperationFailure
+from pymongo.operations import SearchIndexModel
 
+from app.adapters.mongo_search import SEARCH_INDEX, SEARCH_INDEX_DEFINITION
 from app.core.config import settings
+
+logger = logging.getLogger(__name__)
+SEARCH_INDEX_ATTEMPTS = 30
 
 
 @cache
@@ -33,3 +41,27 @@ async def init_db(db: AsyncDatabase) -> None:
     await db.chunks.create_index([("document_id", ASCENDING), ("version", ASCENDING)])
     await db.chunks.create_index([("project_id", ASCENDING)])
     await db.messages.create_index([("project_id", ASCENDING), ("created_at", ASCENDING)])
+    if settings.MONGOT_ENABLED:
+        await _ensure_search_index(db)
+
+
+async def _ensure_search_index(db: AsyncDatabase) -> None:
+    """Create the chunks full-text index once. mongot can lag mongod at startup, so retry;
+    lexical search isn't on the query path yet, so failing here only logs."""
+    try:
+        await db.create_collection("chunks")
+    except CollectionInvalid:
+        pass  # already exists
+    for attempt in range(SEARCH_INDEX_ATTEMPTS):
+        try:
+            names = [i["name"] async for i in await db.chunks.list_search_indexes()]
+            if SEARCH_INDEX not in names:
+                await db.chunks.create_search_index(
+                    SearchIndexModel(name=SEARCH_INDEX, definition=SEARCH_INDEX_DEFINITION)
+                )
+            return
+        except OperationFailure as exc:
+            if attempt == SEARCH_INDEX_ATTEMPTS - 1:
+                logger.error("could not create the search index %s: %s", SEARCH_INDEX, exc)
+                return
+            await asyncio.sleep(2)

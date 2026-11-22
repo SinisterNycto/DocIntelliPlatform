@@ -10,18 +10,15 @@ PY := $(VENV)/bin/python
 COMPOSE := BACKEND_PORT=8001 docker compose -f docker-compose.yml -f docker-compose.eval.yml
 WITH_ENV := set -a; . ../backend/.env; set +a;
 
-.PHONY: eval eval-up eval-down eval-index eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown
+.PHONY: eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown
 
 eval: eval-fetch eval-setup eval-run eval-judge eval-report
 
 eval-up:
-	@set -a; . backend/.env; set +a; EVAL_LLM_MODEL=$(GEN_MODEL) $(COMPOSE) up -d --build mongodb redis backend celery_worker
+	@set -a; . backend/.env; set +a; EVAL_LLM_MODEL=$(GEN_MODEL) $(COMPOSE) up -d --build mongodb redis backend celery_worker celery_beat
 
 eval-down:
 	@set -a; . backend/.env; set +a; $(COMPOSE) down
-
-eval-index:
-	@cd eval && $(WITH_ENV) $(PY) -m tools.create_index
 
 eval-fetch:
 	@cd eval && $(PY) -m tools.fetch_corpora
