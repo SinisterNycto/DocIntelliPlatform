@@ -14,9 +14,9 @@ What DocIntelli protects, where the trust boundaries are, and which control cove
 ```
 browser ──(Clerk JWT)──> api ──> MongoDB, Redis           (our infrastructure)
                           │
-                          ├──> Pinecone                    (third party: vectors; chunk text until phase 3)
-                          ├──> Gemini                      (third party: question + retrieved chunks)
-                          └──> Celery worker ──> Jina Reader ──> user-supplied URL   (third party until phase 3)
+                          ├──> Pinecone                    (third party: vectors + opaque IDs only)
+                          ├──> LLM: Ollama on the host (default) or Gemini (third party: question + retrieved chunks)
+                          └──> Celery worker ──> user-supplied URL   (fetched directly, no third party)
 Clerk ──(signed webhook)──> api
 ```
 
@@ -31,11 +31,14 @@ Everything that crosses into the api is untrusted: request bodies, uploaded file
 | Token error details leaking | Every rejection returns the same `401 {"detail": "invalid or expired token"}`; the reason is only logged | `auth.py` |
 | Cross-tenant access (IDOR) | One ownership check for every project-scoped route; missing, malformed and foreign IDs return identical 404s (no ID probing) | `backend/app/api/deps.py` |
 | Mass assignment, oversized input | Pydantic request schemas with `extra="forbid"` and length limits (name ≤ 100, message ≤ 4000, URL ≤ 2048) | `backend/app/api/schemas.py` |
-| SSRF through URL ingestion | Only http(s); every resolved address must be public (blocks loopback, private, link-local/cloud metadata, IPv4-mapped IPv6); checked in the api and again in the worker before fetching | `backend/app/core/net.py` |
-| Malicious uploads | `.pdf` extension + `%PDF-` magic bytes; 25 MB cap while streaming to disk; stored as `{document_id}.pdf` (never the user's filename); display name sanitized; worker only reads and deletes files inside `UPLOAD_DIR` | `backend/app/api/documents.py`, `backend/app/core/files.py`, `backend/app/tasks/ingestion.py` |
+| SSRF through URL ingestion | Only http(s); every resolved address must be public (blocks loopback, private, link-local/cloud metadata, IPv4-mapped IPv6); checked in the api, then by the worker's own fetcher before **every** request, redirects included (followed by hand, at most 5); responses capped at `FETCH_MAX_MB` (10 MB) while streaming | `backend/app/core/net.py`, `backend/app/adapters/fetcher.py` |
+| Document text leaving our infrastructure | Pinecone receives vectors and opaque IDs only: the adapter rejects any metadata key except `document_id`, `version`, `ordinal` before calling Pinecone; chunk text, titles and URLs live in MongoDB; `make privacy-check` audits every vector in the eval index; the LLM is local (Ollama) by default | `backend/app/adapters/pinecone_index.py`, `eval/tools/privacy_check.py` |
+| Deleted data still served | Deleting a document or project sets `deleting`, which retrieval filters out immediately; the worker then removes vectors (by chunk IDs plus an ID-prefix listing) and chunks; an hourly reconciler resumes deletions and drops vector namespaces whose project is gone | `backend/app/ingest/deletion.py`, `backend/app/ingest/reconcile.py` |
+| Malicious uploads | `.pdf` extension + `%PDF-` magic bytes; 25 MB cap while streaming to disk; streamed to a random temp name, then stored as `{document_id}-v{version}.pdf` (never the user's filename); display name sanitized; worker only reads and deletes files inside `UPLOAD_DIR` | `backend/app/api/documents.py`, `backend/app/core/files.py`, `backend/app/ingest/pipeline.py` |
 | Abuse and cost blow-ups | Per-user limits: chat 20/min, ingestion 10/min, project creation 10/min (Redis, fails open if Redis is down); quotas: 20 projects per user, 100 documents per project | `backend/app/core/ratelimit.py` |
+| One document jamming ingestion for everyone (a PDF that exhausts worker memory or never finishes) | Worker capped at 2 processes, recycled every 10 tasks; a run that kills the worker is counted and the document fails as `worker_crashed` after 3 crashes instead of being redelivered forever; hard per-task time limit (`INGEST_TIME_LIMIT_S`) | `backend/app/tasks/ingestion.py`, `docker-compose.yml` |
 | Forged Clerk webhooks | svix signature verification; secret from settings; `user.deleted` cascades the user's data through the same service as project deletion | `backend/app/api/webhooks.py`, `backend/app/services/projects.py` |
-| Prompt injection from retrieved text | Chunks wrapped in `<document>` blocks that can't be closed from inside; system prompt marks them as untrusted data | `backend/app/rag/pipeline.py` |
+| Prompt injection from retrieved text | Chunks wrapped in `<document>` blocks that can't be closed from inside; system prompt marks them as untrusted data | `backend/app/rag/answer.py` |
 | XSS and HTML injection through answers | No raw HTML: markdown rendered with `rehype-sanitize`; sources returned as data and rendered by the UI, linked only if http(s) | `frontend/src/components/Chat.tsx`, `frontend/src/lib/sources.ts` |
 | Information leakage in errors | Catch-all handler returns `500 {"detail": "internal server error", "request_id": …}`; the traceback is logged under the same request id | `backend/app/core/middleware.py` |
 | Clickjacking, MIME sniffing, referrer leaks | `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` on every response | `middleware.py` |
@@ -44,16 +47,16 @@ Everything that crosses into the api is untrusted: request bodies, uploaded file
 | Misconfigured production deploy | `ENV=production` refuses to start without the Clerk issuer, authorized parties, webhook secret and CORS origins; API docs disabled | `backend/app/core/config.py` |
 | Exposed databases | MongoDB and Redis have no host ports in docker-compose (compose network only); images pinned | `docker-compose.yml` |
 | Leaked secrets | `.env` is git-ignored; history scanned for API-key patterns (only a fake test value matched); tests override every secret and never call real services | `backend/tests/conftest.py` |
+| Copyleft dependencies in an MIT project | CI fails on any GPL/AGPL package (`pip-licenses`); PyMuPDF (AGPL) was removed in phase 3 | `backend/scripts/check_licenses.sh` |
 | Vulnerable dependencies | `pip-audit` and `npm audit` clean at the end of phase 1 (FastAPI/Starlette, LangChain 1.x, transformers, requests, python-multipart, react-router bumped; `postcss-selector-parser` pinned to ≥ 6.1.5 through npm `overrides`) | `backend/requirements.txt`, `frontend/package.json` |
 
 ## Known gaps and when they close
 
 | Gap | Closes in |
 |---|---|
-| Chunk text is stored in Pinecone metadata (third party) | Phase 3: Pinecone keeps vectors + IDs only; text moves to MongoDB |
-| Jina Reader fetches ingested URLs, so a third party sees every page | Phase 3: local fetching and extraction |
-| Gemini receives the question and retrieved chunks | Phase 3: local LLM (Ollama) becomes the default; Gemini optional |
-| DNS rebinding between the SSRF check and the fetch | Phase 3: our own fetcher pins the checked address and re-checks every redirect |
+| Gemini receives the question and retrieved chunks when `LLM_PROVIDER=gemini` (the public demo) | Accepted for the demo (public sample docs only); the default is a local LLM |
+| DNS rebinding between the SSRF check and the connection: phase 3's fetcher re-checks before every request and redirect, but doesn't pin the checked IP, so a host whose DNS flips within that window could still reach an internal address | Open; pinning the resolved address in a custom httpx transport is a candidate for phase 7 |
+| The old v1 index `docintelli-eval` still holds v1 chunk text in Pinecone metadata | Delete it once phase 3 is merged (the user decides) |
 | The 25 MB upload cap applies after Starlette has spooled the request body to a temp file | Phase 8: request-body size limit at the reverse proxy (Caddy) |
 | Embeddings are partially invertible, so Pinecone holds derived data | Accepted; documented in `docs/architecture.md` §8 |
 | No audit log of admin actions | Phase 7 |

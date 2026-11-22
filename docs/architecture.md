@@ -70,9 +70,9 @@ flowchart LR
 
 | Collection | Key fields | Indexes |
 |---|---|---|
-| `projects` | `owner_id`, `org_id?`, `name`, `description`, `embedder_id`, `stats{documents,chunks}`, `created_at` | `(owner_id, created_at)`, `(org_id)` |
+| `projects` | `user_id` (v1's name for the owner), `org_id?`, `name`, `description`, `status: active\|deleting`, `embedder_id`, `stats{documents,chunks}`, `created_at` | `(user_id, created_at)`, `(org_id)` |
 | `sources` *(phase 5)* | `project_id`, `type: url\|sitemap\|git\|upload`, `config{…}`, `sync{schedule,last_synced_at,status}` | `(project_id)` |
-| `documents` | `project_id`, `source_id?`, `uri`, `title`, `content_hash`, `version`, `active_version`, `status`, `progress{done,total}`, `error{code,message}`, `chunk_count`, `bytes`, timestamps | `(project_id, status)`, unique `(project_id, uri)` |
+| `documents` | `project_id`, `source_id?`, `kind: url\|upload`, `uri` (the URL, or `upload:{filename}`), `filename` (display name), `title`, `content_hash`, `version`, `active_version`, `status`, `progress{done,total}`, `error{code,message}`, `chunk_count`, `bytes`, timestamps | `(project_id, status)`, unique `(project_id, uri)` |
 | `chunks` | `_id = "{document_id}:{version}:{ordinal}"`, `project_id`, `document_id`, `version`, `ordinal`, `text`, `heading_path[]`, `page?`, `anchor?`, `token_count` | `(document_id, version)`; mongot search index on `text` with `project_id` as a filter field |
 | `threads` *(phase 5)* | `project_id`, `user_id`, `title`, timestamps | `(project_id, user_id, updated_at)` |
 | `messages` | `thread_id`, `project_id`, `user_id`, `role`, `content`, `citations[{n,chunk_id,document_id,label,url,page}]`, `grounded`, `trace_id`, `feedback?{rating,comment}`, `created_at` | `(thread_id, created_at)` |
@@ -82,7 +82,7 @@ flowchart LR
 `documents.status` is a state machine: `queued → fetching → parsing → embedding → indexing → ready`, with `failed` reachable from any working state and `deleting` reachable from any state.
 
 ### Pinecone layout
-- One serverless dense index per environment and embedder: `docintelli-{env}-{embedder_slug}` (cosine, dimension from the embedder). Changing the embedder means a new index plus a background re-embed, so the old index keeps serving until the switch.
+- One serverless dense index per environment and embedder: `{PINECONE_INDEX_PREFIX}-{embedder_slug}`, e.g. `docintelli-dev-minilm-l6`, `docintelli-eval-minilm-l6` (cosine, dimension from the embedder). The adapter creates a missing index on first upsert (D17). Changing the embedder means a new index plus a background re-embed, so the old index keeps serving until the switch.
 - Namespace = `project_id`. Record ID = chunk ID. Metadata: `document_id`, `version`, `ordinal`. In phase 7, add the access-control fields used as filters.
 - **No text, titles or URLs** in Pinecone. URLs can leak internal hostnames.
 
@@ -127,7 +127,7 @@ flowchart LR
 
 ## 7. Internal interfaces
 
-All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes in `backend/tests/fakes/`.
+All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes in `backend/tests/fakes/`. A cached `Services` container (`backend/app/container.py`) builds the adapters from settings; it is the one seam tests replace. Ports are synchronous, except `LLMProvider` and `LexicalIndex`: the Celery worker is sync, and the API calls sync ports through `asyncio.to_thread`. Adapters turn rate limits, 5xx responses and dropped connections into `TransientError`, which Celery retries. `Reranker` arrives with phase 4.
 
 | Protocol | Methods | Real implementations | Test fake |
 |---|---|---|---|
@@ -208,10 +208,13 @@ Quality targets are goals; phase 2 records the v1 baseline and phase 4 reports w
 | D13 | Eval is black-box over HTTP, labels are **evidence quotes** (not chunk IDs), and one corpus is fictional | Chunk-ID labels (v1); public docs only | Labels survive chunking changes; the fictional corpus can't be answered from the LLM's training data, so it truly tests retrieval | — |
 | D14 | Organizations through Clerk Organizations (phase 7) | Own org/role tables | Clerk puts `org_id` and `org_role` in the JWT; less code to secure | — |
 | D15 | CPU-only torch wheels in Docker and CI | Default PyPI torch | Default Linux torch pulls GBs of CUDA libraries | GPU deployment |
+| D17 | Pinecone index name `{PINECONE_INDEX_PREFIX}-{embedder_slug}`, created by the adapter on first upsert | One fixed index name per environment; manual index creation | A prefix keeps dev, eval and demo apart; creating on demand means switching embedders needs no manual step | Index limits on the Pinecone plan |
+| D18 | Re-ingesting a source (same URL, or the same upload filename) is a new **version** of the same document: unique `(project_id, uri)`, uploads keyed `upload:{filename}` | A new document per ingest (v1) | No duplicates; the version swap (D4) gives zero-downtime re-ingest; v1's delete-by-filename collisions disappear | Users need two different files with the same name in one project |
+| D19 | `mongodb/mongodb-atlas-local` (mongod + mongot) in docker-compose and in `-m mongot` tests; the main test suite stays on plain `mongo:8.2` | Community mongod + a separate mongot container | One image, native arm64, healthy in seconds (spike report §2) | The image's licence or availability changes |
+| D20 | Worker limits: 2 processes by default (`WORKER_CONCURRENCY`), recycled every 10 tasks; a run that kills the worker is counted (`in_flight`/`crashes` on the document) and fails as `worker_crashed` after `INGEST_MAX_ATTEMPTS`; per-task limit `INGEST_TIME_LIMIT_S` (900 s, 3600 s in the eval stack) must be shorter than `INGEST_STUCK_MINUTES`; Pinecone upserts go 20 vectors per request with 3 in-place attempts | One process per CPU; Celery's unbounded redelivery under `acks_late`; fixed 900 s limit; 100-vector requests | Found by the phase 3 stack run: a 194-page PDF ran 10 processes out of memory and was redelivered forever; 0.8 MB requests outlived the read timeout on a slow uplink, and each timeout re-parsed the PDF | Throughput on a large host is capped until `WORKER_CONCURRENCY` is raised |
 | D16 | Project license **MIT**; PDF extraction with **docling** (MIT) | AGPL-3.0 + `pymupdf4llm`/PyMuPDF (AGPL) | MIT is the norm for portfolio and open-source tools and lets companies adopt it freely; every dependency must be MIT/BSD/Apache-compatible. PyMuPDF (AGPL, used by v1) is removed in phase 3 | docling misses the 100-page target in §11 → fall back to `pypdfium2` (Apache/BSD) + our own heading heuristics |
 
 ## 13. Open questions (spikes at the start of the phase that needs them)
-- **docling performance (phase 3):** measure speed and quality on the eval PDF against the §11 target; fallback per D16.
-- **mongot in dev/CI (phase 3):** confirm `mongodb/mongodb-atlas-local` runs on arm64 under testcontainers, and that a search index with a `project_id` filter field works there and on Atlas M0.
-- **Pinecone SDK (phase 3):** confirm the API version used by `pinecone` 10.x for classic dense indexes, `list(prefix=…)` behavior, and how long freshness takes after an upsert (eval waits by polling namespace counts, never `sleep`).
+- **Resolved in phase 3** (`docs/spikes/2026-11-22-phase-3.md`): docling meets the §11 target (194-page RFC in about 60 s on CPU, tables on), so no D16 fallback; `mongodb-atlas-local` runs on arm64 under testcontainers and a `project_id` filter field works; `pinecone` 10.3 (`list(prefix=…)` pages of 100, freshness about 6 s after upsert).
+- **Atlas M0 search (phase 8):** confirm the same search index definition works on the free Atlas tier.
 - **Analyzer for code identifiers (phase 4):** does splitting `snake_case` / `camelCase` / dotted names improve lexical recall?
