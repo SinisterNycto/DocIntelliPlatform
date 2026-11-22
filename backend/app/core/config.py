@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     FETCH_TIMEOUT_S: float = 20
     # Pre-downloaded docling models (the Docker image bakes them in); empty = docling's cache.
     DOCLING_ARTIFACTS_PATH: str = ""
+    # Ingestion retries (Celery) and the reconciler's limits.
+    INGEST_MAX_ATTEMPTS: int = 3
+    INGEST_STUCK_MINUTES: int = 30
     MAX_PROJECTS_PER_USER: int = 20
     MAX_DOCUMENTS_PER_PROJECT: int = 100
 

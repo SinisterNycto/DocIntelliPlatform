@@ -53,6 +53,18 @@ async def db(mongo_url):
     await client.close()
 
 
+@pytest.fixture
+def sync_db(mongo_url):
+    """The sync driver the Celery worker uses, on its own throwaway database."""
+    import pymongo
+
+    client = pymongo.MongoClient(mongo_url)
+    name = f"test_{uuid.uuid4().hex}"
+    yield client[name]
+    client.drop_database(name)
+    client.close()
+
+
 @pytest.fixture(scope="session")
 def redis_url():
     with RedisContainer("redis:7-alpine") as container:
