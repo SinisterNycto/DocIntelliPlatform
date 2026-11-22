@@ -7,9 +7,14 @@ import pymongo
 import requests
 from bson import ObjectId
 
+from app import container
 from app.core.config import settings
 from app.core.files import is_within
 from app.core.net import assert_public_http_url
+from app.ingest import state
+from app.ingest.deletion import purge_version
+from app.ingest.pipeline import run_ingestion, upload_path
+from app.ports import TransientError
 from app.rag import pipeline
 from app.tasks.celery_app import celery_app
 
@@ -100,3 +105,51 @@ def process_pdf_task(doc_id: str, project_id: str, file_path: str, filename: str
     finally:
         if os.path.exists(file_path):
             os.remove(file_path)
+
+
+# --- v2 ---------------------------------------------------------------------------------------
+
+
+def get_services():
+    return container.get_services()
+
+
+def _remove_upload(document_id: str, version: int) -> None:
+    path = upload_path(settings.UPLOAD_DIR, document_id, version)
+    if is_within(path, settings.UPLOAD_DIR):
+        path.unlink(missing_ok=True)
+
+
+@celery_app.task(bind=True, max_retries=settings.INGEST_MAX_ATTEMPTS)
+def ingest_document(self, document_id: str, version: int) -> str:
+    """Ingest one version of a document. Transient failures retry with exponential backoff."""
+    db = get_sync_db()
+    try:
+        outcome = run_ingestion(db, get_services(), document_id, version, settings.UPLOAD_DIR)
+    except TransientError as exc:
+        if self.request.retries >= self.max_retries:
+            logger.warning("giving up on %s v%d: %s", document_id, version, exc)
+            state.fail(db, document_id, version, "transient", "a service kept failing; try again")
+            _remove_upload(document_id, version)
+            return "failed"
+        raise self.retry(exc=exc, countdown=min(300, 10 * 2**self.request.retries)) from exc
+    except Exception:
+        logger.exception("unexpected error ingesting %s v%d", document_id, version)
+        state.fail(db, document_id, version, "internal", "unexpected error while ingesting")
+        _remove_upload(document_id, version)
+        return "failed"
+
+    _remove_upload(document_id, version)
+    if outcome.status == "ready" and outcome.previous_version is not None:
+        purge_document_version.delay(document_id, outcome.previous_version)
+    return outcome.status
+
+
+@celery_app.task
+def purge_document_version(document_id: str, version: int) -> None:
+    """Remove a replaced version's chunks and vectors (never the active one)."""
+    db = get_sync_db()
+    doc = db.documents.find_one({"_id": ObjectId(document_id)})
+    if doc is None or doc.get("active_version") == version:
+        return
+    purge_version(db, get_services().vectors, doc["project_id"], document_id, version)

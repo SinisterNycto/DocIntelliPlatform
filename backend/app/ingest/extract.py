@@ -13,6 +13,7 @@ _PDF_MAGIC = b"%PDF-"
 _HTML_TYPES = {"text/html", "application/xhtml+xml"}
 _TEXT_TYPES = {"text/markdown", "text/x-markdown", "text/plain", "text/x-rst"}
 _TEXT_SUFFIXES = (".md", ".mdx", ".markdown", ".rst", ".txt")
+_GENERIC_TYPES = {"application/octet-stream", "binary/octet-stream"}
 _FIRST_H1 = re.compile(r"^#[ \t]+(.+?)[ \t#]*$", re.MULTILINE)
 
 
@@ -40,11 +41,15 @@ def extract(raw: bytes, content_type: str, uri: str) -> ExtractedDoc:
     content_type = content_type.split(";", 1)[0].strip().lower()
     if content_type == "application/pdf" or raw.startswith(_PDF_MAGIC):
         return _extract_pdf(raw)
-    path = urlsplit(uri).path.lower() if "://" in uri else uri.lower()
-    if content_type in _TEXT_TYPES or path.endswith(_TEXT_SUFFIXES):
-        return _extract_text(raw)
-    if content_type in _HTML_TYPES:
+    if content_type in _HTML_TYPES:  # before the suffix: GitHub's blob/.../README.md is HTML
         return _extract_html(raw)
+    if content_type in _TEXT_TYPES:
+        return _extract_text(raw)
+    # The URL's suffix decides only when the server's type says nothing more specific.
+    path = urlsplit(uri).path.lower() if "://" in uri else uri.lower()
+    generic = not content_type or content_type in _GENERIC_TYPES or content_type.startswith("text/")
+    if generic and path.endswith(_TEXT_SUFFIXES):
+        return _extract_text(raw)
     raise UnsupportedContent(f"unsupported content type {content_type or 'unknown'!r}")
 
 

@@ -88,3 +88,23 @@ def test_pdf_pages():
     assert [p.number for p in doc.pages] == [1, 2]
     assert "acknowledges pages within ten minutes" in doc.pages[0].markdown
     assert "incident commander" in doc.pages[1].markdown
+
+
+def test_html_content_type_wins_over_md_suffix():
+    # e.g. github.com/<org>/<repo>/blob/main/README.md is an HTML page
+    doc = extract(ARTICLE, "text/html", "https://github.com/encode/httpx/blob/master/README.md")
+
+    assert "<p>" not in doc.markdown
+    assert "number of connection retries can be configured" in doc.markdown
+
+
+def test_binary_content_type_wins_over_md_suffix():
+    with pytest.raises(UnsupportedContent):
+        extract(b"\x89PNG\r\n", "image/png", "https://docs.example.com/diagram.md")
+
+
+def test_md_suffix_decides_for_generic_types():
+    raw = b"# Notes\n\nbody"
+
+    assert extract(raw, "application/octet-stream", "https://x.dev/notes.md").title == "Notes"
+    assert extract(raw, "", "https://x.dev/notes.rst").markdown == "# Notes\n\nbody"

@@ -1,0 +1,161 @@
+"""One ingestion run: fetch → extract → chunk → write chunks → embed → upsert → commit.
+
+Every stage starts with a guarded state transition (app/ingest/state.py). If the document was
+re-ingested or deleted meanwhile, the run stops, removes what it wrote for its own version and
+reports `superseded`. Chunk and vector IDs are deterministic (`{document}:{version}:{ordinal}`),
+so a retried run overwrites its own records instead of duplicating them (D4).
+"""
+
+import hashlib
+import logging
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Literal
+
+from bson import ObjectId
+from pymongo import ReplaceOne
+from pymongo.database import Database
+
+from app.container import Services
+from app.core.files import is_within
+from app.core.net import UnsafeURLError
+from app.ingest import state
+from app.ingest.chunking import make_chunks
+from app.ingest.deletion import purge_version
+from app.ingest.extract import UnsupportedContent, extract
+from app.ports import FetchError, VectorRecord
+
+logger = logging.getLogger(__name__)
+
+EMBED_BATCH = 32
+UPSERT_BATCH = 100
+
+
+@dataclass(frozen=True)
+class IngestOutcome:
+    status: Literal["ready", "skipped", "failed", "superseded"]
+    previous_version: int | None = None  # the active version this run replaced, to purge
+
+
+class _Failed(Exception):
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code, self.message = code, message
+
+
+def upload_path(upload_dir: str, document_id: str, version: int) -> Path:
+    return Path(upload_dir) / f"{document_id}-v{version}.pdf"
+
+
+def _load(doc: dict, services: Services, upload_dir: str) -> tuple[bytes, str]:
+    """The raw bytes and content type of this version's source."""
+    if doc["kind"] == "url":
+        try:
+            result = services.fetcher.fetch(doc["uri"])
+        except UnsafeURLError as exc:
+            raise _Failed("unsafe_url", "url must be a public http(s) address") from exc
+        except FetchError as exc:
+            raise _Failed(exc.code, exc.message) from exc
+        return result.content, result.content_type
+    path = upload_path(upload_dir, str(doc["_id"]), doc["version"])
+    # Only ever read files the API wrote into the upload directory.
+    if not is_within(path, upload_dir) or not path.is_file():
+        raise _Failed("invalid_upload", "uploaded file is missing")
+    return path.read_bytes(), "application/pdf"
+
+
+def run_ingestion(
+    db: Database, services: Services, document_id: str, version: int, upload_dir: str
+) -> IngestOutcome:
+    doc = db.documents.find_one({"_id": ObjectId(document_id)})
+    if doc is None or doc["version"] != version or doc["status"] == "deleting":
+        return IngestOutcome("superseded")
+    project_id, previous = doc["project_id"], doc.get("active_version")
+
+    def stop() -> IngestOutcome:
+        if version != previous:
+            purge_version(db, services.vectors, project_id, document_id, version)
+        return IngestOutcome("superseded")
+
+    if not state.advance(db, document_id, version, "fetching"):
+        return stop()
+    try:
+        raw, content_type = _load(doc, services, upload_dir)
+        content_hash = hashlib.sha256(raw).hexdigest()
+        if previous is not None and doc.get("content_hash") == content_hash:
+            if not state.mark_skipped(db, document_id, version):
+                return stop()
+            return IngestOutcome("skipped")
+
+        if not state.advance(db, document_id, version, "parsing"):
+            return stop()
+        try:
+            extracted = extract(raw, content_type, doc["uri"])
+        except UnsupportedContent as exc:
+            raise _Failed("unsupported_type", str(exc)) from exc
+        drafts = make_chunks(extracted)
+        if not drafts:
+            raise _Failed("empty_document", "no text could be extracted from this source")
+    except _Failed as failure:
+        logger.info("ingestion of %s v%d failed: %s", document_id, version, failure.code)
+        if not state.fail(db, document_id, version, failure.code, failure.message):
+            return stop()
+        return IngestOutcome("failed")
+
+    chunk_ids = [f"{document_id}:{version}:{d.ordinal}" for d in drafts]
+    db.chunks.bulk_write(
+        [
+            ReplaceOne(
+                {"_id": chunk_id},
+                {
+                    "_id": chunk_id,
+                    "project_id": project_id,
+                    "document_id": document_id,
+                    "version": version,
+                    "ordinal": draft.ordinal,
+                    "text": draft.text,
+                    "page": draft.page,
+                    "heading_path": [],
+                    "token_count": None,
+                },
+                upsert=True,
+            )
+            for chunk_id, draft in zip(chunk_ids, drafts, strict=True)
+        ],
+        ordered=False,
+    )
+
+    if not state.advance(db, document_id, version, "embedding", total=len(drafts)):
+        return stop()
+    vectors: list[list[float]] = []
+    for start in range(0, len(drafts), EMBED_BATCH):
+        batch = [d.text for d in drafts[start : start + EMBED_BATCH]]
+        vectors.extend(services.embedder.embed_documents(batch))
+        if not state.set_progress(db, document_id, version, len(vectors)):
+            return stop()
+
+    if not state.advance(db, document_id, version, "indexing"):
+        return stop()
+    records = [
+        VectorRecord(
+            id=chunk_id,
+            values=vector,
+            metadata={"document_id": document_id, "version": version, "ordinal": draft.ordinal},
+        )
+        for chunk_id, vector, draft in zip(chunk_ids, vectors, drafts, strict=True)
+    ]
+    for start in range(0, len(records), UPSERT_BATCH):
+        services.vectors.upsert(project_id, records[start : start + UPSERT_BATCH])
+
+    committed = state.commit(
+        db,
+        document_id,
+        version,
+        chunk_count=len(drafts),
+        content_hash=content_hash,
+        size_bytes=len(raw),
+        title=extracted.title,
+    )
+    if not committed:
+        return stop()
+    return IngestOutcome("ready", previous)

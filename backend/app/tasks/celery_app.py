@@ -15,4 +15,15 @@ celery_app.conf.update(
     result_serializer="json",
     timezone="UTC",
     enable_utc=True,
+    # A task is acknowledged only once it finishes, so a crashed worker's task is redelivered.
+    # Ingestion is idempotent (deterministic chunk IDs), so running it twice is safe.
+    task_acks_late=True,
+    task_reject_on_worker_lost=True,
+    worker_prefetch_multiplier=1,
+    task_time_limit=900,
+    task_soft_time_limit=840,
+    task_routes={
+        "app.tasks.ingestion.*": {"queue": "ingest"},
+        "app.tasks.maintenance.*": {"queue": "maintenance"},
+    },
 )

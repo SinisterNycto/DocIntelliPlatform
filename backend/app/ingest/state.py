@@ -102,20 +102,19 @@ def commit(
     chunk_count: int,
     content_hash: str,
     size_bytes: int = 0,
+    title: str | None = None,
 ) -> bool:
-    return _set(
-        db,
-        document_id,
-        version,
-        {
-            "status": "ready",
-            "active_version": version,
-            "chunk_count": chunk_count,
-            "content_hash": content_hash,
-            "bytes": size_bytes,
-            "error": None,
-        },
-    )
+    fields = {
+        "status": "ready",
+        "active_version": version,
+        "chunk_count": chunk_count,
+        "content_hash": content_hash,
+        "bytes": size_bytes,
+        "error": None,
+    }
+    if title:
+        fields["title"] = title
+    return _set(db, document_id, version, fields)
 
 
 def mark_skipped(db: Database, document_id: str, version: int) -> bool:
