@@ -56,5 +56,26 @@ The stages can also be run one at a time (`eval-fetch`, `eval-setup`, `eval-run`
 - **Slow ingestion.** The 194-page RFC takes about 6 minutes to parse with CPU-only docling in Docker, and its 693 vectors can take far longer to upload on a slow link. The eval stack therefore allows each ingestion task an hour (`INGEST_TIME_LIMIT_S=3600` in `docker-compose.eval.yml`), and `setup` waits up to `EVAL_SETUP_TIMEOUT_S` (default 3900 s).
 - The API's own limits (chat 20/min, ingestion 10/min, search 60/min) are waited out using `Retry-After`, and the judge backs off on 429/503. Expect roughly 40-60 minutes for a full run.
 
+## Results so far
+Same 90 questions, same Gemma 4 answering and judging, so the numbers compare directly. Raw rows and reports are in `results/<label>/`.
+
+| Metric | v1 baseline (`v1`) | v2 phase 3 (`v2-phase3`) | Phase 3 threshold |
+|---|---|---|---|
+| Recall@5 | 0.907 | **0.919** | ≥ 0.887 |
+| MRR | 0.732 | **0.765** | ≥ 0.712 |
+| Correctness | 0.827 | **0.872** | ≥ 0.777 |
+| Faithfulness | 0.970 | **0.988** | ≥ 0.92 |
+| Refusal accuracy | 1.000 | **1.000** | ≥ 0.93 |
+| False refusals | 14.7% | **9.5%** | ≤ 20% |
+| RFC 9110 recall@5 / correctness / false refusals | 0.78 / 0.60 / 36% | 0.82 / 0.71 / 21% | no corpus loses more than 0.05 recall@5 |
+| Search latency p50 / p95 | 1.3 s / 1.8 s | 0.6 s / 2.5 s | n/a |
+
+Retrieval alone (`v2-phase3-retrieval`, no LLM) gives the same recall; it was run first and is the cleaner comparison with `v1-retrieval`. A Pinecone privacy check over all 871 vectors found nothing but IDs and `document_id`, `version`, `ordinal` (`make privacy-check`).
+
+Read these with care:
+- **One question has no answer.** `rfc9110-multi_turn-01` hit the Gemini API's `503 UNAVAILABLE` ("high demand") on every one of about 15 attempts, so it is counted in `errors` and excluded from the answer metrics. The 89 others were answered over several `--resume` passes.
+- **The judge is the generator** (Gemma 4 grades Gemma 4) and its labels were not hand-checked, as in the v1 baseline.
+- Phase 3 deliberately kept v1's chunking sizes, prompts and ranking, and changed the ingestion path (docling for PDFs, trafilatura for pages, an in-house fetcher), the vector store adapter and the embedding setup. What caused the gains was not isolated, and a single run on 90 questions with an LLM judge has noise of a few points, so read them as "no regression" rather than "better". Multi-turn ranking dipped slightly in the retrieval-only runs (MRR 0.90 to 0.84): a phase 4 target.
+
 ## Tests
 `cd eval && ../backend/.venv/bin/pytest -q` checks the harness against a fake API, and checks that every evidence quote appears verbatim in its corpus snapshot, that every unanswerable question's key terms are absent from its corpus, and that the handbook PDFs match their Markdown sources. CI runs these on every push.

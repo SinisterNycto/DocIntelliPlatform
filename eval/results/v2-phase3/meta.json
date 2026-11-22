@@ -1,0 +1,12 @@
+{
+  "label": "v2-phase3",
+  "git_sha": "dadef8ae34999ffae75af69662703aa0eea5eb29",
+  "started_at": "2026-11-22T16:33:33+00:00",
+  "api_url": "http://localhost:8001",
+  "top_k": 10,
+  "dataset_sha256": "ec887084e3e567261ceeedfb1f05b4cf63f635af1d4a11ce0b53b393c0d18a5a",
+  "retrieval_only": false,
+  "generator_model": "gemma-4-26b-a4b-it",
+  "items": 90,
+  "judge_model": "gemma-4-26b-a4b-it"
+}
