@@ -68,7 +68,11 @@ services:
         condition: service_healthy
       redis:
         condition: service_started
-    command: celery -A app.tasks worker -Q ingest,maintenance --loglevel=info
+    # One process per CPU by default; each parse can peak at 2-3 GB (docling on a large PDF),
+    # so cap it, and recycle processes so the models' memory is returned.
+    command: >-
+      celery -A app.tasks worker -Q ingest,maintenance --loglevel=info
+      --concurrency=${WORKER_CONCURRENCY:-2} --max-tasks-per-child=10
 
   celery_beat:
     # Schedules the hourly reconciler; the worker runs it on the maintenance queue.
