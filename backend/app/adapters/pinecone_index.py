@@ -54,11 +54,17 @@ class PineconeIndex:
             if not _call(lambda: self._client.has_index(self.index_name)):
                 if not create:
                     return None
-                _call(
-                    lambda: self._client.create_index(
-                        name=self.index_name, spec=self._spec, dimension=self.dim, metric="cosine"
+                try:
+                    _call(
+                        lambda: self._client.create_index(
+                            name=self.index_name,
+                            spec=self._spec,
+                            dimension=self.dim,
+                            metric="cosine",
+                        )
                     )
-                )
+                except pinecone.ConflictError:
+                    pass  # another worker created it between our check and our create
             self._handle = self._client.Index(name=self.index_name)
         return self._handle
 

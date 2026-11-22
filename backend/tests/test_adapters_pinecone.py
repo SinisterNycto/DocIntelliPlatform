@@ -140,3 +140,18 @@ def test_container_names_index_after_embedder(monkeypatch):
     monkeypatch.setattr(settings, "PINECONE_INDEX_PREFIX", "docintelli-eval")
 
     assert container._build_vectors(HashEmbedder()).index_name == "docintelli-eval-hash"
+
+
+def test_upsert_survives_losing_the_index_creation_race():
+    """Two workers see no index; one creates it first, so the other's create gets a 409."""
+
+    class RacedClient(FakeClient):
+        def create_index(self, name, spec, dimension, metric):
+            self.exists = True  # the other worker created it just before us
+            raise pinecone.ConflictError("index already exists")
+
+    client = RacedClient(exists=False)
+
+    _index(client).upsert("ns", _records(2))
+
+    assert len(client.handle.upserts[0]) == 2
