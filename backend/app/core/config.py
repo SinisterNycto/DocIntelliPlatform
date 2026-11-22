@@ -52,6 +52,9 @@ class Settings(BaseSettings):
     # Ingestion retries (Celery) and the reconciler's limits.
     INGEST_MAX_ATTEMPTS: int = 3
     INGEST_STUCK_MINUTES: int = 30
+    # Hard limit per ingestion task; the soft limit is 60 s earlier. Raise it for very large
+    # PDFs on slow machines or links (the eval stack uses 3600).
+    INGEST_TIME_LIMIT_S: int = 900
     MAX_PROJECTS_PER_USER: int = 20
     MAX_DOCUMENTS_PER_PROJECT: int = 100
 
@@ -72,6 +75,15 @@ class Settings(BaseSettings):
         if value and len(value) < 32:
             raise ValueError("EVAL_AUTH_TOKEN must be at least 32 characters")
         return value
+
+    @model_validator(mode="after")
+    def _stuck_outlasts_task_limit(self):
+        if self.INGEST_STUCK_MINUTES * 60 <= self.INGEST_TIME_LIMIT_S:
+            raise ValueError(
+                "INGEST_STUCK_MINUTES must be longer than INGEST_TIME_LIMIT_S, or the reconciler "
+                "re-enqueues documents that are still being ingested"
+            )
+        return self
 
     @model_validator(mode="after")
     def _require_production_config(self):

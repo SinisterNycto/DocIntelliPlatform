@@ -48,7 +48,14 @@ def _git_sha() -> str:
 def cmd_setup(_args: argparse.Namespace) -> None:
     try:
         state = setup(
-            _client(), load_manifest(MANIFEST), load_items(DATASET), STATE, CACHE, MANIFEST.parent
+            _client(),
+            load_manifest(MANIFEST),
+            load_items(DATASET),
+            STATE,
+            CACHE,
+            MANIFEST.parent,
+            # Must outlast the stack's INGEST_TIME_LIMIT_S (3600 in docker-compose.eval.yml).
+            timeout_s=float(os.environ.get("EVAL_SETUP_TIMEOUT_S", "3900")),
         )
     except SetupError as exc:
         sys.exit(f"setup failed: {exc}")

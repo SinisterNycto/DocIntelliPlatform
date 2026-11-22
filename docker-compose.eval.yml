@@ -7,6 +7,10 @@ x-eval-env: &eval-env
   LLM_PROVIDER: gemini
   # Free-tier Gemini 2.5 Flash allows only 20 requests a day, so evals answer with Gemma 4.
   LLM_MODEL: ${EVAL_LLM_MODEL:-gemma-4-26b-a4b-it}
+  # The 194-page RFC can take longer than the default 15 minutes to parse and index on a
+  # laptop (CPU-only docling in Docker, slow uplink to Pinecone).
+  INGEST_TIME_LIMIT_S: "3600"
+  INGEST_STUCK_MINUTES: "90"
 
 services:
   backend:
