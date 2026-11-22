@@ -3,6 +3,7 @@
 Behaviour of pinecone 10.x is recorded in docs/spikes/2026-11-22-phase-3.md §3.
 """
 
+import time
 from collections.abc import Callable, Sequence
 
 import pinecone
@@ -12,7 +13,10 @@ from app.ports import Embedder, TransientError, VectorMatch, VectorRecord
 
 # The only metadata Pinecone may hold. Text, titles and URLs stay in MongoDB.
 ALLOWED_METADATA = frozenset({"document_id", "version", "ordinal"})
-UPSERT_BATCH = 100
+# ~0.16 MB of JSON per request at 384 dims: small enough to finish inside the client's read
+# timeout on a slow uplink, where 100 vectors (~0.8 MB) did not.
+UPSERT_BATCH = 20
+UPSERT_ATTEMPTS = 3  # per batch, so one slow request doesn't re-run the whole ingestion
 DELETE_BATCH = 1000
 
 _TRANSIENT = (
@@ -40,13 +44,21 @@ def _call[T](fn: Callable[[], T]) -> T:
 
 class PineconeIndex:
     def __init__(
-        self, api_key: str, index_name: str, dim: int, cloud: str, region: str, client=None
+        self,
+        api_key: str,
+        index_name: str,
+        dim: int,
+        cloud: str,
+        region: str,
+        client=None,
+        sleep: Callable[[float], None] = time.sleep,
     ):
         self.index_name = index_name
         self.dim = dim
         self._spec = ServerlessSpec(cloud=cloud, region=region)
         self._client = client or Pinecone(api_key=api_key)
         self._handle = None
+        self._sleep = sleep
 
     def _index(self, create: bool):
         """The index handle, or None if the index doesn't exist and `create` is False."""
@@ -80,7 +92,17 @@ class PineconeIndex:
                 {"id": r.id, "values": list(r.values), "metadata": dict(r.metadata)}
                 for r in records[start : start + UPSERT_BATCH]
             ]
-            _call(lambda b=batch: index.upsert(vectors=b, namespace=namespace, show_progress=False))
+            self._upsert_batch(index, namespace, batch)
+
+    def _upsert_batch(self, index, namespace: str, batch: list[dict]) -> None:
+        for attempt in range(1, UPSERT_ATTEMPTS + 1):
+            try:
+                _call(lambda: index.upsert(vectors=batch, namespace=namespace, show_progress=False))
+                return
+            except TransientError:
+                if attempt == UPSERT_ATTEMPTS:
+                    raise
+                self._sleep(2**attempt)  # 2 s, then 4 s
 
     def query(
         self, namespace: str, vector: list[float], top_k: int, filter: dict | None = None
