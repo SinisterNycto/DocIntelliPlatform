@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # Shared between the api and the worker (a named volume in docker-compose).
     UPLOAD_DIR: str = "/data/uploads"
     MAX_UPLOAD_MB: int = 25
+    # Pages the worker fetches itself: byte cap and per-request timeout.
+    FETCH_MAX_MB: int = 10
+    FETCH_TIMEOUT_S: float = 20
     MAX_PROJECTS_PER_USER: int = 20
     MAX_DOCUMENTS_PER_PROJECT: int = 100
 

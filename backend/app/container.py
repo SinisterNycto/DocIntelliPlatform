@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from functools import cache
 
 from app.adapters.embedder import HuggingFaceEmbedder
+from app.adapters.fetcher import HttpFetcher
 from app.adapters.llm import build_llm
 from app.adapters.pinecone_index import PineconeIndex, index_name_for
 from app.core.config import settings
@@ -39,7 +40,9 @@ def _build_llm() -> LLMProvider:
 
 
 def _build_fetcher() -> Fetcher:
-    raise NotImplementedError("fetcher arrives in task 5")
+    return HttpFetcher(
+        max_bytes=settings.FETCH_MAX_MB * 1024 * 1024, timeout_s=settings.FETCH_TIMEOUT_S
+    )
 
 
 @cache
