@@ -50,6 +50,8 @@ jobs:
         run: pytest -q
       - name: Dependency audit
         run: pip-audit -r requirements.txt --progress-spinner off
+      - name: License check (no GPL/AGPL)
+        run: scripts/check_licenses.sh
 
   frontend:
     runs-on: ubuntu-latest

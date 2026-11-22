@@ -5,6 +5,7 @@ pytest-asyncio
 testcontainers[mongodb,redis]
 ruff
 pip-audit
+pip-licenses
 # eval/ only
 google-genai
 reportlab

@@ -11,8 +11,6 @@ langchain-openai>=1.0,<2
 pinecone>=10.3,<11
 celery>=5.7,<6
 redis>=6.4,<9  # kombu's redis transport needs >=6.4
-requests>=2.32.5
-PyMuPDF>=1.25
 trafilatura>=2.0,<3
 docling>=2.150,<3
 python-multipart>=0.0.20
