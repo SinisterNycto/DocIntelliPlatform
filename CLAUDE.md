@@ -19,14 +19,14 @@ Privacy-first RAG documentation assistant. Being rebuilt as v2 on branch **`reva
 |---|---|---|
 | 1 Security & foundations | **complete** (2026-11-21) | plan: `docs/superpowers/plans/2026-11-21-phase-1-security.md`; threat model: `docs/security.md`; 94 tests, ruff, pip-audit and npm audit clean |
 | 2 Eval suite + v1 baseline | **complete** (2026-11-22) | plan: `docs/superpowers/plans/2026-11-21-phase-2-eval.md`; harness and docs in `eval/`; baselines in `eval/results/v1/` (Gemma 4 answers + Gemma 4 judge: recall@5 0.91, MRR 0.73, correctness 0.83, faithfulness 0.97, refusal accuracy 1.00, false refusals 15%) and `eval/results/v1-retrieval/` (no LLM); merged into `revamp`; 243 eval + 117 backend tests, ruff clean; judge was **not** hand-checked |
-| 3 Data layer & privacy | not started | |
+| 3 Data layer & privacy | **in progress** | plan: `docs/superpowers/plans/2026-11-22-phase-3-data-layer.md`; spikes: `docs/spikes/2026-11-22-phase-3.md`; tasks 1–11 done on branch `claude/phase-3-446a87` (worktree `.claude/worktrees/phase-3-446a87`, own venv `backend/.venv`); 247 backend + 245 eval tests |
 | 4 Retrieval quality | not started | |
 | 5 Product backend | not started | |
 | 6 Frontend rebuild | not started | the user has frontend design skills installed; use them |
 | 7 Enterprise depth | not started | |
 | 8 Ship | not started | |
 
-**Next action:** phase 3 starts in a new chat: write its plan first. Optional cleanup of phase 2 leftovers (ask the user first): `make eval-teardown`, then delete the worktree `.claude/worktrees/nifty-hamilton-14ea94` and the branches `phase-2-eval` and `claude/nifty-hamilton-14ea94`.
+**Next action:** resume phase 3 at **Task 12** (dependency cleanup + license gate), then 13 (compose/mongot/Ollama smoke), 14 (eval rerun + privacy check), 15 (docs), then the final whole-branch review. Work in the worktree above; the execution ledger with every ruling so far is `.superpowers/sdd/2026-11-22-phase-3-data-layer/progress.md` (gitignored, in the worktree). LangChain stays behind the ports (D6, user decision); default local model `llama3.1:8b`; Ollama not installed yet. Optional cleanup of phase 2 leftovers (ask the user first): `make eval-teardown`, then delete the worktree `.claude/worktrees/nifty-hamilton-14ea94` and the branches `phase-2-eval` and `claude/nifty-hamilton-14ea94`.
 
 ### Phase 2 notes
 - **Free-tier LLM limits drive the baseline.** The user's free Gemini key allows only 20 requests/day for `gemini-2.5-flash` (one run needs ~385). The baseline answers and judges with `gemma-4-26b-a4b-it` (30 req/min, 16K tokens/min, 14.4K req/day). v1's model is now the `LLM_MODEL` setting (default unchanged); `make eval-up` sets it from `GEN_MODEL`, the judge uses `JUDGE_MODEL`, and both names are recorded in `meta.json`. The user wants no paid services. Phase 3's local Ollama model removes the quota problem.
