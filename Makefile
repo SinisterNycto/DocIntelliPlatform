@@ -1,5 +1,5 @@
 # Eval harness targets (see eval/README.md). Keys come from backend/.env and are never echoed.
-VENV ?= /Users/swastiknegi/DocIntelliPlatform/backend/.venv
+VENV ?= $(CURDIR)/backend/.venv
 LABEL ?= v1
 # The free Gemini 2.5 Flash tier allows 20 requests a day, so the baseline answers and judges
 # with Gemma 4 (30 req/min, 16K tokens/min, 14.4K req/day). Override on a key with real quota.
