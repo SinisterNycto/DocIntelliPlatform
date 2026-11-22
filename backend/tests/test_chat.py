@@ -1,14 +1,10 @@
 import pytest
 from bson import ObjectId
 
-from app.rag import pipeline
+from tests.fakes.llm import ScriptedLLM
+from tests.seed import seed_document
 
 SOURCES = [{"label": "guide.pdf (page 2)", "url": None, "page": 2}]
-
-
-class FakePipeline:
-    async def answer_question(self, project_id, question, chat_history=None):
-        return {"answer": "Plain answer.", "sources": SOURCES}
 
 
 @pytest.fixture
@@ -19,9 +15,21 @@ async def project_id(db, login):
     return str(oid)
 
 
-async def test_chat_stores_structured_sources(client, db, project_id, monkeypatch):
-    monkeypatch.setattr(pipeline, "get_rag_pipeline", lambda: FakePipeline())
+@pytest.fixture
+async def guide(db, services, project_id):
+    await seed_document(
+        db,
+        services,
+        project_id,
+        [("Chunk given to the model.", 2)],
+        kind="upload",
+        uri="upload:guide.pdf",
+        filename="guide.pdf",
+    )
+    services.llm = ScriptedLLM(lambda messages: "Plain answer.")
 
+
+async def test_chat_stores_structured_sources(client, db, project_id, guide):
     response = await client.post("/api/chat/", json={"project_id": project_id, "content": "q"})
 
     assert response.status_code == 200
@@ -50,14 +58,7 @@ async def test_v1_messages_still_load(client, db, project_id):
 CONTEXTS = [{"text": "Chunk given to the model.", "source": SOURCES[0]}]
 
 
-class FakePipelineWithContexts:
-    async def answer_question(self, project_id, question, chat_history=None):
-        return {"answer": "Plain answer.", "sources": SOURCES, "contexts": CONTEXTS}
-
-
-async def test_chat_reply_includes_contexts(client, db, project_id, monkeypatch):
-    monkeypatch.setattr(pipeline, "get_rag_pipeline", lambda: FakePipelineWithContexts())
-
+async def test_chat_reply_includes_contexts(client, db, project_id, guide):
     response = await client.post("/api/chat/", json={"project_id": project_id, "content": "q"})
 
     assert response.status_code == 200

@@ -6,19 +6,18 @@ from redis.asyncio import Redis
 
 from app.core.config import settings
 from app.core.ratelimit import get_redis
-from app.rag import pipeline
 
 PDF = b"%PDF-1.4\n"
 
 
-class FakePipeline:
-    async def answer_question(self, project_id, question, chat_history=None):
-        return {"answer": "ok", "sources": []}
-
-
 @pytest.fixture(autouse=True)
 def fake_rag(monkeypatch):
-    monkeypatch.setattr(pipeline, "get_rag_pipeline", lambda: FakePipeline())
+    from app.api import chat
+
+    async def answer_question(db, services, project_id, question, chat_history):
+        return {"answer": "ok", "sources": [], "contexts": []}
+
+    monkeypatch.setattr(chat, "answer_question", answer_question)
 
 
 async def make_project(db, user_id: str) -> str:

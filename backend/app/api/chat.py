@@ -3,10 +3,11 @@ from fastapi import APIRouter, Depends
 from app.api.auth import get_current_user
 from app.api.deps import get_owned_project, load_owned_project
 from app.api.schemas import ChatRequest
+from app.container import Services, get_services
 from app.core.database import get_db
 from app.core.models import ChatMessageModel, ChatReply
 from app.core.ratelimit import rate_limit
-from app.rag import pipeline
+from app.rag.answer import answer_question
 
 router = APIRouter()
 
@@ -31,7 +32,10 @@ async def clear_chat_history(project: dict = Depends(get_owned_project), db=Depe
     "/", response_model=ChatReply, dependencies=[Depends(rate_limit("chat", limit=20, window_s=60))]
 )
 async def send_message(
-    body: ChatRequest, user_id: str = Depends(get_current_user), db=Depends(get_db)
+    body: ChatRequest,
+    user_id: str = Depends(get_current_user),
+    db=Depends(get_db),
+    services: Services = Depends(get_services),
 ):
     await load_owned_project(db, body.project_id, user_id)
     project_id, content = body.project_id, body.content
@@ -45,9 +49,9 @@ async def send_message(
         history.append(msg)
     history.reverse()  # chronological order
 
-    result = await pipeline.get_rag_pipeline().answer_question(
-        project_id, content, chat_history=history
-    )
+    # v1 behaviour kept for the phase 3 comparison: the new question is already in `history`
+    # (saved above), so it reaches condensation and the prompt twice. Phase 4 fixes this.
+    result = await answer_question(db, services, project_id, content, history)
 
     assistant_msg = ChatMessageModel(
         project_id=project_id,

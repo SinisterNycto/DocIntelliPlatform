@@ -3,11 +3,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from app.api.auth import get_current_user
 from app.api.deps import get_owned_project
 from app.api.schemas import ProjectCreate, SearchRequest
+from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.models import ProjectModel
 from app.core.ratelimit import rate_limit
-from app.rag import pipeline
+from app.rag.retrieval import retrieve
 from app.services.projects import delete_project_data
 
 router = APIRouter()
@@ -58,10 +59,26 @@ async def delete_project(project: dict = Depends(get_owned_project), db=Depends(
     "/{project_id}/search",
     dependencies=[Depends(rate_limit("search", limit=60, window_s=60))],
 )
-async def search_project(body: SearchRequest, project: dict = Depends(get_owned_project)):
+async def search_project(
+    body: SearchRequest,
+    project: dict = Depends(get_owned_project),
+    db=Depends(get_db),
+    services: Services = Depends(get_services),
+):
     """Ranked chunks for a query: used by the eval harness (and MCP later)."""
     try:
-        hits = await pipeline.get_rag_pipeline().search(str(project["_id"]), body.query, body.top_k)
+        hits = await retrieve(db, services, str(project["_id"]), body.query, body.top_k)
     except TimeoutError as exc:
         raise HTTPException(status_code=504, detail="search timed out") from exc
-    return {"results": [{"rank": rank, **hit} for rank, hit in enumerate(hits, start=1)]}
+    return {
+        "results": [
+            {
+                "rank": rank,
+                "chunk_id": hit.chunk_id,
+                "text": hit.text,
+                "score": hit.score,
+                "source": hit.source,
+            }
+            for rank, hit in enumerate(hits, start=1)
+        ]
+    }

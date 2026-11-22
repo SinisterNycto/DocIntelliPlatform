@@ -33,6 +33,9 @@ from redis.asyncio import Redis  # noqa: E402
 from testcontainers.mongodb import MongoDbContainer  # noqa: E402
 from testcontainers.redis import RedisContainer  # noqa: E402
 
+# The real dependency the routes declare; the `services` fixture replaces the module attribute.
+from app.container import get_services as real_get_services  # noqa: E402
+
 
 @pytest.fixture(scope="session")
 def test_env() -> dict[str, str]:
@@ -114,7 +117,6 @@ def services(monkeypatch):
 
 @pytest.fixture
 def app(db, redis, vectors, services):
-    from app.container import get_services
     from app.core.database import get_db
     from app.core.ratelimit import get_redis
     from app.main import create_app
@@ -122,7 +124,7 @@ def app(db, redis, vectors, services):
     application = create_app()
     application.dependency_overrides[get_db] = lambda: db
     application.dependency_overrides[get_redis] = lambda: redis
-    application.dependency_overrides[get_services] = lambda: services
+    application.dependency_overrides[real_get_services] = lambda: services
     yield application
     application.dependency_overrides.clear()
 
