@@ -78,7 +78,27 @@ def vectors(monkeypatch):
 
 
 @pytest.fixture
-def app(db, redis, vectors):
+def services(monkeypatch):
+    """Fakes for every port, used by both the API (dependency override) and worker code."""
+    from app import container
+    from tests.fakes.embedder import HashEmbedder
+    from tests.fakes.fetcher import DictFetcher
+    from tests.fakes.llm import ScriptedLLM
+    from tests.fakes.vectors import InMemoryVectorIndex
+
+    fakes = container.Services(
+        embedder=HashEmbedder(),
+        vectors=InMemoryVectorIndex(),
+        llm=ScriptedLLM(lambda messages: "scripted answer"),
+        fetcher=DictFetcher(),
+    )
+    monkeypatch.setattr(container, "get_services", lambda: fakes)
+    return fakes
+
+
+@pytest.fixture
+def app(db, redis, vectors, services):
+    from app.container import get_services
     from app.core.database import get_db
     from app.core.ratelimit import get_redis
     from app.main import create_app
@@ -86,6 +106,7 @@ def app(db, redis, vectors):
     application = create_app()
     application.dependency_overrides[get_db] = lambda: db
     application.dependency_overrides[get_redis] = lambda: redis
+    application.dependency_overrides[get_services] = lambda: services
     yield application
     application.dependency_overrides.clear()
 

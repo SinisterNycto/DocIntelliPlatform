@@ -1,0 +1,106 @@
+"""Interfaces to every external service (architecture.md §7).
+
+Real implementations live in `app/adapters/`, in-memory fakes in `tests/fakes/`. Ports are
+synchronous (the worker is sync; the API calls them through `asyncio.to_thread`) except
+`LLMProvider` and `LexicalIndex`, which only the async API uses.
+"""
+
+from collections.abc import AsyncIterator, Sequence
+from dataclasses import dataclass, field
+from typing import Literal, Protocol
+
+
+class TransientError(Exception):
+    """A failure worth retrying: rate limits, 5xx responses, dropped connections."""
+
+
+@dataclass(frozen=True)
+class VectorRecord:
+    id: str
+    values: list[float]
+    metadata: dict[str, str | int] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class VectorMatch:
+    id: str
+    score: float
+    metadata: dict = field(default_factory=dict)
+
+
+class VectorIndex(Protocol):
+    def upsert(self, namespace: str, records: Sequence[VectorRecord]) -> None: ...
+
+    def query(
+        self, namespace: str, vector: list[float], top_k: int, filter: dict | None = None
+    ) -> list[VectorMatch]:
+        """Best match first. A missing namespace returns []."""
+        ...
+
+    def delete_ids(self, namespace: str, ids: Sequence[str]) -> None: ...
+
+    def delete_namespace(self, namespace: str) -> None:
+        """A namespace that doesn't exist is not an error."""
+        ...
+
+    def list_ids(self, namespace: str, prefix: str) -> list[str]: ...
+
+    def list_namespaces(self) -> list[str]: ...
+
+
+class Embedder(Protocol):
+    id: str
+    slug: str
+    dim: int
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
+
+    def embed_query(self, text: str) -> list[float]: ...
+
+
+@dataclass(frozen=True)
+class ChatMessage:
+    role: Literal["system", "user", "assistant"]
+    content: str
+
+
+class LLMProvider(Protocol):
+    model: str
+
+    async def complete(
+        self, messages: list[ChatMessage], max_tokens: int = 2048, temperature: float = 0.2
+    ) -> str: ...
+
+    def stream(
+        self, messages: list[ChatMessage], max_tokens: int = 2048, temperature: float = 0.2
+    ) -> AsyncIterator[str]: ...
+
+
+@dataclass(frozen=True)
+class FetchResult:
+    url: str  # final URL, after redirects
+    content: bytes
+    content_type: str  # MIME type, lowercased, without parameters
+
+
+class FetchError(Exception):
+    """A fetch that won't succeed on retry (4xx, too large, too many redirects)."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+class Fetcher(Protocol):
+    def fetch(self, url: str) -> FetchResult: ...
+
+
+@dataclass(frozen=True)
+class LexicalMatch:
+    chunk_id: str
+    score: float
+
+
+class LexicalIndex(Protocol):
+    async def search(self, project_id: str, query: str, top_k: int) -> list[LexicalMatch]: ...
