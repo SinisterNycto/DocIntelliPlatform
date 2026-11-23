@@ -109,3 +109,29 @@ async def test_chat_on_a_project_indexed_with_another_embedder_is_409(client, db
     assert response.status_code == 409
     assert "re-ingest" in response.json()["detail"]
     assert await db.messages.count_documents({}) == 0  # the question was not stored
+
+
+async def test_first_question_makes_one_llm_call_and_appears_once(
+    client, project_id, guide, services
+):
+    response = await client.post(
+        "/api/chat/", json={"project_id": project_id, "content": "q-first"}
+    )
+
+    assert response.status_code == 200
+    assert len(services.llm.calls) == 1  # no condensation for a first question
+    prompt = services.llm.calls[0]
+    assert [m.content for m in prompt if m.role == "user"] == ["q-first"]
+
+
+async def test_follow_up_sees_history_without_its_own_question(client, project_id, guide, services):
+    await client.post("/api/chat/", json={"project_id": project_id, "content": "q-first"})
+    services.llm.calls.clear()
+
+    await client.post("/api/chat/", json={"project_id": project_id, "content": "q-second"})
+
+    assert len(services.llm.calls) == 2  # condensation, then the answer
+    final = services.llm.calls[-1]
+    assert [m.content for m in final if m.role == "user"] == ["q-first", "q-second"]
+    condense_prompt = services.llm.calls[0][0].content
+    assert condense_prompt.count("q-second") == 1  # only as the follow up, not in the history

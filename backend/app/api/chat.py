@@ -41,17 +41,17 @@ async def send_message(
     ensure_index_matches(project, services)
     project_id, content = body.project_id, body.content
 
-    user_msg = ChatMessageModel(project_id=project_id, role="user", content=content)
-    await db.messages.insert_one(user_msg.model_dump(by_alias=True, exclude_none=True))
-
+    # History is read before the new question is saved, so the question isn't in it (v1 saved
+    # it first, which sent it through condensation and into the prompt twice).
     history_cursor = db.messages.find({"project_id": project_id}).sort("created_at", -1).limit(10)
     history = []
     async for msg in history_cursor:
         history.append(msg)
     history.reverse()  # chronological order
 
-    # v1 behaviour kept for the phase 3 comparison: the new question is already in `history`
-    # (saved above), so it reaches condensation and the prompt twice. Phase 4 fixes this.
+    user_msg = ChatMessageModel(project_id=project_id, role="user", content=content)
+    await db.messages.insert_one(user_msg.model_dump(by_alias=True, exclude_none=True))
+
     result = await answer_question(db, services, project_id, content, history)
 
     assistant_msg = ChatMessageModel(
