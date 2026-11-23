@@ -90,3 +90,53 @@ def test_gemini_client_uses_v1beta(monkeypatch):
 
     assert seen["api_key"] == "key"
     assert seen["http_options"].api_version == "v1beta"
+
+
+class FlakyModels(StubModels):
+    """Raises the given errors in order, then answers."""
+
+    def __init__(self, parsed, errors_to_raise):
+        super().__init__(parsed)
+        self.to_raise = list(errors_to_raise)
+
+    def generate_content(self, *, model, contents, config):
+        if self.to_raise:
+            raise self.to_raise.pop(0)
+        return super().generate_content(model=model, contents=contents, config=config)
+
+
+def _flaky_judge(errors_to_raise):
+    from google.genai import errors
+
+    verdict = Correctness(label="correct", is_refusal=False, reason="matches")
+    models = FlakyModels(verdict, [errors.APIError(code, {}) for code in errors_to_raise])
+    sleeps = []
+    client = type("Client", (), {"models": models})()
+    judge = GeminiJudge("key", client=client, rpm=6000, sleep=sleeps.append)
+    return judge, sleeps, verdict
+
+
+def test_overload_503s_are_retried_quickly_and_many_times():
+    judge, sleeps, verdict = _flaky_judge([503] * 30)
+
+    assert judge.correctness("q?", "ref.", "answer") == verdict
+    waits = [s for s in sleeps if s >= 1]  # the rest is rate-limit pacing
+    assert len(waits) == 30 and max(waits) <= 5  # a 503 is luck, not a quota: don't back off
+
+
+def test_rate_limits_still_back_off_exponentially():
+    judge, sleeps, _ = _flaky_judge([429, 429, 429])
+
+    judge.correctness("q?", "ref.", "answer")
+
+    assert [s for s in sleeps if s >= 1] == [5.0, 10.0, 20.0]
+
+
+def test_a_permanent_error_is_raised_at_once():
+    import pytest
+    from google.genai import errors
+
+    judge, _, _ = _flaky_judge([400])
+
+    with pytest.raises(errors.APIError):
+        judge.correctness("q?", "ref.", "answer")
