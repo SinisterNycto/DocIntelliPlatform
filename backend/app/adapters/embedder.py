@@ -1,10 +1,20 @@
 """Embedding models, through LangChain's Hugging Face integration (D6)."""
 
 import threading
+from dataclasses import dataclass
 
-# model name → (slug used in the Pinecone index name, vector dimension)
-EMBEDDERS: dict[str, tuple[str, int]] = {
-    "sentence-transformers/all-MiniLM-L6-v2": ("minilm-l6", 384),
+from app.core.config import settings
+
+
+@dataclass(frozen=True)
+class EmbedderSpec:
+    slug: str  # used in the Pinecone index name
+    dim: int
+    max_tokens: int
+
+
+EMBEDDERS: dict[str, EmbedderSpec] = {
+    "sentence-transformers/all-MiniLM-L6-v2": EmbedderSpec("minilm-l6", 384, 256),
 }
 
 
@@ -13,8 +23,10 @@ class HuggingFaceEmbedder:
         if model_name not in EMBEDDERS:
             raise ValueError(f"unknown embedder {model_name!r}; known: {', '.join(EMBEDDERS)}")
         self.id = model_name
-        self.slug, self.dim = EMBEDDERS[model_name]
+        spec = EMBEDDERS[model_name]
+        self.slug, self.dim, self.max_tokens = spec.slug, spec.dim, spec.max_tokens
         self._model = None
+        self._tokenizer = None
         self._lock = threading.Lock()
 
     @property
@@ -26,9 +38,24 @@ class HuggingFaceEmbedder:
 
                 self._model = HuggingFaceEmbeddings(
                     model_name=self.id,
+                    model_kwargs={"device": settings.MODELS_DEVICE}
+                    if settings.MODELS_DEVICE
+                    else {},
                     encode_kwargs={"normalize_embeddings": True, "batch_size": 32},
                 )
             return self._model
+
+    @property
+    def tokenizer(self):
+        with self._lock:
+            if self._tokenizer is None:
+                from transformers import AutoTokenizer
+
+                self._tokenizer = AutoTokenizer.from_pretrained(self.id)
+            return self._tokenizer
+
+    def count_tokens(self, text: str) -> int:
+        return len(self.tokenizer.encode(text, add_special_tokens=False))
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         return self.model.embed_documents(texts)

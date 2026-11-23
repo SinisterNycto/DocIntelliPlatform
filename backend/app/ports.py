@@ -52,6 +52,11 @@ class Embedder(Protocol):
     id: str
     slug: str
     dim: int
+    max_tokens: int  # the model's sequence limit: longer inputs are silently truncated
+
+    def count_tokens(self, text: str) -> int:
+        """Length in the model's own tokens, without special tokens."""
+        ...
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]: ...
 

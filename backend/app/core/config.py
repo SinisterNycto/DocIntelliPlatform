@@ -31,6 +31,13 @@ class Settings(BaseSettings):
     PINECONE_CLOUD: str = "aws"
     PINECONE_REGION: str = "us-east-1"
     EMBEDDER_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
+    # Device for in-process models: empty = automatic (cuda, mps or cpu); the eval lab uses cpu.
+    MODELS_DEVICE: str = ""
+    # Chunking (phase 4): token budget per chunk (capped by the embedder's limit), overlap between
+    # packed chunks, and whether the heading path is prepended to the text that gets embedded.
+    CHUNK_TOKENS: int = 256
+    CHUNK_OVERLAP_TOKENS: int = 0
+    EMBED_HEADINGS: bool = True
 
     CLERK_ISSUER_URL: str = ""
     # Origins allowed in the token's `azp` claim (comma-separated in the environment).

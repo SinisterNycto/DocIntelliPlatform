@@ -10,9 +10,11 @@ class HashEmbedder:
 
     id = "fake/hash"
     slug = "hash"
+    max_tokens = 512
 
     def __init__(self, dim: int = 16):
         self.dim = dim
+        self.embedded: list[str] = []  # every text passed to embed_documents, for assertions
 
     def _embed(self, text: str) -> list[float]:
         vector = [0.0] * self.dim
@@ -26,7 +28,11 @@ class HashEmbedder:
         return [x / norm for x in vector]
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self.embedded.extend(texts)
         return [self._embed(text) for text in texts]
 
     def embed_query(self, text: str) -> list[float]:
         return self._embed(text)
+
+    def count_tokens(self, text: str) -> int:
+        return len(_TOKEN.findall(text.lower()))

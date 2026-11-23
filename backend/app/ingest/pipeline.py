@@ -17,6 +17,7 @@ from pymongo import ReplaceOne
 from pymongo.database import Database
 
 from app.container import Services
+from app.core.config import settings
 from app.core.files import is_within
 from app.core.net import UnsafeURLError
 from app.ingest import state
@@ -98,7 +99,12 @@ def run_ingestion(
             extracted = extract(raw, content_type, doc["uri"])
         except UnsupportedContent as exc:
             raise _Failed("unsupported_type", str(exc)) from exc
-        drafts = make_chunks(extracted)
+        drafts = make_chunks(
+            extracted,
+            services.embedder.count_tokens,
+            max_tokens=min(settings.CHUNK_TOKENS, services.embedder.max_tokens - 2),
+            overlap_tokens=settings.CHUNK_OVERLAP_TOKENS,
+        )
         if not drafts:
             raise _Failed("empty_document", "no text could be extracted from this source")
     except _Failed as failure:
@@ -121,8 +127,9 @@ def run_ingestion(
                     "ordinal": draft.ordinal,
                     "text": draft.text,
                     "page": draft.page,
-                    "heading_path": [],
-                    "token_count": None,
+                    "heading_path": list(draft.heading_path),
+                    "token_count": draft.token_count,
+                    "overlap_chars": draft.overlap_chars,
                 },
                 upsert=True,
             )
@@ -135,7 +142,7 @@ def run_ingestion(
         return stop()
     vectors: list[list[float]] = []
     for start in range(0, len(drafts), EMBED_BATCH):
-        batch = [d.text for d in drafts[start : start + EMBED_BATCH]]
+        batch = [d.embed_text(settings.EMBED_HEADINGS) for d in drafts[start : start + EMBED_BATCH]]
         vectors.extend(services.embedder.embed_documents(batch))
         if not state.set_progress(db, document_id, version, len(vectors)):
             return stop()

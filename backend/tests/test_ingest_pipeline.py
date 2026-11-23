@@ -16,7 +16,7 @@ from tests.fakes.vectors import InMemoryVectorIndex
 PAGE_URL = "https://docs.example.com/transports.md"
 SECTION = (
     "## Retries\n\nThe transport retries failed connections. Each retry waits a little longer "
-    "than the one before it, and the number of retries is configurable on the transport. "
+    "than the one before it, and the number of retries is configurable on the transport.\n\n"
 )
 PAGE = ("# Transports\n\n" + SECTION * 12).encode()  # ~3,000 characters
 
@@ -87,6 +87,19 @@ def test_url_ingestion_end_to_end(sync_db, services):
     assert ids == sorted(c["_id"] for c in chunks)
     for record in services.vectors.namespaces["p1"].values():
         assert set(record.metadata) == {"document_id", "version", "ordinal"}
+
+
+def test_chunks_store_heading_paths_and_embed_them(sync_db, services):
+    _serve(services)
+    doc_id = _new_doc(sync_db)
+
+    _run(sync_db, services, doc_id)
+
+    chunk = sync_db.chunks.find_one({"document_id": doc_id, "ordinal": 0})
+    assert chunk["heading_path"] == ["Transports", "Retries"]
+    assert chunk["token_count"] > 0 and chunk["overlap_chars"] == 0
+    assert not chunk["text"].startswith("Transports")  # the heading is not part of the text
+    assert services.embedder.embedded[0] == f"Transports > Retries\n\n{chunk['text']}"
 
 
 def test_reingest_swaps_versions(sync_db, services):
@@ -248,8 +261,10 @@ def test_upload_ingestion_keeps_pages(sync_db, services, tmp_path):
     outcome = _run(sync_db, services, doc_id, upload_dir=str(tmp_path))
 
     assert outcome.status == "ready"
-    pages = [c["page"] for c in sync_db.chunks.find({"document_id": doc_id}).sort("ordinal", 1)]
-    assert pages == [1, 2]
+    chunks = list(sync_db.chunks.find({"document_id": doc_id}).sort("ordinal", 1))
+    # One section spans both pages: a chunk keeps the page of its first block.
+    assert [c["page"] for c in chunks] == [1]
+    assert "deploy freeze" in chunks[0]["text"] and "rollback procedure" in chunks[0]["text"]
 
 
 def test_transient_index_error_propagates_then_retry_is_idempotent(sync_db, services):
