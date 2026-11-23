@@ -7,10 +7,11 @@ import sys
 from pathlib import Path
 
 from harness.dataset import load_items, load_manifest
+from lab.condense import load_histories, run_condense
 from lab.corpus import load_docs
 from lab.embeddings import EmbeddingCache
 from lab.pipeline import run_config
-from lab.sweeps import SWEEPS
+from lab.sweeps import KEPT, SWEEPS
 from lab.table import load_rows, render_table
 
 EVAL_DIR = Path(__file__).resolve().parent.parent
@@ -34,7 +35,36 @@ def _reranker(model: str):
     return CrossEncoderReranker(model)
 
 
+def cmd_condense(_args: argparse.Namespace) -> None:
+    """Step 6: needs GEMINI_API_KEY (it asks the LLM to rewrite follow-up questions)."""
+    from app.adapters.llm import GeminiProvider
+
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        sys.exit("GEMINI_API_KEY is not set")
+    model = os.environ.get("EVAL_LLM_MODEL", "gemma-4-26b-a4b-it")
+    items, corpora = load_items(DATASET), load_manifest(MANIFEST)
+    embedder = _embedder(KEPT.embedder)
+    rows = run_condense(
+        items,
+        corpora,
+        lambda c: load_docs(c, CACHE, MANIFEST.parent),
+        embedder,
+        EmbeddingCache(CACHE / "embeddings.sqlite"),
+        KEPT,
+        load_histories(RESULTS.parent / "v2-phase3" / "raw.jsonl"),
+        GeminiProvider(api_key, model, 60.0),
+        CACHE / "condense.json",
+        llm_interval_s=60.0 / int(os.environ.get("EVAL_CHAT_RPM", "5")),
+    )
+    RESULTS.mkdir(parents=True, exist_ok=True)
+    (RESULTS / "step6-condense.json").write_text(json.dumps(rows, indent=2) + "\n")
+    print(render_table(rows))
+
+
 def cmd_sweep(args: argparse.Namespace) -> None:
+    if args.name == "step6-condense":
+        return cmd_condense(args)
     if args.name not in SWEEPS:
         sys.exit(f"unknown sweep {args.name!r}; known: {', '.join(SWEEPS)}")
     items, corpora = load_items(DATASET), load_manifest(MANIFEST)
@@ -80,6 +110,9 @@ def main(argv: list[str] | None = None) -> None:
     sweep = sub.add_parser("sweep", help="run a named sweep, write results/lab/<name>.json")
     sweep.add_argument("name")
     sweep.set_defaults(func=cmd_sweep)
+    sub.add_parser("condense", help="step 6: condensation strategies").set_defaults(
+        func=cmd_condense
+    )
     table = sub.add_parser("table", help="print committed sweep results as Markdown")
     table.add_argument("names", nargs="+")
     table.set_defaults(func=cmd_table)

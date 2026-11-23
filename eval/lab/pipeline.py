@@ -158,7 +158,7 @@ def _chunk(config: LabConfig, docs: list[LabDoc], embedder: Embedder) -> list[La
     return chunks
 
 
-def _record(item: Item, hits: list[LabHit], latency_s: float) -> dict:
+def _record(item: Item, hits: list[LabHit], latency_s: float, query: str | None = None) -> dict:
     results = [
         {
             "rank": rank,
@@ -169,7 +169,7 @@ def _record(item: Item, hits: list[LabHit], latency_s: float) -> dict:
         }
         for rank, hit in enumerate(hits, start=1)
     ]
-    search = {"query": item.standalone, "results": results, "latency_s": latency_s}
+    search = {"query": query or item.standalone, "results": results, "latency_s": latency_s}
     return {
         "item_id": item.id,
         "corpus": item.corpus,
