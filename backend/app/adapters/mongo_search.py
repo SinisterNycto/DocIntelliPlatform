@@ -1,18 +1,46 @@
 """Lexical (BM25) search over chunk text with MongoDB `$search` (mongot), D3.
 
-Not wired into retrieval yet: phase 4 measures hybrid retrieval before adopting it.
+Hybrid retrieval (RETRIEVAL_MODE=hybrid) fuses these hits with the dense ones.
 """
 
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.ports import LexicalMatch
 
-SEARCH_INDEX = "chunks_text"
+# The name changes whenever the definition does: a database that already has an index under the
+# old name would otherwise keep it (`_ensure_search_index` only creates missing indexes).
+SEARCH_INDEX = "chunks_text_v2"
+# `identifier` keeps a token whole and adds its parts: max_keepalive_connections also matches
+# "keepalive", httpx.Limits also matches "limits", PoolTimeout also matches "timeout" (eval lab,
+# results/lab/step3-hybrid.json). flattenGraph is required after wordDelimiterGraph at index time.
 SEARCH_INDEX_DEFINITION = {
+    "analyzers": [
+        {
+            "name": "identifier",
+            "tokenizer": {"type": "standard"},
+            "tokenFilters": [
+                {
+                    "type": "wordDelimiterGraph",
+                    "delimiterOptions": {
+                        "generateWordParts": True,
+                        "generateNumberParts": True,
+                        "splitOnCaseChange": True,
+                        "splitOnNumerics": False,
+                        "preserveOriginal": True,
+                    },
+                },
+                {"type": "flattenGraph"},
+                {"type": "lowercase"},
+            ],
+        }
+    ],
     "mappings": {
         "dynamic": False,
-        "fields": {"text": {"type": "string"}, "project_id": {"type": "token"}},
-    }
+        "fields": {
+            "text": {"type": "string", "analyzer": "identifier"},
+            "project_id": {"type": "token"},
+        },
+    },
 }
 
 

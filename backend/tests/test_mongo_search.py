@@ -49,4 +49,47 @@ async def test_search_filters_by_project(atlas_db):
     assert [h.chunk_id for h in hits] == ["a:1:0"]
     assert hits[0].score > 0
     names = [i["name"] async for i in await atlas_db.chunks.list_search_indexes()]
-    assert names == ["chunks_text"]
+    assert names == ["chunks_text_v2"]
+
+
+async def _wait_for_hits(index, project, query, expected, timeout_s=60):
+    deadline, hits = time.monotonic() + timeout_s, []
+    while time.monotonic() < deadline:
+        try:
+            hits = [h.chunk_id for h in await index.search(project, query, top_k=5)]
+        except OperationFailure:  # the new index isn't queryable yet
+            hits = []
+        if hits == expected:
+            break
+        await asyncio.sleep(0.5)
+    return hits
+
+
+async def test_search_finds_the_parts_of_identifiers(atlas_db):
+    await database.init_db(atlas_db)
+    await atlas_db.chunks.insert_many(
+        [
+            {
+                "_id": "c:1:0",
+                "project_id": "A",
+                "text": "Set max_keepalive_connections to cap idle sockets.",
+            },
+            {
+                "_id": "c:1:1",
+                "project_id": "A",
+                "text": "Pass httpx.Limits when you build the client.",
+            },
+            {
+                "_id": "c:1:2",
+                "project_id": "A",
+                "text": "A PoolTimeout is raised when no connection is free.",
+            },
+            {"_id": "c:1:3", "project_id": "A", "text": "Vacation policy for employees."},
+        ]
+    )
+    index = MongoSearchIndex(atlas_db)
+
+    assert await _wait_for_hits(index, "A", "max_keepalive_connections", ["c:1:0"])  # whole
+    assert await _wait_for_hits(index, "A", "keepalive", ["c:1:0"])  # snake_case part
+    assert await _wait_for_hits(index, "A", "limits", ["c:1:1"])  # dotted name part
+    assert await _wait_for_hits(index, "A", "timeout", ["c:1:2"])  # camelCase part

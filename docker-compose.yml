@@ -4,6 +4,8 @@ x-backend-env: &backend-env
   MONGODB_URI: mongodb://mongodb:27017/?directConnection=true
   REDIS_URL: redis://redis:6379/0
   MONGOT_ENABLED: "true"
+  # Dense + BM25 hybrid retrieval (eval/results/lab/step3-hybrid.json); needs mongot above.
+  RETRIEVAL_MODE: hybrid
   LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
 
 services:

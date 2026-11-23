@@ -9,7 +9,11 @@
       "embed_headings": false,
       "dense": true,
       "lexical": "off",
-      "candidates": 40
+      "candidates": 40,
+      "reranker": "",
+      "rerank_candidates": 30,
+      "context_chunks": 5,
+      "neighbour_radius": 0
     },
     "summary": {
       "overall": {
@@ -26,8 +30,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004091000002517831,
-        "search_p95": 0.009117084002355114,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003872707995469682,
+        "search_p95": 0.0070652499998686835,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -45,8 +51,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.0038714170004823245,
-        "search_p95": 0.0045702089992119,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.00379399999656016,
+        "search_p95": 0.004228040997986682,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -64,8 +72,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.005039249997935258,
-        "search_p95": 0.010064583002531435,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.0038863340014358982,
+        "search_p95": 0.007157125000958331,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -83,8 +93,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004269625002052635,
-        "search_p95": 0.0058641249997890554,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004011583005194552,
+        "search_p95": 0.005606124999758322,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -102,8 +114,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.0038035420002415776,
-        "search_p95": 0.004229542006214615,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003740082996955607,
+        "search_p95": 0.005002958998375107,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -121,8 +135,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.003774249998969026,
-        "search_p95": 0.00558308299514465,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004188208004052285,
+        "search_p95": 0.0070652499998686835,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -140,14 +156,18 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.0045702089992119,
-        "search_p95": 0.009939542003849056,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003954790998250246,
+        "search_p95": 0.007157125000958331,
         "chat_p50": null,
         "chat_p95": null
       }
     },
     "extra": {
-      "embed_query_p95_ms": 10.452250004163943
+      "embed_query_p95_ms": 7.6150829991092905,
+      "context_recall": 0.94,
+      "context_tokens": 672.6933333333334
     }
   },
   {
@@ -160,7 +180,11 @@
       "embed_headings": false,
       "dense": false,
       "lexical": "standard",
-      "candidates": 40
+      "candidates": 40,
+      "reranker": "",
+      "rerank_candidates": 30,
+      "context_chunks": 5,
+      "neighbour_radius": 0
     },
     "summary": {
       "overall": {
@@ -177,8 +201,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004018583000288345,
-        "search_p95": 0.0060392500017769635,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004028458002721891,
+        "search_p95": 0.005770959003712051,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -196,8 +222,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.0038250420038821176,
-        "search_p95": 0.0043477079962030984,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.0038559159947908483,
+        "search_p95": 0.004276041996490676,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -215,8 +243,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.0038913749958737753,
-        "search_p95": 0.0060392500017769635,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004023166999104433,
+        "search_p95": 0.005770959003712051,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -234,8 +264,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004470291998586617,
-        "search_p95": 0.006839333997049835,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004317999999329913,
+        "search_p95": 0.005903792000026442,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -253,8 +285,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.0038512920000357553,
-        "search_p95": 0.004762124997796491,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003949374993680976,
+        "search_p95": 0.005008166997868102,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -272,8 +306,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004039958999783266,
-        "search_p95": 0.004896250000456348,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004216666995489504,
+        "search_p95": 0.0046755419971304946,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -291,14 +327,18 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004104209001525305,
-        "search_p95": 0.006839333997049835,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.0040306249939021654,
+        "search_p95": 0.005903792000026442,
         "chat_p50": null,
         "chat_p95": null
       }
     },
     "extra": {
-      "embed_query_p95_ms": 5.650499995681457
+      "embed_query_p95_ms": 6.090165996283758,
+      "context_recall": 0.88,
+      "context_tokens": 742.96
     }
   },
   {
@@ -311,7 +351,11 @@
       "embed_headings": false,
       "dense": true,
       "lexical": "standard",
-      "candidates": 40
+      "candidates": 40,
+      "reranker": "",
+      "rerank_candidates": 30,
+      "context_chunks": 5,
+      "neighbour_radius": 0
     },
     "summary": {
       "overall": {
@@ -328,8 +372,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004410875000758097,
-        "search_p95": 0.0056795829950715415,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004079334001289681,
+        "search_p95": 0.005516874996828847,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -347,8 +393,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004076875004102476,
-        "search_p95": 0.004871416000241879,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004003500005637761,
+        "search_p95": 0.004875374994298909,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -366,8 +414,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004209957995044533,
-        "search_p95": 0.00553554199723294,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003986000003351364,
+        "search_p95": 0.0052459590006037615,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -385,8 +435,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004952041999786161,
-        "search_p95": 0.00615283299703151,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.0042725829989649355,
+        "search_p95": 0.005958333000307903,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -404,8 +456,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004136832998483442,
-        "search_p95": 0.005458833002194297,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004007625000667758,
+        "search_p95": 0.0045011670008534566,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -423,8 +477,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.0043839170029968955,
-        "search_p95": 0.006536499997309875,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003979000000981614,
+        "search_p95": 0.004968208006175701,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -442,14 +498,18 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004547208001895342,
-        "search_p95": 0.0056795829950715415,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004110082998522557,
+        "search_p95": 0.005958333000307903,
         "chat_p50": null,
         "chat_p95": null
       }
     },
     "extra": {
-      "embed_query_p95_ms": 5.824416999530513
+      "embed_query_p95_ms": 5.5802089991630055,
+      "context_recall": 0.9666666666666667,
+      "context_tokens": 751.48
     }
   },
   {
@@ -462,7 +522,11 @@
       "embed_headings": false,
       "dense": true,
       "lexical": "identifier",
-      "candidates": 40
+      "candidates": 40,
+      "reranker": "",
+      "rerank_candidates": 30,
+      "context_chunks": 5,
+      "neighbour_radius": 0
     },
     "summary": {
       "overall": {
@@ -479,8 +543,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004137124997214414,
-        "search_p95": 0.006057124999642838,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004147334002482239,
+        "search_p95": 0.005786207999335602,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -498,8 +564,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.0038869169948156923,
-        "search_p95": 0.004679041994677391,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003924459000700153,
+        "search_p95": 0.005335416994057596,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -517,8 +585,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.0040197919952333905,
-        "search_p95": 0.007390833001409192,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003943625000829343,
+        "search_p95": 0.00640779199602548,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -536,8 +606,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004413499998918269,
-        "search_p95": 0.005815833996166475,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004370374997961335,
+        "search_p95": 0.005786207999335602,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -555,8 +627,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004079124999407213,
-        "search_p95": 0.005352250002033543,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003994416001660284,
+        "search_p95": 0.004470374995435122,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -574,8 +648,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004139624994422775,
-        "search_p95": 0.0048386669950559735,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004260790999978781,
+        "search_p95": 0.005786207999335602,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -593,14 +669,18 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004267874996003229,
-        "search_p95": 0.007390833001409192,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.0040826249969541095,
+        "search_p95": 0.00640779199602548,
         "chat_p50": null,
         "chat_p95": null
       }
     },
     "extra": {
-      "embed_query_p95_ms": 7.118166999134701
+      "embed_query_p95_ms": 5.647333004162647,
+      "context_recall": 0.9666666666666667,
+      "context_tokens": 751.8933333333333
     }
   },
   {
@@ -613,7 +693,11 @@
       "embed_headings": false,
       "dense": true,
       "lexical": "standard",
-      "candidates": 20
+      "candidates": 20,
+      "reranker": "",
+      "rerank_candidates": 30,
+      "context_chunks": 5,
+      "neighbour_radius": 0
     },
     "summary": {
       "overall": {
@@ -630,8 +714,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004106874999706633,
-        "search_p95": 0.005886040999030229,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004115625000849832,
+        "search_p95": 0.005795000004582107,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -649,8 +735,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.003916374997061212,
-        "search_p95": 0.004632125004718546,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.0038484579999931157,
+        "search_p95": 0.0044388329988578334,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -668,8 +756,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004004624999652151,
-        "search_p95": 0.006183167002745904,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003983249996963423,
+        "search_p95": 0.005795000004582107,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -687,8 +777,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004621959000360221,
-        "search_p95": 0.005886040999030229,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004288249998353422,
+        "search_p95": 0.006139832999906503,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -706,8 +798,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004004624999652151,
-        "search_p95": 0.004398917000798974,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004039957995701116,
+        "search_p95": 0.004856250001466833,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -725,8 +819,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004106874999706633,
-        "search_p95": 0.005886040999030229,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.003999916996690445,
+        "search_p95": 0.005174457997782156,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -744,14 +840,18 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004162332996202167,
-        "search_p95": 0.006183167002745904,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004190375002508517,
+        "search_p95": 0.006139832999906503,
         "chat_p50": null,
         "chat_p95": null
       }
     },
     "extra": {
-      "embed_query_p95_ms": 6.01916600135155
+      "embed_query_p95_ms": 5.936292000114918,
+      "context_recall": 0.96,
+      "context_tokens": 744.8533333333334
     }
   },
   {
@@ -764,7 +864,11 @@
       "embed_headings": false,
       "dense": true,
       "lexical": "identifier",
-      "candidates": 20
+      "candidates": 20,
+      "reranker": "",
+      "rerank_candidates": 30,
+      "context_chunks": 5,
+      "neighbour_radius": 0
     },
     "summary": {
       "overall": {
@@ -781,8 +885,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004287374998966698,
-        "search_p95": 0.0073343330004718155,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004178082999715116,
+        "search_p95": 0.00552133299788693,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -800,8 +906,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.0040115410010912456,
-        "search_p95": 0.004866334005782846,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.00399887499952456,
+        "search_p95": 0.0043360419949749485,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -819,8 +927,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004357665995485149,
-        "search_p95": 0.006034541998815257,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004034874997159932,
+        "search_p95": 0.00552133299788693,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -838,8 +948,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004648457994335331,
-        "search_p95": 0.007622542005265132,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004503000003751367,
+        "search_p95": 0.005948165999143384,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -857,8 +969,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004067957997904159,
-        "search_p95": 0.004522792005445808,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004056165998918004,
+        "search_p95": 0.00484925000637304,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -876,8 +990,10 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004287374998966698,
-        "search_p95": 0.007622542005265132,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004231083003105596,
+        "search_p95": 0.0055015830002957955,
         "chat_p50": null,
         "chat_p95": null
       },
@@ -895,14 +1011,18 @@
         "refusal_accuracy": null,
         "false_refusal_rate": null,
         "citation_precision": null,
-        "search_p50": 0.004541459005849902,
-        "search_p95": 0.006040792002750095,
+        "citation_chunk_precision": null,
+        "grounded_rate": null,
+        "search_p50": 0.004217124995193444,
+        "search_p95": 0.005948165999143384,
         "chat_p50": null,
         "chat_p95": null
       }
     },
     "extra": {
-      "embed_query_p95_ms": 7.193832992925309
+      "embed_query_p95_ms": 5.869542001164518,
+      "context_recall": 0.9466666666666667,
+      "context_tokens": 742.88
     }
   }
 ]
