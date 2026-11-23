@@ -1,10 +1,15 @@
 # Eval stack (make eval-up): same services, but vectors go to the docintelli-eval-<embedder>
 # Pinecone index, answers come from Gemma 4 on the Gemini API (the model the v1 baseline used),
-# and the dev-only eval token is enabled.
+# and the dev-only eval token is enabled. `make eval-up GEN_PROVIDER=openai_compatible
+# GEN_BASE_URL=http://host.docker.internal:11434/v1 GEN_MODEL=llama3.1:8b` answers with a local
+# Ollama model instead (Ollama runs natively on the host, not in Docker).
 x-eval-env: &eval-env
   ENV: development
   PINECONE_INDEX_PREFIX: docintelli-eval
-  LLM_PROVIDER: gemini
+  LLM_PROVIDER: ${EVAL_LLM_PROVIDER:-gemini}
+  LLM_BASE_URL: ${EVAL_LLM_BASE_URL:-http://localhost:11434/v1}
+  # A local 8B model answers more slowly than a hosted one.
+  LLM_TIMEOUT_S: ${EVAL_LLM_TIMEOUT_S:-60}
   # Free-tier Gemini 2.5 Flash allows only 20 requests a day, so evals answer with Gemma 4.
   LLM_MODEL: ${EVAL_LLM_MODEL:-gemma-4-26b-a4b-it}
   # The 194-page RFC can take longer than the default 15 minutes to parse and index on a

@@ -5,6 +5,10 @@ LABEL ?= v1
 # with Gemma 4 (30 req/min, 16K tokens/min, 14.4K req/day). Override on a key with real quota.
 GEN_MODEL ?= gemma-4-26b-a4b-it
 JUDGE_MODEL ?= gemma-4-26b-a4b-it
+# Answer with another provider, e.g. a local Ollama model (see docker-compose.eval.yml).
+GEN_PROVIDER ?= gemini
+GEN_BASE_URL ?= http://localhost:11434/v1
+GEN_TIMEOUT_S ?= 60
 ARGS ?=
 PY := $(VENV)/bin/python
 COMPOSE := BACKEND_PORT=8001 docker compose -f docker-compose.yml -f docker-compose.eval.yml
@@ -20,7 +24,7 @@ lab:
 eval: eval-fetch eval-setup eval-run eval-judge eval-report
 
 eval-up:
-	@set -a; . backend/.env; set +a; EVAL_LLM_MODEL=$(GEN_MODEL) $(COMPOSE) up -d --build mongodb redis backend celery_worker celery_beat
+	@set -a; . backend/.env; set +a; EVAL_LLM_MODEL=$(GEN_MODEL) EVAL_LLM_PROVIDER=$(GEN_PROVIDER) EVAL_LLM_BASE_URL=$(GEN_BASE_URL) EVAL_LLM_TIMEOUT_S=$(GEN_TIMEOUT_S) $(COMPOSE) up -d --build mongodb redis backend celery_worker celery_beat
 
 eval-down:
 	@set -a; . backend/.env; set +a; $(COMPOSE) down
