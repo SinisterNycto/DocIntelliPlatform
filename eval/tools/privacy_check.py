@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 EVAL_DIR = Path(__file__).resolve().parent.parent
-STATE = EVAL_DIR / ".state.json"
+STATE = EVAL_DIR / os.environ.get("EVAL_STATE_FILE", ".state.json")
 ALLOWED_KEYS = frozenset({"document_id", "version", "ordinal"})
 MAX_STRING = 64  # longer than any id we store; chunk text or a URL would exceed it
 FETCH_BATCH = 100

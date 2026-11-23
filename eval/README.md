@@ -80,5 +80,89 @@ Read these with care:
 - **The judge is the generator** (Gemma 4 grades Gemma 4) and its labels were not hand-checked, as in the v1 baseline.
 - Phase 3 deliberately kept v1's chunking sizes, prompts and ranking, and changed the ingestion path (docling for PDFs, trafilatura for pages, an in-house fetcher), the vector store adapter and the embedding setup. What caused the gains was not isolated, and a single run on 90 questions with an LLM judge has noise of a few points, so read them as "no regression" rather than "better". Multi-turn ranking dipped slightly in the retrieval-only runs (MRR 0.90 to 0.84): a phase 4 target.
 
+## Phase 4 results: retrieval quality, step by step
+
+Every step was screened in the offline lab (`lab/`, `make lab SWEEP=<name>`): the app's own chunker, embedders, fusion and reranker over the three corpora in memory, 75 answerable questions, `/search`-style top 10. The lab was calibrated first: its baseline sweep reproduced the phase 3 stack run (R@5 0.907 vs 0.920, MRR 0.766 vs 0.761), and at the end the **stack run of the final configuration (`v2-phase4-retrieval`) matched the lab's final row exactly** (R@5 0.967, MRR 0.951). The raw rows are in `results/lab/*.json`.
+
+**Keep rule, fixed before the numbers were seen:** a step's change becomes the default only if its target metric (recall@5; MRR breaks ties) improves by at least 0.02 on the 75 questions, no corpus loses more than 0.05 recall@5, and its cost fits (reranking at most +300 ms p95 on CPU). One question is worth 0.013 recall, so a smaller change is noise. A step that fails is listed as "not kept" and the default stays.
+
+| step | variant | R@5 | MRR | context recall | handbook / httpx / rfc9110 R@5 | verdict | cost or note |
+|---|---|---:|---:|---:|---|---|---|
+| 1 Chunking | legacy: 1000 characters, 200 overlap, per page (phase 3) | 0.907 | 0.766 | – | 0.96 / 0.94 / 0.82 | baseline |  |
+|  | structured 256 tokens, no overlap, headings not embedded | 0.940 | 0.808 | – | 1.00 / 0.94 / 0.88 | **kept** |  |
+|  | same + 12 % overlap | 0.940 | 0.817 | – | 1.00 / 0.94 / 0.88 | not kept | R@5 equal, MRR +0.009 |
+|  | same + heading path embedded | 0.920 | 0.804 | – | 1.00 / 0.90 / 0.86 | not kept | R@5 −0.020 |
+|  | structured 128 tokens | 0.900 | 0.838 | – | 1.00 / 0.86 / 0.84 | not kept | R@5 −0.040 |
+| 2 Embedder | all-MiniLM-L6-v2 (kept) | 0.940 | 0.808 | 0.940 | 1.00 / 0.94 / 0.88 | baseline | embed p95 8 ms |
+|  | bge-small-en-v1.5, 384-token chunks | 0.953 | 0.877 | 0.953 | 1.00 / 0.98 / 0.88 | **not kept** (near miss) | R@5 +0.013 is below the +0.02 bar; MRR +0.069; embed p95 8 ms |
+|  | snowflake-arctic-embed-s, 384-token chunks | 0.913 | 0.860 | 0.913 | 1.00 / 0.86 / 0.88 | not kept | worse |
+| 3 Hybrid | dense only | 0.940 | 0.808 | 0.940 | 1.00 / 0.94 / 0.88 | baseline |  |
+|  | BM25 only (diagnostic) | 0.880 | 0.783 | 0.880 | 0.92 / 0.82 / 0.90 | – |  |
+|  | dense + BM25 (standard analyzer), RRF k=60 | 0.967 | 0.854 | 0.967 | 1.00 / 0.98 / 0.92 | kept | mongot ≈ 3 ms |
+|  | dense + BM25 (identifier analyzer) | 0.967 | 0.874 | 0.967 | 1.00 / 0.98 / 0.92 | **kept** | R@5 tie, MRR +0.020 |
+| 4 Reranker | none | 0.967 | 0.874 | 0.967 | 1.00 / 0.98 / 0.92 | baseline |  |
+|  | ms-marco-MiniLM-L-6-v2, 20 candidates | 0.967 | 0.951 | 0.967 | 1.00 / 1.00 / 0.90 | **kept** | +66 ms p50 / +77 ms p95 (CPU) |
+|  | bge-reranker-base, 20 candidates | 0.973 | 0.939 | 0.973 | 1.00 / 1.00 / 0.92 | not kept | +491 ms p50 / +638 ms p95; MRR lower than MiniLM |
+| 5 Context | 5 chunks, no neighbours (kept) | 0.967 | 0.951 | 0.967 | 1.00 / 1.00 / 0.90 | **kept** (no change) | 763 tokens |
+|  | 8 chunks + 1 neighbour each side | 0.967 | 0.951 | 0.973 | 1.00 / 1.00 / 0.90 | not kept | context recall +0.006 for 3.3× the tokens (2539) |
+|  | 4 chunks, no neighbours | 0.967 | 0.951 | 0.967 | 1.00 / 1.00 / 0.90 | not kept | same recall, 20 % fewer tokens (613) |
+
+| 6 Condensation (14 multi-turn items) | R@5 | MRR | verdict |
+|---|---:|---:|---|
+| none | 0.786 | 0.661 | raw follow-up question |
+| llm | 0.929 | 0.929 | **kept**: v1's rewrite prompt over the last 4 messages |
+| llm_full | 0.929 | 0.893 | not kept: stricter prompt, 6 messages |
+| concat | 0.929 | 0.857 | not kept: last question + follow-up, no LLM call |
+| oracle | 1.000 | 0.964 | the labelled standalone question (upper bound) |
+
+What the steps say:
+- **Structure-aware chunking** gave the first real gain (R@5 +0.033, MRR +0.042; RFC 9110 +0.06). Overlap and embedding the heading path did nothing measurable, so both are off (the heading path is still stored, and shown to the model as the `section` of each passage).
+- **bge-small is the near miss.** Its recall gain (+0.013, one question) is under the bar even though MRR rose 0.069. The rule was set before the results, so MiniLM stays; switching is `EMBEDDER_MODEL` plus a re-ingest. nomic-embed-text was left out because it needs `trust_remote_code`.
+- **Hybrid search** added +0.027 R@5 (httpx and RFC +0.04). The identifier analyzer (splits `snake_case`, `camelCase` and dotted names, keeps the whole token) tied on R@5 and cleared the bar on MRR by exactly 0.020, so it is kept; mongot accepts it (`wordDelimiterGraph`), which answers the open question in `architecture.md` §13.
+- **The cross-encoder reranker** is the biggest single change for ranking: MRR 0.874 → 0.951, R@1 0.740 → 0.867, for about 70 ms. The larger bge reranker costs 7× the time for a worse MRR.
+- **Context size and neighbouring chunks** changed nothing on this question set: context recall is 0.967 for every size, so it stays at 5 chunks. The recall metric is saturated here; 4 chunks would save 20 % of the prompt at the same recall, which matters for slow local models, but the rule says keep the default.
+- **Condensation:** rewriting follow-up questions with the LLM is worth a lot (MRR 0.661 → 0.929) and nothing tried beats v1's prompt. The doubled-question bug is fixed (the question is saved after the history is read, so a first question no longer pays for a condensation call and the question appears once in the prompt).
+
+### On the real stack (black-box, `v2-phase4`)
+
+Same 90 questions, answered by Gemma 4 as in the earlier rows and judged by Gemma 4. All of retrieval, citations and the doubled-question fix are in this run.
+
+| run | n | errors | R@5 | MRR | ctx recall | correct | faithful | refusal acc | false refusal | cite chunk prec | grounded | search p50 s | chat p50 s | chat p95 s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| v1 baseline | 90 | 0 | 0.907 | 0.732 | 0.840 | 0.827 | 0.970 | 1.000 | 0.147 | – | – | 1.313 | 10.015 | 18.671 |
+| v2 phase 3 | 90 | 1 | 0.919 | 0.765 | 0.851 | 0.872 | 0.988 | 1.000 | 0.095 | – | – | 0.602 | 9.719 | 21.761 |
+| **v2 phase 4** | 90 | 5 | 0.964 | 0.948 | 0.921 | 0.957 | 0.986 | 1.000 | 0.014 | 0.857 | 0.986 | 1.120 | 6.813 | 15.977 |
+| phase 4, llama3.1:8b (local) | 90 | 0 | 0.967 | 0.951 | 0.953 | 0.867 | 0.939 | 1.000 | 0.040 | 0.833 | 0.958 | 1.893 | 11.325 | 20.027 |
+| phase 4, qwen2.5:7b (local) | 90 | 0 | 0.967 | 0.951 | 0.953 | 0.940 | 0.983 | 1.000 | 0.013 | 0.847 | 0.851 | 1.878 | 12.320 | 23.999 |
+
+Without the judge (computed from the raw answers, `results/<label>/raw.jsonl`):
+
+| run | answered | errors | context recall | grounded (answerable) | refused with the sentinel (unanswerable) | sentinel on answerable | cite chunk prec | chat p50 s | chat p95 s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| v2-phase4 | 85 | 5 | 0.921 | 0.986 | 1.000 | 0.014 | 0.857 | 6.8 | 16.0 |
+| v2-phase4-gen-llama3.1-8b | 90 | 0 | 0.953 | 0.959 | 1.000 | 0.027 | 0.829 | 11.3 | 20.0 |
+| v2-phase4-gen-qwen2.5-7b | 90 | 0 | 0.953 | 0.851 | 1.000 | 0.013 | 0.847 | 12.3 | 24.0 |
+
+Read these with care:
+- **Gemini's free tier shaped the run.** Gemma 4 answered "503 high demand" to about two calls in three. The chat run needed 13 resume passes, and **5 multi-turn questions never got an answer** (counted in `errors`, excluded from the answer metrics); the judge needed fast 503 retries and still took hours. The local models had no such errors.
+- **The judge is the generator** for the Gemma rows (Gemma 4 grades Gemma 4), and its labels were not hand-checked, as in the earlier baselines. The local-model rows are also judged by Gemma 4, which is a different model from their generator.
+- **Citations are new in this phase:** `grounded` is the share of non-refused answers with at least one validated `[n]` marker; chunk citation precision counts a cited chunk if its own text holds an evidence quote (document-level precision is trivially 1.0 for the RFC). Earlier runs listed every retrieved source and have neither number.
+- **The sentinel numbers are not the judge's refusals.** "Refused with the sentinel" counts answers that are exactly the refusal sentence; the judge also counts paraphrased refusals, so the false-refusal rate here is not comparable with the phase 3 column.
+- **Search latency is dominated by Pinecone over this network** (about 610 ms median per query from the container; embedding 19 ms, reranking 20 chunks 119 ms, mongot 3 ms). The §11 target of 500 ms p95 was not met in phase 3 (0.65 s) and is not met now (1.3 s).
+- **Every configuration was chosen on the same questions it is reported on**, so the lab numbers are optimistic by construction; a held-out question set is still missing. The multi-turn step has 14 items.
+- Chat latency of the local models is whole-answer time on a MacBook Air (Ollama, Metal) with 4096 tokens of context; they were asked with the same 180 s timeout and the same prompt.
+
+### Generator comparison (step 7)
+
+The same final retrieval, prompt and citations, three generators; every row judged by Gemma 4. The two local models ran through Ollama on the Mac that runs the eval stack (4096 tokens of context, 180 s timeout).
+
+- **Gemma 4 26B (hosted, free Gemini key)** is the most accurate and the best at citing (correctness 0.957, faithfulness 0.986, 98.6 % of answers cite a passage), and the fastest (6.8 s median). Its price is availability: the free tier refused two calls in three during this run, and 5 multi-turn questions never got an answer.
+- **qwen2.5:7b-instruct** has the best local accuracy (0.940 / 0.983, 1.3 % false refusals) but cites only 85 % of its answers, so 15 % of its answers would show no sources.
+- **llama3.1:8b** cites 96 % of its answers but is less accurate (0.867 / 0.939) and refuses 4 % of answerable questions.
+- Neither local model produced a single error, and both answered every unanswerable question with the exact refusal sentence. They are 1.7× slower than the hosted model (11–12 s median for the whole answer; streaming in phase 5 changes how that feels).
+- **Decision:** the default `LLM_MODEL` stays `llama3.1:8b`. qwen2.5 wins on accuracy and loses on the citations the product promises, so neither is a clear winner; with 90 questions and a judge that is also one of the contestants, the differences between them are within what this set can resolve. Gemma 4 or Gemini Flash is the hosted choice for the demo (phase 8).
+
+The Pinecone privacy check over the phase 4 projects (872 vectors, 3 namespaces) found nothing but IDs and `document_id`, `version`, `ordinal` (`results/v2-phase4/privacy.json`). The stack runs were made before the final review fixes (embedder guard on ingestion, reranker failure handling, chunker fence handling, neighbour windows, refusal variants). They were not re-run: the fixes change code paths these runs did not use (neighbours were off, nothing failed to load) or rarely hit, but that is an argument, not a measurement.
+
 ## Tests
 `cd eval && ../backend/.venv/bin/pytest -q` checks the harness against a fake API, and checks that every evidence quote appears verbatim in its corpus snapshot, that every unanswerable question's key terms are absent from its corpus, and that the handbook PDFs match their Markdown sources. CI runs these on every push.
