@@ -5,6 +5,7 @@ from fastapi import Depends, HTTPException
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.api.auth import get_current_user
+from app.container import Services
 from app.core.database import get_db
 
 PROJECT_NOT_FOUND = "project not found"
@@ -32,3 +33,20 @@ async def get_owned_project(
     db: AsyncDatabase = Depends(get_db),
 ) -> dict:
     return await load_owned_project(db, project_id, user_id)
+
+
+def ensure_index_matches(project: dict, services: Services) -> None:
+    """409 when the project's vectors were made by another embedder than the one searching them.
+
+    Its vectors live in a different index, so a search would find nothing and look like an empty
+    project. Projects without an `embedder_id` (created before v2) are not guarded.
+    """
+    indexed_with = project.get("embedder_id")
+    if indexed_with and indexed_with != services.embedder.id:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"this project was indexed with {indexed_with}; re-ingest its documents "
+                f"to search with {services.embedder.id}"
+            ),
+        )

@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends
 
 from app.api.auth import get_current_user
-from app.api.deps import get_owned_project, load_owned_project
+from app.api.deps import ensure_index_matches, get_owned_project, load_owned_project
 from app.api.schemas import ChatRequest
 from app.container import Services, get_services
 from app.core.database import get_db
@@ -37,7 +37,8 @@ async def send_message(
     db=Depends(get_db),
     services: Services = Depends(get_services),
 ):
-    await load_owned_project(db, body.project_id, user_id)
+    project = await load_owned_project(db, body.project_id, user_id)
+    ensure_index_matches(project, services)
     project_id, content = body.project_id, body.content
 
     user_msg = ChatMessageModel(project_id=project_id, role="user", content=content)

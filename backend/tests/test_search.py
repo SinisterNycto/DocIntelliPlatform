@@ -111,3 +111,34 @@ async def test_search_timeout_504(client, project_id, monkeypatch):
     assert response.status_code == 504
     assert response.json() == {"detail": "search timed out"}
     assert retrieval.SEARCH_TIMEOUT_S == 10.0
+
+
+async def test_search_on_a_project_indexed_with_another_embedder_is_409(client, db, login):
+    login("user_a")
+    oid = ObjectId()
+    await db.projects.insert_one(
+        {"_id": oid, "user_id": "user_a", "name": "p", "embedder_id": "BAAI/bge-small-en-v1.5"}
+    )
+
+    response = await client.post(f"/api/projects/{oid}/search", json={"query": "retries"})
+
+    assert response.status_code == 409
+    assert "re-ingest" in response.json()["detail"]
+
+
+async def test_search_on_a_project_with_the_current_embedder_works(client, db, login, services):
+    login("user_a")
+    oid = ObjectId()
+    await db.projects.insert_one(
+        {"_id": oid, "user_id": "user_a", "name": "p", "embedder_id": services.embedder.id}
+    )
+
+    response = await client.post(f"/api/projects/{oid}/search", json={"query": "retries"})
+
+    assert response.status_code == 200
+
+
+async def test_search_on_a_project_without_embedder_id_is_not_guarded(client, project_id):
+    response = await client.post(f"/api/projects/{project_id}/search", json={"query": "retries"})
+
+    assert response.status_code == 200

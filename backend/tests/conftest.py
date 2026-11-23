@@ -32,6 +32,11 @@ from redis.asyncio import Redis  # noqa: E402
 from testcontainers.mongodb import MongoDbContainer  # noqa: E402
 from testcontainers.redis import RedisContainer  # noqa: E402
 
+# Import the routes now: they bind `get_services` when first imported, and importing them while the
+# `services` fixture has the attribute patched would bind the patch, so a test run in isolation
+# would silently talk to an earlier test's fakes.
+import app.main  # noqa: E402, F401
+
 # The real dependency the routes declare; the `services` fixture replaces the module attribute.
 from app.container import get_services as real_get_services  # noqa: E402
 

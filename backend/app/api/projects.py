@@ -1,7 +1,7 @@
 from fastapi import APIRouter, Depends, HTTPException
 
 from app.api.auth import get_current_user
-from app.api.deps import get_owned_project
+from app.api.deps import ensure_index_matches, get_owned_project
 from app.api.schemas import ProjectCreate, SearchRequest
 from app.container import Services, get_services
 from app.core.config import settings
@@ -69,6 +69,7 @@ async def search_project(
     services: Services = Depends(get_services),
 ):
     """Ranked chunks for a query: used by the eval harness (and MCP later)."""
+    ensure_index_matches(project, services)
     try:
         hits = await retrieve(db, services, str(project["_id"]), body.query, body.top_k)
     except TimeoutError as exc:

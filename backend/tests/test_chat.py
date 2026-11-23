@@ -95,3 +95,17 @@ async def test_clear_chat_foreign_project_404(client, db, login):
 
     assert response.status_code == 404
     assert await db.messages.count_documents({"project_id": str(oid)}) == 1
+
+
+async def test_chat_on_a_project_indexed_with_another_embedder_is_409(client, db, login):
+    login("user_a")
+    oid = ObjectId()
+    await db.projects.insert_one(
+        {"_id": oid, "user_id": "user_a", "name": "p", "embedder_id": "BAAI/bge-small-en-v1.5"}
+    )
+
+    response = await client.post("/api/chat/", json={"project_id": str(oid), "content": "q"})
+
+    assert response.status_code == 409
+    assert "re-ingest" in response.json()["detail"]
+    assert await db.messages.count_documents({}) == 0  # the question was not stored
