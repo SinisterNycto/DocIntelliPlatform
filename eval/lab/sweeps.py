@@ -78,10 +78,20 @@ def _rerank_grid() -> list[LabConfig]:
     return configs
 
 
+def _context_grid() -> list[LabConfig]:
+    """Phase 4 step 5: how many chunks go in the prompt, and whether neighbours come along."""
+    return [
+        KEPT.model_copy(update={"name": f"ctx{n}-r{r}", "context_chunks": n, "neighbour_radius": r})
+        for n in (4, 5, 6, 8)
+        for r in (0, 1)
+    ]
+
+
 SWEEPS: dict[str, list[LabConfig]] = {
     "baseline": [LabConfig(name="baseline")],
     "step1-chunking": _chunking_grid(),
     "step2-embedder": _embedder_grid(),
     "step3-hybrid": _hybrid_grid(),
     "step4-rerank": _rerank_grid(),
+    "step5-context": _context_grid(),
 }

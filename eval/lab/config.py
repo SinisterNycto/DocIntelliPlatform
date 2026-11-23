@@ -21,3 +21,5 @@ class LabConfig(BaseModel):
     candidates: int = 40  # taken from each side before fusion (hybrid only)
     reranker: str = ""  # cross-encoder model name; empty = off
     rerank_candidates: int = 30
+    context_chunks: int = 5  # chunks put in the prompt
+    neighbour_radius: int = 0  # chunks added on each side of each of them

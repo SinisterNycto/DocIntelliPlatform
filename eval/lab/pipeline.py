@@ -8,9 +8,10 @@ import numpy as np
 from app.ingest.chunking import make_chunks
 from app.ports import Embedder, Reranker
 from app.rag.fusion import rrf_fuse
+from app.rag.retrieval import join_passage, plan_windows
 
 from harness.dataset import Corpus, Item
-from harness.metrics import percentile
+from harness.metrics import percentile, recall_at_k
 from harness.report import summarize
 from lab import legacy_chunking
 from lab.bm25 import Bm25Index
@@ -27,6 +28,7 @@ class LabHit:
     document: str
     text: str
     score: float
+    ordinal: int = 0
 
 
 @dataclass(frozen=True)
@@ -37,6 +39,7 @@ class LabChunk:
     text: str
     embed_text: str
     rerank_text: str  # what a cross-encoder reads: the text under its heading path
+    overlap_chars: int = 0
 
 
 class LabIndex:
@@ -55,6 +58,9 @@ class LabIndex:
         self.reranker = reranker
         self.last_rerank_ms: float | None = None  # of the latest search that reranked
         self._row = {c.chunk_id: i for i, c in enumerate(chunks)}
+        self._by_document: dict[str, list[LabChunk]] = {}
+        for chunk in chunks:  # ordinals run 0, 1, 2, ... within a document
+            self._by_document.setdefault(chunk.document, []).append(chunk)
         self._bm25 = (
             Bm25Index({c.chunk_id: c.text for c in chunks}, config.lexical)
             if config.lexical != "off"
@@ -102,7 +108,22 @@ class LabIndex:
 
     def _hit(self, row: int, score: float) -> LabHit:
         chunk = self.chunks[row]
-        return LabHit(chunk.chunk_id, chunk.document, chunk.text, score)
+        return LabHit(chunk.chunk_id, chunk.document, chunk.text, score, chunk.ordinal)
+
+    def context(self, query: str) -> list[str]:
+        """The passages the prompt would hold: the top chunks, widened by the neighbour radius."""
+        hits = self.search(query, self.config.context_chunks)
+        if self.config.neighbour_radius <= 0:
+            return [hit.text for hit in hits]
+        windows = plan_windows(
+            [(hit.document, 1, hit.ordinal) for hit in hits], self.config.neighbour_radius
+        )
+        passages = []
+        for window in sorted(windows, key=lambda w: w.best):
+            chunks = self._by_document[window.document_id][window.lo : window.hi + 1]
+            rows = [{"text": c.text, "overlap_chars": c.overlap_chars} for c in chunks]
+            passages.append(join_passage(rows))
+        return passages
 
 
 def _chunk(config: LabConfig, docs: list[LabDoc], embedder: Embedder) -> list[LabChunk]:
@@ -125,7 +146,13 @@ def _chunk(config: LabConfig, docs: list[LabDoc], embedder: Embedder) -> list[La
             embed_text = d.embed_text(config.embed_headings)
             chunks.append(
                 LabChunk(
-                    f"{doc.doc}:{d.ordinal}", doc.doc, d.ordinal, d.text, embed_text, d.embed_text()
+                    f"{doc.doc}:{d.ordinal}",
+                    doc.doc,
+                    d.ordinal,
+                    d.text,
+                    embed_text,
+                    d.embed_text(),
+                    d.overlap_chars,
                 )
             )
     return chunks
@@ -176,6 +203,8 @@ def run_config(
     records = []
     embed_ms: list[float] = []
     rerank_ms: list[float] = []
+    context_recall: list[float] = []
+    context_tokens: list[int] = []
     for corpus in corpora:
         index = LabIndex.build(config, load(corpus), embedder, cache, reranker)
         for item in items:
@@ -189,8 +218,15 @@ def run_config(
             records.append(_record(item, hits, time.perf_counter() - start))
             if index.last_rerank_ms is not None:
                 rerank_ms.append(index.last_rerank_ms)
+            passages = index.context(item.standalone)
+            quotes = [e.quote for e in item.evidence]
+            context_recall.append(recall_at_k(passages, quotes, len(passages)))
+            context_tokens.append(sum(embedder.count_tokens(p) for p in passages))
     summary = summarize(records, {i.id: i for i in items}, corpora)
     extra = {"embed_query_p95_ms": percentile(embed_ms, 95)} if embed_ms else {}
+    if context_recall:
+        extra["context_recall"] = sum(context_recall) / len(context_recall)
+        extra["context_tokens"] = sum(context_tokens) / len(context_tokens)
     if rerank_ms:
         extra["rerank_p50_ms"] = percentile(rerank_ms, 50)
         extra["rerank_p95_ms"] = percentile(rerank_ms, 95)

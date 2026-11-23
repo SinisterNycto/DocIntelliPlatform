@@ -37,6 +37,8 @@ def test_run_config_records_match_harness_shape(tmp_path):
     assert overall["search_p50"] is not None
     assert summary["corpus:c"]["n"] == 1
     assert result.extra["embed_query_p95_ms"] >= 0
+    assert result.extra["context_recall"] == 1.0
+    assert result.extra["context_tokens"] > 0
 
 
 def test_structured_chunking_embeds_the_heading_path(tmp_path):
@@ -133,3 +135,24 @@ def test_rerank_never_promotes_a_chunk_outside_the_window(tmp_path):
     )
 
     assert "d5" not in [h.document for h in index.search("q", 3)]
+
+
+def test_context_widens_hits_with_neighbours_and_merges_windows(tmp_path):
+    doc = md_doc("a", "# A\n\none\n\n# B\n\ntwo\n\n# C\n\nthree\n\n# D\n\nfour\n\n# E\n\nfive")
+    cache = EmbeddingCache(tmp_path / "e.sqlite")
+
+    def context(radius: int, chunks: int, query: str) -> list[str]:
+        config = LabConfig(
+            name="c",
+            chunking="structured",
+            lexical="standard",
+            dense=False,
+            context_chunks=chunks,
+            neighbour_radius=radius,
+        )
+        return LabIndex.build(config, [doc], _ConstantEmbedder(), cache).context(query)
+
+    assert context(0, 1, "two") == ["two"]
+    assert context(1, 1, "two") == ["one\n\ntwo\n\nthree"]
+    assert context(1, 2, "two four") == ["one\n\ntwo\n\nthree\n\nfour\n\nfive"]  # windows touch
+    assert context(1, 2, "one five") == ["one\n\ntwo", "four\n\nfive"]  # apart: two passages
