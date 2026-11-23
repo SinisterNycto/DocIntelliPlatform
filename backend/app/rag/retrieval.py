@@ -6,6 +6,7 @@ the document's `active_version`. That makes re-ingestion and deletion invisible 
 
 import asyncio
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import TypedDict
 
@@ -36,6 +37,8 @@ class RetrievedChunk:
     score: float
     source: Source
     heading_path: tuple[str, ...] = ()
+    version: int = 0
+    ordinal: int = 0
 
 
 def rerank_text(chunk: RetrievedChunk) -> str:
@@ -117,6 +120,8 @@ async def retrieve(
                 score=score,
                 source=source_for(doc, chunk.get("page")),
                 heading_path=tuple(chunk.get("heading_path") or ()),
+                version=chunk["version"],
+                ordinal=chunk["ordinal"],
             )
         )
         if len(results) == window:
@@ -140,3 +145,72 @@ async def _rerank(
         return candidates[:top_k]
     order = sorted(range(len(candidates)), key=lambda i: -scores[i])  # sorted() is stable
     return [replace(candidates[i], score=scores[i]) for i in order[:top_k]]
+
+
+@dataclass
+class Window:
+    """A run of chunk ordinals of one document version, widened around one or more hits."""
+
+    document_id: str
+    version: int
+    lo: int
+    hi: int
+    best: int  # position of the best-ranked hit it contains
+
+
+def plan_windows(hits: Sequence[tuple[str, int, int]], radius: int) -> list[Window]:
+    """Windows for hits given best first as (document_id, version, ordinal): each hit widened by
+    `radius` ordinals, and windows of the same document version that touch or overlap merged."""
+    windows: list[Window] = []
+    for position, (document_id, version, ordinal) in enumerate(hits):
+        lo, hi = max(ordinal - radius, 0), ordinal + radius
+        for window in windows:
+            same = (window.document_id, window.version) == (document_id, version)
+            if same and lo <= window.hi + 1 and hi >= window.lo - 1:
+                window.lo, window.hi = min(window.lo, lo), max(window.hi, hi)
+                break
+        else:
+            windows.append(Window(document_id, version, lo, hi, position))
+    return windows
+
+
+def join_passage(rows: Sequence[dict]) -> str:
+    """Chunk rows in ordinal order as one text. A chunk repeats `overlap_chars` characters of its
+    predecessor: they are not said twice."""
+    parts = [row["text"][row.get("overlap_chars", 0) if n else 0 :] for n, row in enumerate(rows)]
+    return "\n\n".join(parts)
+
+
+async def expand_with_neighbours(
+    db: AsyncDatabase, chunks: list[RetrievedChunk], radius: int
+) -> list[RetrievedChunk]:
+    """Widen each hit with the `radius` chunks before and after it, from the same document and
+    version. Windows of one document that touch or overlap become one passage, kept at the
+    position (and under the chunk ID) of its best-ranked hit. A passage whose document was
+    deleted or re-ingested meanwhile is dropped."""
+    if radius <= 0 or not chunks:
+        return chunks
+    windows = plan_windows([(c.document_id, c.version, c.ordinal) for c in chunks], radius)
+    doc_ids = [ObjectId(w.document_id) for w in windows]
+    docs = {str(d["_id"]): d async for d in db.documents.find({"_id": {"$in": doc_ids}})}
+    passages: list[RetrievedChunk] = []
+    for window in sorted(windows, key=lambda w: w.best):
+        doc = docs.get(window.document_id)
+        if (
+            doc is None
+            or doc["status"] == "deleting"
+            or doc.get("active_version") != window.version
+        ):
+            continue
+        rows = [
+            row
+            async for row in db.chunks.find(
+                {
+                    "document_id": window.document_id,
+                    "version": window.version,
+                    "ordinal": {"$gte": window.lo, "$lte": window.hi},
+                }
+            ).sort("ordinal", 1)
+        ]
+        passages.append(replace(chunks[window.best], text=join_passage(rows)))
+    return passages

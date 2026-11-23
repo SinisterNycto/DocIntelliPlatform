@@ -193,3 +193,34 @@ async def test_empty_project_asks_for_documents(db, services):
 
     assert "ingest some documents first" in result["answer"]
     assert llm.calls == []
+
+
+async def test_answer_uses_the_context_chunks_setting(db, services, monkeypatch):
+    monkeypatch.setattr(settings, "CONTEXT_CHUNKS", 3)
+    await seed_document(db, services, P, [f"Workers fact number {n}." for n in range(8)])
+    llm = _llm(services, "ok")
+
+    result = await answer_question(db, services, P, QUESTION, [])
+
+    assert llm.calls[0][0].content.count("<document index=") == 3
+    assert len(result["contexts"]) == 3
+
+
+async def test_answer_expands_neighbours_when_configured(db, services, monkeypatch):
+    monkeypatch.setattr(settings, "CONTEXT_CHUNKS", 1)
+    monkeypatch.setattr(settings, "NEIGHBOUR_RADIUS", 1)
+    await seed_document(db, services, P, ["intro", "Workers start with cluster.fork()", "outro"])
+    llm = _llm(services, "ok")
+
+    await answer_question(db, services, P, "cluster.fork workers start", [])
+
+    system = llm.calls[0][0].content
+    assert system.count("<document index=") == 1
+    assert "intro" in system and "outro" in system
+
+
+def test_context_defaults():
+    from app.core.config import Settings
+
+    defaults = Settings(_env_file=None)
+    assert (defaults.CONTEXT_CHUNKS, defaults.NEIGHBOUR_RADIUS) == (5, 0)

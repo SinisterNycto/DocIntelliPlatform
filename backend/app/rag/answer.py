@@ -14,7 +14,7 @@ from pymongo.asynchronous.database import AsyncDatabase
 from app.container import Services
 from app.core.config import settings
 from app.ports import ChatMessage
-from app.rag.retrieval import RetrievedChunk, Source, retrieve
+from app.rag.retrieval import RetrievedChunk, Source, expand_with_neighbours, retrieve
 
 logger = logging.getLogger(__name__)
 
@@ -81,12 +81,15 @@ async def answer_question(
     project_id: str,
     question: str,
     chat_history: list[dict],
-    top_k: int = 5,
+    top_k: int | None = None,
 ) -> dict:
     """Returns {"answer", "sources", "contexts"} (contexts: the chunks put in the prompt)."""
     search_query = await _condense(services, question, chat_history) if chat_history else question
     try:
-        chunks = await retrieve(db, services, project_id, search_query, top_k)
+        chunks = await retrieve(
+            db, services, project_id, search_query, top_k or settings.CONTEXT_CHUNKS
+        )
+        chunks = await expand_with_neighbours(db, chunks, settings.NEIGHBOUR_RADIUS)
     except TimeoutError:
         logger.error("retrieval timed out")
         return _reply(SEARCH_TIMED_OUT)

@@ -7,7 +7,7 @@ from bson import ObjectId
 from app.core.config import settings
 from app.ports import LexicalMatch, VectorMatch
 from app.rag import retrieval
-from app.rag.retrieval import retrieve
+from app.rag.retrieval import expand_with_neighbours, retrieve
 from tests.seed import add_chunks, seed_document
 
 P = "p1"
@@ -295,3 +295,81 @@ def test_rerank_text_prefixes_the_heading_path():
 
     assert retrieval.rerank_text(chunk) == "A > B\n\nbody"
     assert retrieval.rerank_text(replace(chunk, heading_path=())) == "body"
+
+
+async def _seven(db, services, **kwargs):
+    doc_id = await seed_document(db, services, P, [f"t{n}" for n in range(7)], **kwargs)
+    return doc_id, [f"{doc_id}:1:{n}" for n in range(7)]
+
+
+async def _hits(db, services, ids, order):
+    services.vectors = _RankedVectors([ids[n] for n in order])
+    return await retrieve(db, services, P, "q", top_k=len(order))
+
+
+async def test_neighbours_add_adjacent_chunks(db, services):
+    _, ids = await _seven(db, services)
+    hits = await _hits(db, services, ids, [3])
+
+    passages = await expand_with_neighbours(db, hits, radius=1)
+
+    assert [p.text for p in passages] == ["t2\n\nt3\n\nt4"]
+    assert passages[0].chunk_id == ids[3]  # still names the hit chunk, for citations
+
+
+async def test_radius_zero_changes_nothing(db, services):
+    _, ids = await _seven(db, services)
+    hits = await _hits(db, services, ids, [3])
+
+    assert await expand_with_neighbours(db, hits, radius=0) == hits
+
+
+async def test_adjacent_hits_merge_into_one_passage_at_the_best_hits_rank(db, services):
+    doc_id, ids = await _seven(db, services)
+    other = await seed_document(db, services, P, ["other"], uri="https://x.dev/other")
+    services.vectors = _RankedVectors([ids[4], f"{other}:1:0", ids[3]])
+    hits = await retrieve(db, services, P, "q", top_k=3)
+
+    passages = await expand_with_neighbours(db, hits, radius=1)
+
+    assert [p.text for p in passages] == ["t2\n\nt3\n\nt4\n\nt5", "other"]
+    assert passages[0].chunk_id == ids[4]  # the better-ranked of the two hits
+
+
+async def test_neighbours_stop_at_document_edges(db, services):
+    _, ids = await _seven(db, services)
+    hits = await _hits(db, services, ids, [0, 6])
+
+    passages = await expand_with_neighbours(db, hits, radius=2)
+
+    assert [p.text for p in passages] == ["t0\n\nt1\n\nt2", "t4\n\nt5\n\nt6"]
+
+
+async def test_neighbours_never_cross_documents_or_versions(db, services):
+    doc_id, ids = await _seven(db, services, version=2, active_version=2)
+    ids = [i.replace(":1:", ":2:") for i in ids]
+    await add_chunks(db, services, P, doc_id, 1, [f"old{n}" for n in range(7)])
+    await seed_document(db, services, P, [f"other{n}" for n in range(7)], uri="https://x.dev/other")
+    hits = await _hits(db, services, ids, [3])
+
+    passages = await expand_with_neighbours(db, hits, radius=1)
+
+    assert [p.text for p in passages] == ["t2\n\nt3\n\nt4"]
+
+
+async def test_neighbours_skip_a_document_deleted_meanwhile(db, services):
+    doc_id, ids = await _seven(db, services)
+    hits = await _hits(db, services, ids, [3])
+    await db.documents.update_one({"_id": ObjectId(doc_id)}, {"$set": {"status": "deleting"}})
+
+    assert await expand_with_neighbours(db, hits, radius=1) == []
+
+
+async def test_overlap_prefix_is_not_duplicated_when_merging(db, services):
+    doc_id = await seed_document(db, services, P, ["alpha\n\nt3x", "t3x\n\nbeta"])
+    await db.chunks.update_one({"_id": f"{doc_id}:1:1"}, {"$set": {"overlap_chars": 5}})
+    hits = await _hits(db, services, [f"{doc_id}:1:0", f"{doc_id}:1:1"], [0])
+
+    passages = await expand_with_neighbours(db, hits, radius=1)
+
+    assert [p.text for p in passages] == ["alpha\n\nt3x\n\nbeta"]

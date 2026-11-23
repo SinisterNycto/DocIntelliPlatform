@@ -21,6 +21,10 @@ class Settings(BaseSettings):
     # Cross-encoder reranking of the first RERANK_CANDIDATES chunks; empty model name = off.
     RERANKER_MODEL: str = ""
     RERANK_CANDIDATES: int = 30
+    # What the prompt holds: this many chunks, each widened by NEIGHBOUR_RADIUS chunks on both
+    # sides (0 = the chunks alone).
+    CONTEXT_CHUNKS: int = 5
+    NEIGHBOUR_RADIUS: int = 0
     DATABASE_NAME: str = "docintelli"
     REDIS_URL: str = "redis://localhost:6379/0"
 
