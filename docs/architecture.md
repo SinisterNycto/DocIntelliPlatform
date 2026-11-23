@@ -73,7 +73,7 @@ flowchart LR
 | `projects` | `user_id` (v1's name for the owner), `org_id?`, `name`, `description`, `status: active\|deleting`, `embedder_id`, `stats{documents,chunks}`, `created_at` | `(user_id, created_at)`, `(org_id)` |
 | `sources` *(phase 5)* | `project_id`, `type: url\|sitemap\|git\|upload`, `config{…}`, `sync{schedule,last_synced_at,status}` | `(project_id)` |
 | `documents` | `project_id`, `source_id?`, `kind: url\|upload`, `uri` (the URL, or `upload:{filename}`), `filename` (display name), `title`, `content_hash`, `version`, `active_version`, `status`, `progress{done,total}`, `error{code,message}`, `chunk_count`, `bytes`, timestamps | `(project_id, status)`, unique `(project_id, uri)` |
-| `chunks` | `_id = "{document_id}:{version}:{ordinal}"`, `project_id`, `document_id`, `version`, `ordinal`, `text`, `heading_path[]`, `page?`, `anchor?`, `token_count` | `(document_id, version)`; mongot search index on `text` with `project_id` as a filter field |
+| `chunks` | `_id = "{document_id}:{version}:{ordinal}"`, `project_id`, `document_id`, `version`, `ordinal`, `text` (without its heading line), `heading_path[]`, `page?` (of its first block), `anchor?`, `token_count`, `overlap_chars` (leading characters repeated from the previous chunk; 0 unless overlap is on) | `(document_id, version)`; mongot search index on `text` with `project_id` as a filter field |
 | `threads` *(phase 5)* | `project_id`, `user_id`, `title`, timestamps | `(project_id, user_id, updated_at)` |
 | `messages` | `thread_id`, `project_id`, `user_id`, `role`, `content`, `citations[{n,chunk_id,document_id,label,url,page}]`, `grounded`, `trace_id`, `feedback?{rating,comment}`, `created_at` | `(thread_id, created_at)` |
 | `query_traces` | `message_id`, `project_id`, `timings{condense,embed,dense,lexical,fuse,fetch,rerank,ttft,total}`, `candidates[{chunk_id,dense_rank,lexical_rank,rrf,rerank_score}]`, `models{llm,embedder,reranker}`, `tokens{in,out}` | `(project_id, created_at)`, TTL 30 days |
@@ -127,13 +127,13 @@ flowchart LR
 
 ## 7. Internal interfaces
 
-All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes in `backend/tests/fakes/`. A cached `Services` container (`backend/app/container.py`) builds the adapters from settings; it is the one seam tests replace. Ports are synchronous, except `LLMProvider` and `LexicalIndex`: the Celery worker is sync, and the API calls sync ports through `asyncio.to_thread`. Adapters turn rate limits, 5xx responses and dropped connections into `TransientError`, which Celery retries. `Reranker` arrives with phase 4.
+All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes in `backend/tests/fakes/`. A cached `Services` container (`backend/app/container.py`) builds the adapters from settings; it is the one seam tests replace. Ports are synchronous, except `LLMProvider` and `LexicalIndex`: the Celery worker is sync, and the API calls sync ports through `asyncio.to_thread`. Adapters turn rate limits, 5xx responses and dropped connections into `TransientError`, which Celery retries. `Reranker` arrived with phase 4; `Embedder` also exposes `max_tokens` and `count_tokens` so chunk budgets are measured with the model's own tokenizer.
 
 | Protocol | Methods | Real implementations | Test fake |
 |---|---|---|---|
 | `VectorIndex` | `upsert(ns, items)`, `query(ns, vector, top_k, filter)`, `delete_ids(ns, ids)`, `delete_namespace(ns)`, `list_ids(ns, prefix)` | `PineconeIndex` | `InMemoryVectorIndex` (numpy cosine) |
 | `LexicalIndex` | `search(project_id, query, top_k)` | `MongoSearchIndex` (`$search`) | `InMemoryBM25` |
-| `Embedder` | `id`, `dim`, `embed_documents(texts)`, `embed_query(text)` | `HuggingFaceEmbedder` (LangChain `HuggingFaceEmbeddings`) | `HashEmbedder` (deterministic) |
+| `Embedder` | `id`, `dim`, `max_tokens`, `count_tokens(text)`, `embed_documents(texts)`, `embed_query(text)` | `HuggingFaceEmbedder` (LangChain `HuggingFaceEmbeddings`) | `HashEmbedder` (deterministic) |
 | `Reranker` | `rerank(query, texts) -> scores` | `CrossEncoderReranker` | identity |
 | `LLMProvider` | `stream(messages, max_tokens)`, `complete(messages, max_tokens)` | `OpenAICompatibleProvider` (LangChain `ChatOpenAI`: Ollama, vLLM, LM Studio, OpenAI), `GeminiProvider` (LangChain `ChatGoogleGenerativeAI`) | `ScriptedLLM` |
 | `Fetcher` | `fetch(url) -> FetchResult` | `HttpFetcher` (+ optional `BrowserFetcher`, Playwright) | dict-backed |
