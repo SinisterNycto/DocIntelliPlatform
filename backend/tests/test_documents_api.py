@@ -111,3 +111,20 @@ async def test_enqueue_runs_off_the_event_loop(monkeypatch, celery_tasks):
     await celery_tasks.real_enqueue_ingest("doc1", 3)
 
     assert seen == [(("doc1", 3), False)]
+
+
+async def test_ingest_into_a_project_indexed_with_another_embedder_is_409(
+    client, db, login, celery_tasks
+):
+    login("user_a")
+    oid = ObjectId()
+    await db.projects.insert_one(
+        {"_id": oid, "user_id": "user_a", "name": "p", "embedder_id": "BAAI/bge-small-en-v1.5"}
+    )
+
+    response = await ingest(client, str(oid))
+
+    assert response.status_code == 409
+    assert "new project" in response.json()["detail"]
+    assert celery_tasks.calls == []  # nothing was queued, so no second index is started
+    assert await db.documents.count_documents({}) == 0

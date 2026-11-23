@@ -129,3 +129,20 @@ def test_sanitize_filename_truncates_keeping_extension():
     result = sanitize_filename("x" * 300 + ".pdf")
     assert len(result) == 120
     assert result.endswith(".pdf")
+
+
+async def test_upload_into_a_project_indexed_with_another_embedder_is_409(
+    client, db, login, upload_dir, celery_tasks
+):
+    from bson import ObjectId
+
+    login("user_a")
+    oid = ObjectId()
+    await db.projects.insert_one(
+        {"_id": oid, "user_id": "user_a", "name": "p", "embedder_id": "BAAI/bge-small-en-v1.5"}
+    )
+
+    response = await upload(client, str(oid), "guide.pdf", b"%PDF-1.4 ok")
+
+    assert response.status_code == 409
+    assert celery_tasks.calls == [] and stored_files(upload_dir) == []

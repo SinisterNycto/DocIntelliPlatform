@@ -46,7 +46,7 @@ def ensure_index_matches(project: dict, services: Services) -> None:
         raise HTTPException(
             status_code=409,
             detail=(
-                f"this project was indexed with {indexed_with}; re-ingest its documents "
-                f"to search with {services.embedder.id}"
+                f"this project was indexed with {indexed_with}; create a new project "
+                f"to use {services.embedder.id}"
             ),
         )

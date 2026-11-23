@@ -106,6 +106,9 @@ def test_strip_markers_removes_every_marker_outside_code():
         NOT_FOUND.upper(),
         f"“{NOT_FOUND}”",
         f"{NOT_FOUND} [1]",
+        f'"{NOT_FOUND.rstrip(".")}".',
+        f"**{NOT_FOUND}**",
+        NOT_FOUND.rstrip(".") + "!",
     ],
 )
 def test_refusal_variants_are_recognised(answer):

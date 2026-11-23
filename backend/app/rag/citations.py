@@ -17,7 +17,7 @@ NOT_FOUND = "The answer to this question was not found in the ingested documenta
 _CODE = re.compile(r"```.*?```|`[^`\n]*`", re.DOTALL)
 # An optional single space (removed with a dropped marker), then a marker not glued to a word.
 _MARKER = re.compile(r"(?P<lead> ?)(?<!\w)\[(?P<numbers>\d+(?:\s*,\s*\d+)*)\]")
-_QUOTES = "\"'“”‘’"
+_DECORATION = "\"'“”‘’*_.! \t\n"  # quotes, bold/italic marks, end punctuation
 
 
 @dataclass(frozen=True)
@@ -78,10 +78,10 @@ def strip_markers(text: str) -> str:
 
 
 def _normalize(text: str) -> str:
-    return text.strip().strip(_QUOTES).strip().rstrip(".").strip().casefold()
+    return text.strip(_DECORATION).casefold()
 
 
 def is_refusal(answer: str) -> bool:
-    """True when the answer is exactly the refusal sentence (quotes, case, a final period and
-    stray citation markers aside)."""
+    """True when the answer is exactly the refusal sentence (quotes, bold, case, end punctuation
+    and stray citation markers aside)."""
     return _normalize(strip_markers(answer)) == _normalize(NOT_FOUND)

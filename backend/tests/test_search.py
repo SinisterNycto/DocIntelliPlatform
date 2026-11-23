@@ -123,7 +123,7 @@ async def test_search_on_a_project_indexed_with_another_embedder_is_409(client, 
     response = await client.post(f"/api/projects/{oid}/search", json={"query": "retries"})
 
     assert response.status_code == 409
-    assert "re-ingest" in response.json()["detail"]
+    assert "new project" in response.json()["detail"]
 
 
 async def test_search_on_a_project_with_the_current_embedder_works(client, db, login, services):

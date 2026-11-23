@@ -20,8 +20,12 @@ CountTokens = Callable[[str], int]
 BLOCK_SEPARATOR = "\n\n"
 PATH_SEPARATOR = " > "
 
-_FENCE = re.compile(r"^\s{0,3}(```+|~~~+)")
-_HEADING = re.compile(r"^\s{0,3}(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
+# CommonMark: up to 3 spaces of indent (a tab is code, not a fence or heading); a backtick fence's
+# info string has no backticks; a closing fence has no info string; a heading's closing `#`s need
+# a space before them (`# C#` is the heading "C#").
+_FENCE_OPEN = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})")
+_FENCE_CLOSE = re.compile(r"^ {0,3}(`{3,}|~{3,})[ \t]*$")
+_HEADING = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.+?)(?:[ \t]+#+)?[ \t]*$")
 _TABLE_LINE = re.compile(r"^\s*\|")
 
 
@@ -67,7 +71,7 @@ class _Parser:
     def feed(self, line: str, page: int | None) -> Iterator[_Block]:
         if self.fence is not None:
             self.lines.append(line)
-            match = _FENCE.match(line)
+            match = _FENCE_CLOSE.match(line)
             if (
                 match
                 and match.group(1)[0] == self.fence[0]
@@ -76,7 +80,7 @@ class _Parser:
                 self.fence = None
                 yield from self.flush(page)
             return
-        opening, heading = _FENCE.match(line), _HEADING.match(line)
+        opening, heading = _FENCE_OPEN.match(line), _HEADING.match(line)
         if opening:
             yield from self.flush(page)
             self.fence = opening.group(1)
@@ -103,9 +107,9 @@ def _blocks(doc: ExtractedDoc) -> Iterator[_Block]:
     for page in doc.pages:
         for line in page.markdown.splitlines():
             yield from parser.feed(line, page.number)
-        # A paragraph never continues across pages, and an unclosed fence ends with its page.
+        # A paragraph never continues across pages. A code fence does: the block is cut at the
+        # page end, and the next page's lines stay code until the fence closes.
         yield from parser.flush(page.number)
-        parser.fence = None
 
 
 def _pack(

@@ -20,6 +20,7 @@ from app.rag.fusion import rrf_fuse
 logger = logging.getLogger(__name__)
 
 SEARCH_TIMEOUT_S = 10.0
+RERANK_TIMEOUT_S = 5.0  # reranking is an upgrade: a slow model must not hold a request
 MAX_CANDIDATES = 100
 
 
@@ -137,8 +138,11 @@ async def _rerank(
     """Reorder by cross-encoder score (ties keep the retrieval order). A failing model must not
     take search down: keep the retrieval order."""
     try:
-        scores = await asyncio.to_thread(
-            services.reranker.rerank, query, [rerank_text(c) for c in candidates]
+        scores = await asyncio.wait_for(
+            asyncio.to_thread(
+                services.reranker.rerank, query, [rerank_text(c) for c in candidates]
+            ),
+            timeout=RERANK_TIMEOUT_S,
         )
     except Exception as exc:
         logger.warning("reranking failed, keeping retrieval order: %s", type(exc).__name__)
@@ -160,18 +164,24 @@ class Window:
 
 def plan_windows(hits: Sequence[tuple[str, int, int]], radius: int) -> list[Window]:
     """Windows for hits given best first as (document_id, version, ordinal): each hit widened by
-    `radius` ordinals, and windows of the same document version that touch or overlap merged."""
-    windows: list[Window] = []
+    `radius` ordinals, and windows of the same document version that touch or overlap merged
+    (a hit between two windows joins them). Returned best first."""
+    spans: dict[tuple[str, int], list[tuple[int, int, int]]] = {}
     for position, (document_id, version, ordinal) in enumerate(hits):
-        lo, hi = max(ordinal - radius, 0), ordinal + radius
-        for window in windows:
-            same = (window.document_id, window.version) == (document_id, version)
-            if same and lo <= window.hi + 1 and hi >= window.lo - 1:
-                window.lo, window.hi = min(window.lo, lo), max(window.hi, hi)
-                break
-        else:
-            windows.append(Window(document_id, version, lo, hi, position))
-    return windows
+        spans.setdefault((document_id, version), []).append(
+            (max(ordinal - radius, 0), ordinal + radius, position)
+        )
+    windows: list[Window] = []
+    for (document_id, version), group in spans.items():
+        current: Window | None = None
+        for lo, hi, position in sorted(group):
+            if current is not None and lo <= current.hi + 1:
+                current.hi = max(current.hi, hi)
+                current.best = min(current.best, position)
+            else:
+                current = Window(document_id, version, lo, hi, position)
+                windows.append(current)
+    return sorted(windows, key=lambda w: w.best)
 
 
 def join_passage(rows: Sequence[dict]) -> str:
@@ -212,5 +222,6 @@ async def expand_with_neighbours(
                 }
             ).sort("ordinal", 1)
         ]
-        passages.append(replace(chunks[window.best], text=join_passage(rows)))
+        if rows:  # the chunks may have been replaced since the hit: never send an empty passage
+            passages.append(replace(chunks[window.best], text=join_passage(rows)))
     return passages

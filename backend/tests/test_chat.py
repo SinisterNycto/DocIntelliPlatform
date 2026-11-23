@@ -107,7 +107,7 @@ async def test_chat_on_a_project_indexed_with_another_embedder_is_409(client, db
     response = await client.post("/api/chat/", json={"project_id": str(oid), "content": "q"})
 
     assert response.status_code == 409
-    assert "re-ingest" in response.json()["detail"]
+    assert "new project" in response.json()["detail"]
     assert await db.messages.count_documents({}) == 0  # the question was not stored
 
 

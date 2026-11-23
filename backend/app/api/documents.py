@@ -7,8 +7,9 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from app.api.auth import get_current_user
-from app.api.deps import get_owned_project, load_owned_project
+from app.api.deps import ensure_index_matches, get_owned_project, load_owned_project
 from app.api.schemas import UrlIngestRequest
+from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.files import sanitize_filename
@@ -48,9 +49,13 @@ async def list_documents(project: dict = Depends(get_owned_project), db=Depends(
 
 @router.post("/url", dependencies=[ingest_limit])
 async def ingest_url(
-    body: UrlIngestRequest, user_id: str = Depends(get_current_user), db=Depends(get_db)
+    body: UrlIngestRequest,
+    user_id: str = Depends(get_current_user),
+    db=Depends(get_db),
+    services: Services = Depends(get_services),
 ):
-    await load_owned_project(db, body.project_id, user_id)
+    project = await load_owned_project(db, body.project_id, user_id)
+    ensure_index_matches(project, services)  # never mix two embedders' vectors in one project
     url = str(body.url)
     await _check_document_quota(db, body.project_id, url)
     try:
@@ -68,8 +73,12 @@ async def ingest_url(
 
 @router.post("/upload", dependencies=[ingest_limit])
 async def upload_pdf(
-    file: UploadFile = File(...), project: dict = Depends(get_owned_project), db=Depends(get_db)
+    file: UploadFile = File(...),
+    project: dict = Depends(get_owned_project),
+    db=Depends(get_db),
+    services: Services = Depends(get_services),
 ):
+    ensure_index_matches(project, services)  # never mix two embedders' vectors in one project
     project_id = str(project["_id"])
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="Only PDF files are supported")

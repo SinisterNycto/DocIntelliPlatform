@@ -142,3 +142,45 @@ def test_heading_tokens_are_not_reserved_when_headings_are_not_embedded():
     assert max(c.token_count for c in reserved) == 14  # 20 minus the 6 heading tokens
     assert max(c.token_count for c in full) == 20
     assert len(full) < len(reserved)
+
+
+def test_a_code_fence_can_span_a_page_break():
+    doc = md("# T\n\n```bash\nline1\n", "# install deps\npip install x\n```\n\ntext after")
+
+    chunks = make_chunks(doc, count, max_tokens=50)
+
+    assert {c.heading_path for c in chunks} == {("T",)}  # the shell comment is not a heading
+    text = "\n".join(c.text for c in chunks)
+    assert "```bash" in text and "# install deps" in text and text.endswith("text after")
+
+
+def test_triple_backticks_inside_a_line_do_not_open_a_fence():
+    chunks = make_chunks(md("# A\n\n```code``` is inline\n\n# B\n\nbody"), count, max_tokens=50)
+
+    assert [(c.heading_path, c.text) for c in chunks] == [
+        (("A",), "```code``` is inline"),
+        (("B",), "body"),
+    ]
+
+
+def test_a_closing_fence_has_no_info_string():
+    doc = md("# A\n\n```py\nx = 1\n```py\n# not a heading\n```\n\nafter")
+
+    chunks = make_chunks(doc, count, max_tokens=50)
+
+    assert {c.heading_path for c in chunks} == {("A",)}  # the ```py line did not close the fence
+
+
+def test_tab_indented_hash_is_code_not_a_heading():
+    chunks = make_chunks(md("# A\n\n\t# not a heading\n\ntext"), count, max_tokens=50)
+
+    assert [c.heading_path for c in chunks] == [("A",)]
+    assert "# not a heading" in chunks[0].text
+
+
+def test_heading_text_keeps_a_hash_that_belongs_to_it():
+    assert make_chunks(md("# C#\n\nbody"), count, max_tokens=50)[0].heading_path == ("C#",)
+    assert make_chunks(md("# Title #\n\nbody"), count, max_tokens=50)[0].heading_path == ("Title",)
+    assert make_chunks(md("## Notes ##  \n\nbody"), count, max_tokens=50)[0].heading_path == (
+        "Notes",
+    )

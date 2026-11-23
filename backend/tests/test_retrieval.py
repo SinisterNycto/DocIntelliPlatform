@@ -7,7 +7,7 @@ from bson import ObjectId
 from app.core.config import settings
 from app.ports import LexicalMatch, VectorMatch
 from app.rag import retrieval
-from app.rag.retrieval import expand_with_neighbours, retrieve
+from app.rag.retrieval import expand_with_neighbours, plan_windows, retrieve
 from tests.seed import add_chunks, seed_document
 
 P = "p1"
@@ -373,3 +373,54 @@ async def test_overlap_prefix_is_not_duplicated_when_merging(db, services):
     passages = await expand_with_neighbours(db, hits, radius=1)
 
     assert [p.text for p in passages] == ["alpha\n\nt3x\n\nbeta"]
+
+
+async def test_a_hanging_reranker_is_abandoned(db, services, monkeypatch):
+    monkeypatch.setattr(retrieval, "RERANK_TIMEOUT_S", 0.05)
+
+    class Hanging:
+        id = "fake/hanging"
+
+        def rerank(self, query, texts):
+            import time
+
+            time.sleep(0.3)
+            return [0.0] * len(texts)
+
+    ids = await _chunks_with_a_needle(db, services)
+    services.vectors = _RankedVectors(ids)
+    services.reranker = Hanging()
+
+    hits = await retrieve(db, services, P, "anything", top_k=3)
+
+    assert [h.chunk_id for h in hits] == ids[:3]  # fell back to the retrieval order
+    await asyncio.sleep(0.3)  # let the worker thread finish before the loop moves on
+
+
+def test_a_hit_that_bridges_two_windows_merges_them():
+    windows = plan_windows([("d", 1, 2), ("d", 1, 6), ("d", 1, 4)], radius=1)
+
+    assert [(w.lo, w.hi, w.best) for w in windows] == [(1, 7, 0)]
+
+
+def test_windows_of_other_documents_or_versions_stay_apart():
+    windows = plan_windows([("d", 1, 3), ("e", 1, 3), ("d", 2, 3)], radius=1)
+
+    assert len(windows) == 3
+
+
+async def test_every_chunk_appears_once_across_passages(db, services):
+    _, ids = await _seven(db, services)
+    hits = await _hits(db, services, ids, [1, 5, 3])
+
+    passages = await expand_with_neighbours(db, hits, radius=1)
+
+    assert [p.text for p in passages] == ["t0\n\nt1\n\nt2\n\nt3\n\nt4\n\nt5\n\nt6"]
+
+
+async def test_a_passage_whose_chunks_vanished_is_dropped(db, services):
+    doc_id, ids = await _seven(db, services)
+    hits = await _hits(db, services, ids, [3])
+    await db.chunks.delete_many({"document_id": doc_id})
+
+    assert await expand_with_neighbours(db, hits, radius=1) == []
