@@ -11,7 +11,7 @@ GEN_BASE_URL ?= http://localhost:11434/v1
 GEN_TIMEOUT_S ?= 60
 ARGS ?=
 PY := $(VENV)/bin/python
-COMPOSE := BACKEND_PORT=8001 docker compose -f docker-compose.yml -f docker-compose.eval.yml
+COMPOSE := BACKEND_PORT=8001 docker compose -p docintelli-eval -f docker-compose.yml -f docker-compose.eval.yml
 WITH_ENV := set -a; . ../backend/.env; set +a;
 
 .PHONY: lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check

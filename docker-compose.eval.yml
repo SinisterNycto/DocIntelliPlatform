@@ -17,11 +17,25 @@ x-eval-env: &eval-env
   INGEST_TIME_LIMIT_S: "3600"
   INGEST_STUCK_MINUTES: "90"
 
+# Own container names (the Makefile also gives the stack its own compose project, so its volumes
+# are separate too): the eval stack can run beside the dev stack or an older eval stack.
 services:
+  mongodb:
+    container_name: docintelli_eval_mongodb
+
+  redis:
+    container_name: docintelli_eval_redis
+
   backend:
+    container_name: docintelli_eval_backend
     environment:
       <<: *eval-env
       EVAL_AUTH_TOKEN: ${EVAL_AUTH_TOKEN:?set EVAL_AUTH_TOKEN in backend/.env}
 
   celery_worker:
+    container_name: docintelli_eval_worker
+    environment: *eval-env
+
+  celery_beat:
+    container_name: docintelli_eval_beat
     environment: *eval-env
