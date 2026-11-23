@@ -20,7 +20,7 @@ RUN docling-tools models download layout tableformer -o /opt/docling-models \
     && chown -R app:app /opt/hf /opt/docling-models
 # The reranker (RERANKER_MODEL in app/core/config.py). Retried: the Hub link can drop.
 RUN for attempt in 1 2 3 4 5; do \
-      HF_HUB_DISABLE_XET=1 python -c "from huggingface_hub import snapshot_download; snapshot_download('cross-encoder/ms-marco-MiniLM-L-6-v2')" && break; \
+      HF_HUB_DISABLE_XET=1 python -c "from huggingface_hub import snapshot_download; snapshot_download('cross-encoder/ms-marco-MiniLM-L-6-v2', allow_patterns=['*.json', '*.txt', 'model.safetensors'])" && break; \
       [ "$attempt" = 5 ] && exit 1; sleep 5; \
     done \
     && chown -R app:app /opt/hf
