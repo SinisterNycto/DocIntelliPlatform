@@ -26,6 +26,23 @@ LLM_STRATEGIES = ("llm", "llm_full")
 LAB_TIMEOUT_S = 60.0  # rewrite quality is measured here, not the 5 s production timeout
 
 
+class _TrackedLLM:
+    """Notes that a call failed: `condense` swallows provider errors and falls back to the raw
+    question, which the lab must not mistake for a rewrite."""
+
+    def __init__(self, llm: LLMProvider):
+        self._llm = llm
+        self.model = llm.model
+        self.failed = False
+
+    async def complete(self, messages, max_tokens: int = 2048, temperature: float = 0.2) -> str:
+        try:
+            return await self._llm.complete(messages, max_tokens, temperature)
+        except Exception:
+            self.failed = True
+            raise
+
+
 def build_histories(records: list[dict]) -> dict[str, list[dict]]:
     """Per multi-turn item: the chat history before its final turn, oldest first."""
     histories: dict[str, list[dict]] = {}
@@ -56,6 +73,9 @@ def run_condense(
     llm: LLMProvider | None,
     query_cache_path: Path,
     llm_interval_s: float = 0.0,
+    retry_sleep: Callable[[float], None] = time.sleep,
+    max_attempts: int = 6,
+    retry_wait_s: float = 30.0,
 ) -> list[dict]:
     """One row per strategy over the multi-turn items that have a recorded history."""
     multi = [i for i in items if i.type == "multi_turn" and i.id in histories]
@@ -68,7 +88,8 @@ def run_condense(
         json.loads(query_cache_path.read_text()) if query_cache_path.exists() else {}
     )
     model = getattr(llm, "model", "none")
-    services = SimpleNamespace(llm=llm)
+    tracked = _TrackedLLM(llm) if llm is not None else None
+    services = SimpleNamespace(llm=tracked)
 
     def query_for(strategy: str, item: Item) -> str:
         question = item.turns[-1]
@@ -79,9 +100,19 @@ def run_condense(
             return saved[key]
         if strategy in LLM_STRATEGIES and llm_interval_s:
             time.sleep(llm_interval_s)
-        query = asyncio.run(
-            condense(services, question, histories[item.id], strategy, timeout_s=LAB_TIMEOUT_S)
-        )
+        for attempt in range(1, max_attempts + 1):
+            if tracked is not None:
+                tracked.failed = False
+            query = asyncio.run(
+                condense(services, question, histories[item.id], strategy, timeout_s=LAB_TIMEOUT_S)
+            )
+            tracked_failed = tracked is not None and tracked.failed
+            if not tracked_failed:
+                break
+            if attempt < max_attempts:
+                retry_sleep(retry_wait_s * attempt)
+        else:
+            raise RuntimeError(f"gave up on {strategy} for {item.id}: the LLM kept failing")
         if strategy in LLM_STRATEGIES:
             saved[key] = query
             query_cache_path.parent.mkdir(parents=True, exist_ok=True)
