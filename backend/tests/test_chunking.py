@@ -131,3 +131,14 @@ def test_no_overlap_by_default():
 
 def test_empty_document_is_empty():
     assert make_chunks(md("  \n "), count, max_tokens=50) == []
+
+
+def test_heading_tokens_are_not_reserved_when_headings_are_not_embedded():
+    doc = md(f"# {words(6, 'h')}\n\n{words(40)}")
+
+    reserved = make_chunks(doc, count, max_tokens=20)
+    full = make_chunks(doc, count, max_tokens=20, reserve_heading_tokens=False)
+
+    assert max(c.token_count for c in reserved) == 14  # 20 minus the 6 heading tokens
+    assert max(c.token_count for c in full) == 20
+    assert len(full) < len(reserved)

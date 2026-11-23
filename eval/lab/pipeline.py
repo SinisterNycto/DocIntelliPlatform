@@ -5,6 +5,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
+from app.ingest.chunking import make_chunks
 from app.ports import Embedder
 
 from harness.dataset import Corpus, Item
@@ -44,7 +45,7 @@ class LabIndex:
     def build(
         cls, config: LabConfig, docs: list[LabDoc], embedder: Embedder, cache: EmbeddingCache
     ) -> "LabIndex":
-        chunks = _chunk(config, docs)
+        chunks = _chunk(config, docs, embedder)
         raw = cache.embed_documents(embedder, [c.embed_text for c in chunks])
         matrix = np.asarray(raw, dtype=np.float32).reshape(len(chunks), -1)
         norms = np.linalg.norm(matrix, axis=1, keepdims=True)
@@ -66,13 +67,27 @@ class LabIndex:
         ]
 
 
-def _chunk(config: LabConfig, docs: list[LabDoc]) -> list[LabChunk]:
-    if config.chunking != "legacy":
-        raise NotImplementedError(f"chunking {config.chunking!r} arrives in task 2")
+def _chunk(config: LabConfig, docs: list[LabDoc], embedder: Embedder) -> list[LabChunk]:
     chunks = []
     for doc in docs:
-        for c in legacy_chunking.make_chunks(doc.extracted):
-            chunks.append(LabChunk(f"{doc.doc}:{c.ordinal}", doc.doc, c.ordinal, c.text, c.text))
+        if config.chunking == "legacy":
+            for c in legacy_chunking.make_chunks(doc.extracted):
+                chunks.append(
+                    LabChunk(f"{doc.doc}:{c.ordinal}", doc.doc, c.ordinal, c.text, c.text)
+                )
+            continue
+        drafts = make_chunks(
+            doc.extracted,
+            embedder.count_tokens,
+            max_tokens=min(config.chunk_tokens, embedder.max_tokens - 2),
+            overlap_tokens=config.overlap_tokens,
+            reserve_heading_tokens=config.embed_headings,
+        )
+        for d in drafts:
+            embed_text = d.embed_text(config.embed_headings)
+            chunks.append(
+                LabChunk(f"{doc.doc}:{d.ordinal}", doc.doc, d.ordinal, d.text, embed_text)
+            )
     return chunks
 
 

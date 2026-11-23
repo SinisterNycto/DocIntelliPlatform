@@ -114,10 +114,13 @@ def _pack(
     max_tokens: int,
     overlap_tokens: int,
     ordinal: int,
+    reserve_heading_tokens: bool,
 ) -> list[ChunkDraft]:
     """Chunks for one section (all `blocks` share a heading path)."""
     path = blocks[0].path
-    prefix_tokens = count_tokens(PATH_SEPARATOR.join(path)) if path else 0
+    prefix_tokens = (
+        count_tokens(PATH_SEPARATOR.join(path)) if path and reserve_heading_tokens else 0
+    )
     budget = max(max_tokens - prefix_tokens, max_tokens // 2)
     splitter = RecursiveCharacterTextSplitter(
         chunk_size=budget,
@@ -174,13 +177,31 @@ def _pack(
 
 
 def make_chunks(
-    doc: ExtractedDoc, count_tokens: CountTokens, *, max_tokens: int, overlap_tokens: int = 0
+    doc: ExtractedDoc,
+    count_tokens: CountTokens,
+    *,
+    max_tokens: int,
+    overlap_tokens: int = 0,
+    reserve_heading_tokens: bool = True,
 ) -> list[ChunkDraft]:
-    """Chunks of at most `max_tokens` (the heading path counts against the budget, down to half)."""
+    """Chunks of at most `max_tokens`.
+
+    With `reserve_heading_tokens` (use it when the heading path is embedded) the heading path
+    counts against the budget, down to half of it, so the embedded text stays within the limit.
+    """
     sections: dict[int, list[_Block]] = {}
     for block in _blocks(doc):
         sections.setdefault(block.section, []).append(block)
     drafts: list[ChunkDraft] = []
     for blocks in sections.values():
-        drafts.extend(_pack(blocks, count_tokens, max_tokens, overlap_tokens, len(drafts)))
+        drafts.extend(
+            _pack(
+                blocks,
+                count_tokens,
+                max_tokens,
+                overlap_tokens,
+                len(drafts),
+                reserve_heading_tokens,
+            )
+        )
     return drafts

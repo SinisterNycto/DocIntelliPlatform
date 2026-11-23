@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 import pytest
 from bson import ObjectId
 
+from app.core.config import settings
 from app.ingest.deletion import purge_version
 from app.ingest.pipeline import IngestOutcome, run_ingestion
 from app.ports import FetchResult, TransientError
@@ -89,7 +90,7 @@ def test_url_ingestion_end_to_end(sync_db, services):
         assert set(record.metadata) == {"document_id", "version", "ordinal"}
 
 
-def test_chunks_store_heading_paths_and_embed_them(sync_db, services):
+def test_chunks_store_heading_paths(sync_db, services):
     _serve(services)
     doc_id = _new_doc(sync_db)
 
@@ -99,6 +100,17 @@ def test_chunks_store_heading_paths_and_embed_them(sync_db, services):
     assert chunk["heading_path"] == ["Transports", "Retries"]
     assert chunk["token_count"] > 0 and chunk["overlap_chars"] == 0
     assert not chunk["text"].startswith("Transports")  # the heading is not part of the text
+    assert services.embedder.embedded[0] == chunk["text"]  # headings are not embedded by default
+
+
+def test_heading_path_is_embedded_when_enabled(sync_db, services, monkeypatch):
+    monkeypatch.setattr(settings, "EMBED_HEADINGS", True)
+    _serve(services)
+    doc_id = _new_doc(sync_db)
+
+    _run(sync_db, services, doc_id)
+
+    chunk = sync_db.chunks.find_one({"document_id": doc_id, "ordinal": 0})
     assert services.embedder.embedded[0] == f"Transports > Retries\n\n{chunk['text']}"
 
 

@@ -104,6 +104,7 @@ def run_ingestion(
             services.embedder.count_tokens,
             max_tokens=min(settings.CHUNK_TOKENS, services.embedder.max_tokens - 2),
             overlap_tokens=settings.CHUNK_OVERLAP_TOKENS,
+            reserve_heading_tokens=settings.EMBED_HEADINGS,
         )
         if not drafts:
             raise _Failed("empty_document", "no text could be extracted from this source")

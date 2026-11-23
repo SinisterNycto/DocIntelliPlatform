@@ -33,11 +33,13 @@ class Settings(BaseSettings):
     EMBEDDER_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
     # Device for in-process models: empty = automatic (cuda, mps or cpu); the eval lab uses cpu.
     MODELS_DEVICE: str = ""
-    # Chunking (phase 4): token budget per chunk (capped by the embedder's limit), overlap between
-    # packed chunks, and whether the heading path is prepended to the text that gets embedded.
+    # Chunking (phase 4, eval/results/lab/step1-chunking.json): token budget per chunk (capped by
+    # the embedder's limit), overlap between packed chunks, and whether the heading path is
+    # prepended to the text that gets embedded. The sweep found no consistent benefit from
+    # embedding headings or from overlap, so both are off; the heading path is still stored.
     CHUNK_TOKENS: int = 256
     CHUNK_OVERLAP_TOKENS: int = 0
-    EMBED_HEADINGS: bool = True
+    EMBED_HEADINGS: bool = False
 
     CLERK_ISSUER_URL: str = ""
     # Origins allowed in the token's `azp` claim (comma-separated in the environment).

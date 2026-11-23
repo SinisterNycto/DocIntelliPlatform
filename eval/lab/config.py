@@ -13,3 +13,6 @@ class LabConfig(BaseModel):
     name: str
     chunking: Literal["legacy", "structured"] = "legacy"
     embedder: str = MINILM
+    chunk_tokens: int = 256  # structured chunking only; capped by the embedder's limit
+    overlap_tokens: int = 0
+    embed_headings: bool = True
