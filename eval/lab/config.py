@@ -1,0 +1,15 @@
+"""One frozen model holding every knob a sweep varies. Defaults are the phase 3 behaviour."""
+
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict
+
+MINILM = "sentence-transformers/all-MiniLM-L6-v2"
+
+
+class LabConfig(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    name: str
+    chunking: Literal["legacy", "structured"] = "legacy"
+    embedder: str = MINILM

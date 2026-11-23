@@ -20,7 +20,7 @@ class SetupError(Exception):
     pass
 
 
-def _pdf_path(doc: CorpusDoc, cache_dir: Path, corpora_dir: Path) -> Path:
+def pdf_path(doc: CorpusDoc, cache_dir: Path, corpora_dir: Path) -> Path:
     path = cache_dir / doc.filename if doc.sha256 else corpora_dir / doc.location
     if not path.is_file():
         raise SetupError(f"{doc.filename}: missing {path}; run `python -m tools.fetch_corpora`")
@@ -66,7 +66,7 @@ def _ingest_corpus(
     sleep: Callable[[float], None],
     clock: Callable[[], float],
 ) -> str:
-    paths = {d.doc: _pdf_path(d, cache_dir, corpora_dir) for d in corpus.docs if d.kind == "pdf"}
+    paths = {d.doc: pdf_path(d, cache_dir, corpora_dir) for d in corpus.docs if d.kind == "pdf"}
     project_id = client.create_project(f"eval-{corpus.name}")
     on_created(project_id)
     for doc in corpus.docs:
