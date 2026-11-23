@@ -1,0 +1,12 @@
+{
+  "label": "v2-phase4-gen-llama3.1-8b",
+  "git_sha": "da56a024d9cd6e1f6c3bb622f85b8acdc03d9d10",
+  "started_at": "2026-11-23T17:28:24+00:00",
+  "api_url": "http://localhost:8001",
+  "top_k": 10,
+  "dataset_sha256": "ec887084e3e567261ceeedfb1f05b4cf63f635af1d4a11ce0b53b393c0d18a5a",
+  "retrieval_only": false,
+  "generator_model": "llama3.1:8b",
+  "items": 90,
+  "judge_model": "gemma-4-26b-a4b-it"
+}

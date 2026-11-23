@@ -90,6 +90,7 @@ def test_gemini_client_uses_v1beta(monkeypatch):
 
     assert seen["api_key"] == "key"
     assert seen["http_options"].api_version == "v1beta"
+    assert seen["http_options"].timeout == 120_000  # a hung request must raise, not stall a run
 
 
 class FlakyModels(StubModels):

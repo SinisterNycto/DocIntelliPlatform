@@ -111,7 +111,8 @@ class GeminiJudge:
 
             # JSON-schema output is only enabled on v1beta (v1 returns 400 INVALID_ARGUMENT).
             client = genai.Client(
-                api_key=api_key, http_options=types.HttpOptions(api_version="v1beta")
+                api_key=api_key,
+                http_options=types.HttpOptions(api_version="v1beta", timeout=120_000),
             )
         self._client = client
         self.model = model
