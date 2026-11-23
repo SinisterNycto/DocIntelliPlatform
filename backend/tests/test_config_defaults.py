@@ -52,3 +52,11 @@ def test_hybrid_retrieval_requires_mongot():
         Settings(_env_file=None, RETRIEVAL_MODE="hybrid", MONGOT_ENABLED=False)
     assert Settings(_env_file=None, RETRIEVAL_MODE="hybrid", MONGOT_ENABLED=True)
     assert Settings(_env_file=None).RETRIEVAL_CANDIDATES == 40
+
+
+def test_reranker_is_off_by_default():
+    from app.core.config import Settings
+
+    defaults = Settings(_env_file=None)
+    assert defaults.RERANKER_MODEL == ""
+    assert defaults.RERANK_CANDIDATES == 30

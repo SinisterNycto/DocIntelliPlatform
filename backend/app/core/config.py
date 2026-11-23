@@ -18,6 +18,9 @@ class Settings(BaseSettings):
     # with reciprocal rank fusion; needs MONGOT_ENABLED). Candidates are taken from each side.
     RETRIEVAL_MODE: Literal["dense", "hybrid"] = "dense"
     RETRIEVAL_CANDIDATES: int = 40
+    # Cross-encoder reranking of the first RERANK_CANDIDATES chunks; empty model name = off.
+    RERANKER_MODEL: str = ""
+    RERANK_CANDIDATES: int = 30
     DATABASE_NAME: str = "docintelli"
     REDIS_URL: str = "redis://localhost:6379/0"
 

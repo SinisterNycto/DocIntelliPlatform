@@ -1,4 +1,5 @@
 import asyncio
+from dataclasses import replace
 
 import pytest
 from bson import ObjectId
@@ -215,3 +216,82 @@ async def test_hybrid_ignores_a_query_with_no_terms(db, services, hybrid):
     hits = await retrieve(db, services, P, "???", top_k=3)  # the real fake finds no terms
 
     assert len(hits) == 1
+
+
+class _KeywordReranker:
+    """Scores a text by whether it holds the keyword; records what it was asked to score."""
+
+    id = "fake/keyword"
+
+    def __init__(self, keyword="needle", error=None):
+        self.keyword, self.error, self.seen = keyword, error, []
+
+    def rerank(self, query, texts):
+        self.seen.append(list(texts))
+        if self.error:
+            raise self.error
+        return [1.0 if self.keyword in t else 0.0 for t in texts]
+
+
+async def _chunks_with_a_needle(db, services, count=6, needle_at=5):
+    texts = [f"chunk number {n}" + (" needle" if n == needle_at else "") for n in range(count)]
+    doc_id = await seed_document(db, services, P, texts)
+    return [f"{doc_id}:1:{n}" for n in range(count)]
+
+
+async def test_rerank_reorders_candidates(db, services):
+    ids = await _chunks_with_a_needle(db, services)
+    services.vectors = _RankedVectors(ids)
+    services.reranker = _KeywordReranker()
+
+    hits = await retrieve(db, services, P, "anything", top_k=3)
+
+    assert hits[0].chunk_id == ids[5]  # dense ranked it last; the reranker moved it up
+    assert [h.chunk_id for h in hits[1:]] == ids[:2]  # ties keep the fused order
+    assert hits[0].score == 1.0  # the rerank score replaces the retrieval score
+
+
+async def test_rerank_only_scores_the_candidate_window(db, services, monkeypatch):
+    monkeypatch.setattr(settings, "RERANK_CANDIDATES", 30)
+    ids = await _chunks_with_a_needle(db, services, count=40, needle_at=35)
+    services.vectors = _RankedVectors(ids)
+    services.reranker = _KeywordReranker()
+
+    hits = await retrieve(db, services, P, "anything", top_k=5)
+
+    assert len(services.reranker.seen[0]) == 30
+    assert ids[35] not in [h.chunk_id for h in hits]  # outside the window: never promoted
+
+
+async def test_rerank_failure_keeps_the_retrieval_order(db, services):
+    ids = await _chunks_with_a_needle(db, services)
+    services.vectors = _RankedVectors(ids)
+    services.reranker = _KeywordReranker(error=RuntimeError("model failed"))
+
+    hits = await retrieve(db, services, P, "anything", top_k=3)
+
+    assert [h.chunk_id for h in hits] == ids[:3]
+
+
+async def test_no_reranker_means_no_reranking(db, services):
+    ids = await _chunks_with_a_needle(db, services)
+    services.vectors = _RankedVectors(ids)
+
+    hits = await retrieve(db, services, P, "anything", top_k=3)
+
+    assert services.reranker is None
+    assert [h.chunk_id for h in hits] == ids[:3]
+
+
+def test_rerank_text_prefixes_the_heading_path():
+    chunk = retrieval.RetrievedChunk(
+        chunk_id="c",
+        document_id="d",
+        text="body",
+        score=0.0,
+        source={"label": "x", "url": None, "page": None},
+        heading_path=("A", "B"),
+    )
+
+    assert retrieval.rerank_text(chunk) == "A > B\n\nbody"
+    assert retrieval.rerank_text(replace(chunk, heading_path=())) == "body"

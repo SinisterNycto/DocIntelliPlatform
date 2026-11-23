@@ -6,7 +6,7 @@ the document's `active_version`. That makes re-ingestion and deletion invisible 
 
 import asyncio
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TypedDict
 
 from bson import ObjectId
@@ -35,6 +35,14 @@ class RetrievedChunk:
     text: str
     score: float
     source: Source
+    heading_path: tuple[str, ...] = ()
+
+
+def rerank_text(chunk: RetrievedChunk) -> str:
+    """What the cross-encoder reads: the text under its heading path."""
+    if chunk.heading_path:
+        return f"{' > '.join(chunk.heading_path)}\n\n{chunk.text}"
+    return chunk.text
 
 
 def source_for(doc: dict, page: int | None) -> Source:
@@ -52,7 +60,8 @@ async def retrieve(
 
     hybrid = settings.RETRIEVAL_MODE == "hybrid"
     # Over-fetch: some candidates may belong to replaced versions and get dropped below.
-    candidates = min(top_k * 2, MAX_CANDIDATES)
+    window = max(settings.RERANK_CANDIDATES, top_k) if services.reranker else top_k
+    candidates = min(window * 2, MAX_CANDIDATES)
     if hybrid:
         candidates = max(settings.RETRIEVAL_CANDIDATES, candidates)
 
@@ -107,8 +116,27 @@ async def retrieve(
                 text=chunk["text"],
                 score=score,
                 source=source_for(doc, chunk.get("page")),
+                heading_path=tuple(chunk.get("heading_path") or ()),
             )
         )
-        if len(results) == top_k:
+        if len(results) == window:
             break
-    return results
+    if services.reranker is None:
+        return results
+    return await _rerank(services, query, results, top_k)
+
+
+async def _rerank(
+    services: Services, query: str, candidates: list[RetrievedChunk], top_k: int
+) -> list[RetrievedChunk]:
+    """Reorder by cross-encoder score (ties keep the retrieval order). A failing model must not
+    take search down: keep the retrieval order."""
+    try:
+        scores = await asyncio.to_thread(
+            services.reranker.rerank, query, [rerank_text(c) for c in candidates]
+        )
+    except Exception as exc:
+        logger.warning("reranking failed, keeping retrieval order: %s", type(exc).__name__)
+        return candidates[:top_k]
+    order = sorted(range(len(candidates)), key=lambda i: -scores[i])  # sorted() is stable
+    return [replace(candidates[i], score=scores[i]) for i in order[:top_k]]

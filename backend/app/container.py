@@ -11,8 +11,9 @@ from app.adapters.fetcher import HttpFetcher
 from app.adapters.llm import build_llm
 from app.adapters.mongo_search import MongoSearchIndex
 from app.adapters.pinecone_index import PineconeIndex, index_name_for
+from app.adapters.reranker import CrossEncoderReranker
 from app.core.config import settings
-from app.ports import Embedder, Fetcher, LexicalIndex, LLMProvider, VectorIndex
+from app.ports import Embedder, Fetcher, LexicalIndex, LLMProvider, Reranker, VectorIndex
 
 
 @dataclass
@@ -23,6 +24,7 @@ class Services:
     fetcher: Fetcher
     # Lexical search needs the request's database handle, so it is built per call.
     lexical: Callable[[AsyncDatabase], LexicalIndex] = MongoSearchIndex
+    reranker: Reranker | None = None
 
 
 def _build_embedder() -> Embedder:
@@ -51,6 +53,10 @@ def _build_fetcher() -> Fetcher:
     )
 
 
+def _build_reranker() -> Reranker | None:
+    return CrossEncoderReranker(settings.RERANKER_MODEL) if settings.RERANKER_MODEL else None
+
+
 @cache
 def get_services() -> Services:
     """One set of adapters per process, built on first use (FastAPI dependency and worker)."""
@@ -60,4 +66,5 @@ def get_services() -> Services:
         vectors=_build_vectors(embedder),
         llm=_build_llm(),
         fetcher=_build_fetcher(),
+        reranker=_build_reranker(),
     )
