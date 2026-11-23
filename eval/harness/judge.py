@@ -17,8 +17,9 @@ from harness.dataset import Item
 
 JUDGE_MODEL = "gemini-2.5-flash"
 RETRYABLE_CODES = {429, 500, 503}
-MAX_TRIES = 6
+MAX_TRIES = 12  # the free tier answers 503 for minutes at a time
 FIRST_BACKOFF_S = 5.0
+MAX_BACKOFF_S = 90.0
 
 
 class Claim(BaseModel):
@@ -140,7 +141,7 @@ class GeminiJudge:
                 if exc.code not in RETRYABLE_CODES or attempt == MAX_TRIES:
                     raise
                 self._sleep(backoff)
-                backoff *= 2
+                backoff = min(backoff * 2, MAX_BACKOFF_S)
                 continue
             if not isinstance(response.parsed, schema):
                 raise ValueError(f"judge returned no {schema.__name__}")
