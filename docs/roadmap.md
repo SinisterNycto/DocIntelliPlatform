@@ -72,8 +72,8 @@ Before changing retrieval, measure v1 so the improvements have a starting number
 
 **Done when:** eval rerun shows no regression vs v1, and a privacy check confirms no chunk text in Pinecone metadata.
 
-### Phase 4 — Retrieval quality, measured
-Each step is kept only if eval improves:
+### Phase 4 — Retrieval quality, measured *(complete, 2026-11-24: plan `docs/superpowers/plans/2026-11-23-phase-4-retrieval.md`, results in `eval/README.md`)*
+Each step is kept only if eval improves (steps 1–6 were screened in an offline lab, then confirmed on the stack; step 8 was built before step 7 so generators were compared on the final prompt):
 1. Structure-aware, token-sized chunking with heading context
 2. Embedder comparison
 3. Hybrid: mongot BM25 + dense, fused with RRF
@@ -83,7 +83,7 @@ Each step is kept only if eval improves:
 7. Generator comparison (local models vs Gemini)
 8. Inline `[n]` citations, validated after generation, with a `grounded` flag
 
-**Done when:** the README has a before/after table for every step, with honest numbers, including steps that didn't help.
+**Done when:** the README has a before/after table for every step, with honest numbers, including steps that didn't help. (Until the phase 8 rewrite, "the README" is `eval/README.md`.)
 
 ### Phase 5 — Product backend
 - Streaming answers over SSE (`retrieval`, `token`, `citations`, `done`, `error` events)
