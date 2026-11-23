@@ -74,8 +74,8 @@ def run_condense(
     query_cache_path: Path,
     llm_interval_s: float = 0.0,
     retry_sleep: Callable[[float], None] = time.sleep,
-    max_attempts: int = 6,
-    retry_wait_s: float = 30.0,
+    max_attempts: int = 12,
+    retry_wait_s: float = 20.0,
 ) -> list[dict]:
     """One row per strategy over the multi-turn items that have a recorded history."""
     multi = [i for i in items if i.type == "multi_turn" and i.id in histories]
@@ -110,7 +110,7 @@ def run_condense(
             if not tracked_failed:
                 break
             if attempt < max_attempts:
-                retry_sleep(retry_wait_s * attempt)
+                retry_sleep(min(retry_wait_s * attempt, 60.0))
         else:
             raise RuntimeError(f"gave up on {strategy} for {item.id}: the LLM kept failing")
         if strategy in LLM_STRATEGIES:
