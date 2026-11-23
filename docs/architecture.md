@@ -113,17 +113,19 @@ flowchart LR
   - `deleting` documents → deletion resumed
   - namespaces of projects that no longer exist → dropped
 
-## 6. Retrieval pipeline decisions to be made by eval (phase 4)
+## 6. Retrieval pipeline decisions made by eval (phase 4)
 
-| Knob | Candidates |
-|---|---|
-| Chunking | Markdown-aware sections; code fences kept whole; 256 / 384 / 512 tokens measured with the embedder's tokenizer; 10–15 % overlap; heading path prepended to the embedded text |
-| Embedder | `all-MiniLM-L6-v2` (v1 baseline), `bge-small-en-v1.5`, `nomic-embed-text-v1.5`, `snowflake-arctic-embed-s` |
-| Lexical | none vs mongot BM25 (standard analyzer vs one tuned for code identifiers) |
-| Reranker | none, `cross-encoder/ms-marco-MiniLM-L-6-v2`, `bge-reranker-base` (latency budget §11) |
-| Context | top 4 / 6 / 8, with and without neighbouring chunks |
-| Condensation | LLM rewrite vs embedding the last turn + question |
-| Generator | current 7–14B instruct models in Ollama vs Gemini Flash (quality vs latency) |
+Results and the keep rule are in `eval/README.md` (phase 4 results); the reasoning is in D22 and D24.
+
+| Knob | Candidates | Chosen |
+|---|---|---|
+| Chunking | Markdown-aware sections; code fences kept whole; 128 / 192 / 256 tokens (MiniLM's limit; 384 / 512 for the larger embedders); 0 or 12 % overlap; heading path prepended to the embedded text | Markdown-aware, 256 tokens, no overlap, heading path stored (and shown to the model) but not embedded |
+| Embedder | `all-MiniLM-L6-v2` (v1 baseline), `bge-small-en-v1.5`, `snowflake-arctic-embed-s` (`nomic-embed-text-v1.5` excluded, D21) | MiniLM; bge-small was a near miss (R@5 +0.013, MRR +0.069) |
+| Lexical | none vs mongot BM25 (standard analyzer vs one tuned for code identifiers) | Hybrid with the identifier analyzer, RRF k = 60, 40 candidates per side |
+| Reranker | none, `cross-encoder/ms-marco-MiniLM-L-6-v2`, `bge-reranker-base` (latency budget §11) | MiniLM cross-encoder over 20 candidates (+70 ms); bge-reranker-base costs 7× for a lower MRR |
+| Context | 4 / 5 / 6 / 8 chunks, with and without neighbouring chunks | 5 chunks, no neighbours (no measurable difference in context recall) |
+| Condensation | LLM rewrite (two prompts) vs last turn + question vs none | v1's LLM rewrite over the last 4 messages |
+| Generator | llama3.1:8b and qwen2.5:7b in Ollama vs Gemma 4 on the Gemini API | see `eval/README.md` (generator comparison) |
 
 ## 7. Internal interfaces
 
@@ -212,9 +214,13 @@ Quality targets are goals; phase 2 records the v1 baseline and phase 4 reports w
 | D18 | Re-ingesting a source (same URL, or the same upload filename) is a new **version** of the same document: unique `(project_id, uri)`, uploads keyed `upload:{filename}` | A new document per ingest (v1) | No duplicates; the version swap (D4) gives zero-downtime re-ingest; v1's delete-by-filename collisions disappear | Users need two different files with the same name in one project |
 | D19 | `mongodb/mongodb-atlas-local` (mongod + mongot) in docker-compose and in `-m mongot` tests; the main test suite stays on plain `mongo:8.2` | Community mongod + a separate mongot container | One image, native arm64, healthy in seconds (spike report §2) | The image's licence or availability changes |
 | D20 | Worker limits: 2 processes by default (`WORKER_CONCURRENCY`), recycled every 10 tasks; a run that kills the worker is counted (`in_flight`/`crashes` on the document) and fails as `worker_crashed` after `INGEST_MAX_ATTEMPTS`; per-task limit `INGEST_TIME_LIMIT_S` (900 s, 3600 s in the eval stack) must be shorter than `INGEST_STUCK_MINUTES`; Pinecone upserts go 20 vectors per request with 3 in-place attempts | One process per CPU; Celery's unbounded redelivery under `acks_late`; fixed 900 s limit; 100-vector requests | Found by the phase 3 stack run: a 194-page PDF ran 10 processes out of memory and was redelivered forever; 0.8 MB requests outlived the read timeout on a slow uplink, and each timeout re-parsed the PDF | Throughput on a large host is capped until `WORKER_CONCURRENCY` is raised |
+| D21 | `nomic-embed-text-v1.5` is not an embedder candidate | Allowing `trust_remote_code` for it | The model needs code from its Hugging Face repository executed at load time: a supply-chain risk this project refuses (`security.md`) | nomic ships a model class in `transformers` itself |
+| D22 | Retrieval options are screened in an offline lab (`eval/lab/`, the app's own chunker, adapters, fusion and reranker, in memory) under a keep rule fixed beforehand (+0.02 on the target metric, no corpus losing 0.05 recall@5, bounded cost), then confirmed by one black-box stack run | Re-ingesting every variant through Pinecone; trusting lab numbers alone | A re-ingest over this link costs hours; the lab was calibrated on the phase 3 stack run (R@5 0.907 vs 0.920) and the final stack run matched its final row exactly. The keep rule stops one-question differences from deciding anything | The lab and a stack run disagree by more than 0.03 |
+| D23 | Inline citations (D8) were built before the generator comparison, so generators are compared on the final prompt and output format | Roadmap order (generators first) | Following the citation format is part of what a generator is good or bad at | — |
+| D24 | Phase 4 defaults: structured 256-token chunks (no overlap, headings stored but not embedded), `all-MiniLM-L6-v2`, hybrid retrieval (dense + BM25 with the identifier analyzer, RRF k=60, 40 candidates each) in compose, cross-encoder `ms-marco-MiniLM-L-6-v2` over 20 candidates, 5 chunks of context, the LLM rewrite for follow-up questions, inline `[n]` citations with a `grounded` flag | bge-small (near miss), bge-reranker-base, overlap, embedded headings, neighbours | Each is the measured result of one step (`eval/README.md`, phase 4 results) | A larger or held-out question set changes a step's verdict |
 | D16 | Project license **MIT**; PDF extraction with **docling** (MIT) | AGPL-3.0 + `pymupdf4llm`/PyMuPDF (AGPL) | MIT is the norm for portfolio and open-source tools and lets companies adopt it freely; every dependency must be MIT/BSD/Apache-compatible. PyMuPDF (AGPL, used by v1) is removed in phase 3 | docling misses the 100-page target in §11 → fall back to `pypdfium2` (Apache/BSD) + our own heading heuristics |
 
 ## 13. Open questions (spikes at the start of the phase that needs them)
 - **Resolved in phase 3** (`docs/spikes/2026-11-22-phase-3.md`): docling meets the §11 target (194-page RFC in about 60 s on CPU, tables on), so no D16 fallback; `mongodb-atlas-local` runs on arm64 under testcontainers and a `project_id` filter field works; `pinecone` 10.3 (`list(prefix=…)` pages of 100, freshness about 6 s after upsert).
 - **Atlas M0 search (phase 8):** confirm the same search index definition works on the free Atlas tier.
-- **Analyzer for code identifiers (phase 4):** does splitting `snake_case` / `camelCase` / dotted names improve lexical recall?
+- **Resolved in phase 4:** splitting `snake_case` / `camelCase` / dotted names next to the whole token (a `wordDelimiterGraph` custom analyzer, index `chunks_text_v2`) raised MRR by 0.020 at equal recall@5 in hybrid retrieval, and mongot accepts it.
