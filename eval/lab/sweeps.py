@@ -64,9 +64,24 @@ def _hybrid_grid() -> list[LabConfig]:
     ]
 
 
+def _rerank_grid() -> list[LabConfig]:
+    """Phase 4 step 4: no reranker vs two cross-encoders, over a window of 20 or 30 candidates."""
+    models = {
+        "ce-minilm": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+        "bge-rerank": "BAAI/bge-reranker-base",
+    }
+    configs = [KEPT.model_copy(update={"name": "none"})]
+    for slug, model in models.items():
+        for window in (20, 30):
+            update = {"name": f"{slug}-w{window}", "reranker": model, "rerank_candidates": window}
+            configs.append(KEPT.model_copy(update=update))
+    return configs
+
+
 SWEEPS: dict[str, list[LabConfig]] = {
     "baseline": [LabConfig(name="baseline")],
     "step1-chunking": _chunking_grid(),
     "step2-embedder": _embedder_grid(),
     "step3-hybrid": _hybrid_grid(),
+    "step4-rerank": _rerank_grid(),
 }

@@ -27,17 +27,36 @@ def _embedder(model: str):
     return HuggingFaceEmbedder(model)
 
 
+def _reranker(model: str):
+    os.environ.setdefault("MODELS_DEVICE", "cpu")
+    from app.adapters.reranker import CrossEncoderReranker
+
+    return CrossEncoderReranker(model)
+
+
 def cmd_sweep(args: argparse.Namespace) -> None:
     if args.name not in SWEEPS:
         sys.exit(f"unknown sweep {args.name!r}; known: {', '.join(SWEEPS)}")
     items, corpora = load_items(DATASET), load_manifest(MANIFEST)
     cache = EmbeddingCache(CACHE / "embeddings.sqlite")
     embedders: dict[str, object] = {}
+    rerankers: dict[str, object] = {}
     rows = []
     for config in SWEEPS[args.name]:
         embedder = embedders.setdefault(config.embedder, _embedder(config.embedder))
+        reranker = (
+            rerankers.setdefault(config.reranker, _reranker(config.reranker))
+            if config.reranker
+            else None
+        )
         result = run_config(
-            config, items, corpora, lambda c: load_docs(c, CACHE, MANIFEST.parent), embedder, cache
+            config,
+            items,
+            corpora,
+            lambda c: load_docs(c, CACHE, MANIFEST.parent),
+            embedder,
+            cache,
+            reranker,
         )
         rows.append(
             {"config": config.model_dump(), "summary": result.summary, "extra": result.extra}

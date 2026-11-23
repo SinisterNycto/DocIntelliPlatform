@@ -19,3 +19,5 @@ class LabConfig(BaseModel):
     dense: bool = True  # False: lexical only (a diagnostic row, needs `lexical`)
     lexical: Literal["off", "standard", "identifier"] = "off"
     candidates: int = 40  # taken from each side before fusion (hybrid only)
+    reranker: str = ""  # cross-encoder model name; empty = off
+    rerank_candidates: int = 30

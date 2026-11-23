@@ -91,3 +91,45 @@ def test_lexical_only_ignores_the_dense_side(tmp_path):
     index = LabIndex.build(config, docs, _ConstantEmbedder(), EmbeddingCache(tmp_path / "e.sqlite"))
 
     assert [h.document for h in index.search("max_keepalive_connections", 5)] == ["d1"]
+
+
+class _KeywordReranker:
+    id = "fake/keyword"
+
+    def __init__(self):
+        self.seen: list[list[str]] = []
+
+    def rerank(self, query, texts):
+        self.seen.append(list(texts))
+        return [1.0 if "needle" in t else 0.0 for t in texts]
+
+
+def test_rerank_reorders_within_the_candidate_window(tmp_path):
+    docs = [md_doc(f"d{n}", f"filler {n}" + (" needle" if n == 3 else "")) for n in range(6)]
+    reranker = _KeywordReranker()
+    config = LabConfig(name="r", reranker="fake/keyword", rerank_candidates=4)
+
+    index = LabIndex.build(
+        config, docs, _ConstantEmbedder(), EmbeddingCache(tmp_path / "e.sqlite"), reranker
+    )
+    hits = index.search("q", 2)
+
+    assert [h.document for h in hits][0] == "d3"  # inside the window of 4, moved to the front
+    assert len(reranker.seen[0]) == 4
+    assert index.last_rerank_ms is not None and index.last_rerank_ms >= 0
+    assert hits[0].score == 1.0
+
+
+def test_rerank_never_promotes_a_chunk_outside_the_window(tmp_path):
+    docs = [md_doc(f"d{n}", f"filler {n}" + (" needle" if n == 5 else "")) for n in range(6)]
+    config = LabConfig(name="r", reranker="fake/keyword", rerank_candidates=3)
+
+    index = LabIndex.build(
+        config,
+        docs,
+        _ConstantEmbedder(),
+        EmbeddingCache(tmp_path / "e.sqlite"),
+        _KeywordReranker(),
+    )
+
+    assert "d5" not in [h.document for h in index.search("q", 3)]

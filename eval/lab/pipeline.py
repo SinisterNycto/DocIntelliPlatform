@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 from app.ingest.chunking import make_chunks
-from app.ports import Embedder
+from app.ports import Embedder, Reranker
 from app.rag.fusion import rrf_fuse
 
 from harness.dataset import Corpus, Item
@@ -36,6 +36,7 @@ class LabChunk:
     ordinal: int
     text: str
     embed_text: str
+    rerank_text: str  # what a cross-encoder reads: the text under its heading path
 
 
 class LabIndex:
@@ -45,11 +46,14 @@ class LabIndex:
         vectors: np.ndarray,
         embedder: Embedder,
         config: LabConfig,
+        reranker: Reranker | None = None,
     ):
         self.chunks = chunks
         self.vectors = vectors
         self.embedder = embedder
         self.config = config
+        self.reranker = reranker
+        self.last_rerank_ms: float | None = None  # of the latest search that reranked
         self._row = {c.chunk_id: i for i, c in enumerate(chunks)}
         self._bm25 = (
             Bm25Index({c.chunk_id: c.text for c in chunks}, config.lexical)
@@ -59,26 +63,42 @@ class LabIndex:
 
     @classmethod
     def build(
-        cls, config: LabConfig, docs: list[LabDoc], embedder: Embedder, cache: EmbeddingCache
+        cls,
+        config: LabConfig,
+        docs: list[LabDoc],
+        embedder: Embedder,
+        cache: EmbeddingCache,
+        reranker: Reranker | None = None,
     ) -> "LabIndex":
         chunks = _chunk(config, docs, embedder)
         raw = cache.embed_documents(embedder, [c.embed_text for c in chunks])
         matrix = np.asarray(raw, dtype=np.float32).reshape(len(chunks), -1)
         norms = np.linalg.norm(matrix, axis=1, keepdims=True)
-        return cls(chunks, matrix / np.where(norms == 0, 1.0, norms), embedder, config)
+        return cls(chunks, matrix / np.where(norms == 0, 1.0, norms), embedder, config, reranker)
 
-    def search(self, query: str, top_k: int) -> list[LabHit]:
+    def _retrieve(self, query: str, pool: int) -> list[tuple[int, float]]:
+        """(row, score) best first: dense, or dense and BM25 fused with RRF."""
         vector = np.asarray(self.embedder.embed_query(query), dtype=np.float32)
         vector = vector / (np.linalg.norm(vector) or 1.0)
         scores = self.vectors @ vector
         by_score = np.argsort(-scores, kind="stable")
         if self._bm25 is None:
-            return [self._hit(int(i), float(scores[i])) for i in by_score[:top_k]]
-        pool = max(self.config.candidates, top_k)
+            return [(int(i), float(scores[i])) for i in by_score[:pool]]
+        pool = max(self.config.candidates, pool)
         dense = [self.chunks[i].chunk_id for i in by_score[:pool]] if self.config.dense else []
         lexical = [chunk_id for chunk_id, _ in self._bm25.search(query, pool)]
-        fused = rrf_fuse([dense, lexical])[:top_k]
-        return [self._hit(self._row[chunk_id], score) for chunk_id, score in fused]
+        return [(self._row[chunk_id], score) for chunk_id, score in rrf_fuse([dense, lexical])]
+
+    def search(self, query: str, top_k: int) -> list[LabHit]:
+        window = max(self.config.rerank_candidates, top_k) if self.reranker else top_k
+        ranked = self._retrieve(query, window)[:window]
+        if self.reranker is not None:
+            start = time.perf_counter()
+            scores = self.reranker.rerank(query, [self.chunks[r].rerank_text for r, _ in ranked])
+            self.last_rerank_ms = (time.perf_counter() - start) * 1000
+            order = sorted(range(len(ranked)), key=lambda i: -scores[i])  # stable
+            ranked = [(ranked[i][0], scores[i]) for i in order]
+        return [self._hit(row, score) for row, score in ranked[:top_k]]
 
     def _hit(self, row: int, score: float) -> LabHit:
         chunk = self.chunks[row]
@@ -91,7 +111,7 @@ def _chunk(config: LabConfig, docs: list[LabDoc], embedder: Embedder) -> list[La
         if config.chunking == "legacy":
             for c in legacy_chunking.make_chunks(doc.extracted):
                 chunks.append(
-                    LabChunk(f"{doc.doc}:{c.ordinal}", doc.doc, c.ordinal, c.text, c.text)
+                    LabChunk(f"{doc.doc}:{c.ordinal}", doc.doc, c.ordinal, c.text, c.text, c.text)
                 )
             continue
         drafts = make_chunks(
@@ -104,7 +124,9 @@ def _chunk(config: LabConfig, docs: list[LabDoc], embedder: Embedder) -> list[La
         for d in drafts:
             embed_text = d.embed_text(config.embed_headings)
             chunks.append(
-                LabChunk(f"{doc.doc}:{d.ordinal}", doc.doc, d.ordinal, d.text, embed_text)
+                LabChunk(
+                    f"{doc.doc}:{d.ordinal}", doc.doc, d.ordinal, d.text, embed_text, d.embed_text()
+                )
             )
     return chunks
 
@@ -144,6 +166,7 @@ def run_config(
     load: Callable[[Corpus], list[LabDoc]],
     embedder: Embedder,
     cache: EmbeddingCache,
+    reranker: Reranker | None = None,
 ) -> LabResult:
     """Harness-shaped summary (see harness.report.summarize) plus extra metrics for one config.
 
@@ -152,8 +175,9 @@ def run_config(
     """
     records = []
     embed_ms: list[float] = []
+    rerank_ms: list[float] = []
     for corpus in corpora:
-        index = LabIndex.build(config, load(corpus), embedder, cache)
+        index = LabIndex.build(config, load(corpus), embedder, cache, reranker)
         for item in items:
             if item.corpus != corpus.name or item.type == "unanswerable":
                 continue
@@ -163,6 +187,11 @@ def run_config(
             start = time.perf_counter()
             hits = index.search(item.standalone, TOP_K)
             records.append(_record(item, hits, time.perf_counter() - start))
+            if index.last_rerank_ms is not None:
+                rerank_ms.append(index.last_rerank_ms)
     summary = summarize(records, {i.id: i for i in items}, corpora)
     extra = {"embed_query_p95_ms": percentile(embed_ms, 95)} if embed_ms else {}
+    if rerank_ms:
+        extra["rerank_p50_ms"] = percentile(rerank_ms, 50)
+        extra["rerank_p95_ms"] = percentile(rerank_ms, 95)
     return LabResult(summary, extra)
