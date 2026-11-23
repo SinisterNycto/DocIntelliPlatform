@@ -1,14 +1,18 @@
 """Builds the adapters behind the ports from settings. The single seam tests replace."""
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from functools import cache
+
+from pymongo.asynchronous.database import AsyncDatabase
 
 from app.adapters.embedder import HuggingFaceEmbedder
 from app.adapters.fetcher import HttpFetcher
 from app.adapters.llm import build_llm
+from app.adapters.mongo_search import MongoSearchIndex
 from app.adapters.pinecone_index import PineconeIndex, index_name_for
 from app.core.config import settings
-from app.ports import Embedder, Fetcher, LLMProvider, VectorIndex
+from app.ports import Embedder, Fetcher, LexicalIndex, LLMProvider, VectorIndex
 
 
 @dataclass
@@ -17,6 +21,8 @@ class Services:
     vectors: VectorIndex
     llm: LLMProvider
     fetcher: Fetcher
+    # Lexical search needs the request's database handle, so it is built per call.
+    lexical: Callable[[AsyncDatabase], LexicalIndex] = MongoSearchIndex
 
 
 def _build_embedder() -> Embedder:

@@ -126,6 +126,7 @@ def services(monkeypatch):
     from app import container
     from tests.fakes.embedder import HashEmbedder
     from tests.fakes.fetcher import DictFetcher
+    from tests.fakes.lexical import InMemoryBM25
     from tests.fakes.llm import ScriptedLLM
     from tests.fakes.vectors import InMemoryVectorIndex
 
@@ -134,6 +135,7 @@ def services(monkeypatch):
         vectors=InMemoryVectorIndex(),
         llm=ScriptedLLM(lambda messages: "scripted answer"),
         fetcher=DictFetcher(),
+        lexical=InMemoryBM25,
     )
     monkeypatch.setattr(container, "get_services", lambda: fakes)
     return fakes

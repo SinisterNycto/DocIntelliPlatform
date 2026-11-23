@@ -20,7 +20,7 @@ def test_run_config_records_match_harness_shape(tmp_path):
         item("u1", "c", "How do I bake sourdough bread?", None, None),
     ]
 
-    summary = run_config(
+    result = run_config(
         LabConfig(name="t"),
         items,
         [corpus("c", "timeouts", "pool", "ssl")],
@@ -29,12 +29,14 @@ def test_run_config_records_match_harness_shape(tmp_path):
         cache=EmbeddingCache(tmp_path / "e.sqlite"),
     )
 
+    summary = result.summary
     overall = summary["overall"]
     assert overall["n"] == 1  # the unanswerable question is skipped
     assert overall["recall@5"] == 1.0
     assert overall["mrr"] == 1.0
     assert overall["search_p50"] is not None
     assert summary["corpus:c"]["n"] == 1
+    assert result.extra["embed_query_p95_ms"] >= 0
 
 
 def test_structured_chunking_embeds_the_heading_path(tmp_path):
@@ -54,3 +56,38 @@ def test_structured_chunking_embeds_the_heading_path(tmp_path):
         EmbeddingCache(tmp_path / "f.sqlite"),
     )
     assert plain.embedded == ["Five seconds by default."]
+
+
+class _ConstantEmbedder(StubEmbedder):
+    """Every text gets the same vector: dense ranking is a tie, so lexical search decides."""
+
+    def _vector(self, text: str) -> list[float]:
+        return [1.0] + [0.0] * (self.dim - 1)
+
+
+def test_hybrid_lets_the_lexical_side_decide(tmp_path):
+    docs = [
+        md_doc("d0", "alpha"),
+        md_doc("d1", "beta"),
+        md_doc("d2", "max_keepalive_connections limits idle sockets"),
+    ]
+    cache = EmbeddingCache(tmp_path / "e.sqlite")
+    query = "max_keepalive_connections"
+
+    dense = LabIndex.build(LabConfig(name="d"), docs, _ConstantEmbedder(), cache)
+    hybrid = LabIndex.build(
+        LabConfig(name="h", lexical="standard"), docs, _ConstantEmbedder(), cache
+    )
+
+    assert dense.search(query, 1)[0].document == "d0"  # a tie: first chunk wins
+    assert hybrid.search(query, 1)[0].document == "d2"
+    assert hybrid.search("???", 1)[0].document == "d0"  # nothing to match: dense order stands
+
+
+def test_lexical_only_ignores_the_dense_side(tmp_path):
+    docs = [md_doc("d0", "alpha"), md_doc("d1", "max_keepalive_connections limits idle sockets")]
+    config = LabConfig(name="l", lexical="standard", dense=False)
+
+    index = LabIndex.build(config, docs, _ConstantEmbedder(), EmbeddingCache(tmp_path / "e.sqlite"))
+
+    assert [h.document for h in index.search("max_keepalive_connections", 5)] == ["d1"]

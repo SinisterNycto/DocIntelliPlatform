@@ -36,11 +36,13 @@ def cmd_sweep(args: argparse.Namespace) -> None:
     rows = []
     for config in SWEEPS[args.name]:
         embedder = embedders.setdefault(config.embedder, _embedder(config.embedder))
-        summary = run_config(
+        result = run_config(
             config, items, corpora, lambda c: load_docs(c, CACHE, MANIFEST.parent), embedder, cache
         )
-        rows.append({"config": config.model_dump(), "summary": summary})
-        o = summary["overall"]
+        rows.append(
+            {"config": config.model_dump(), "summary": result.summary, "extra": result.extra}
+        )
+        o = result.summary["overall"]
         print(f"{config.name}: R@5 {o['recall@5']:.3f} MRR {o['mrr']:.3f}", file=sys.stderr)
     RESULTS.mkdir(parents=True, exist_ok=True)
     (RESULTS / f"{args.name}.json").write_text(json.dumps(rows, indent=2) + "\n")

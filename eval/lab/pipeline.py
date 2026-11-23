@@ -7,10 +7,13 @@ from dataclasses import dataclass
 import numpy as np
 from app.ingest.chunking import make_chunks
 from app.ports import Embedder
+from app.rag.fusion import rrf_fuse
 
 from harness.dataset import Corpus, Item
+from harness.metrics import percentile
 from harness.report import summarize
 from lab import legacy_chunking
+from lab.bm25 import Bm25Index
 from lab.config import LabConfig
 from lab.corpus import LabDoc
 from lab.embeddings import EmbeddingCache
@@ -36,10 +39,23 @@ class LabChunk:
 
 
 class LabIndex:
-    def __init__(self, chunks: list[LabChunk], vectors: np.ndarray, embedder: Embedder):
+    def __init__(
+        self,
+        chunks: list[LabChunk],
+        vectors: np.ndarray,
+        embedder: Embedder,
+        config: LabConfig,
+    ):
         self.chunks = chunks
         self.vectors = vectors
         self.embedder = embedder
+        self.config = config
+        self._row = {c.chunk_id: i for i, c in enumerate(chunks)}
+        self._bm25 = (
+            Bm25Index({c.chunk_id: c.text for c in chunks}, config.lexical)
+            if config.lexical != "off"
+            else None
+        )
 
     @classmethod
     def build(
@@ -49,22 +65,24 @@ class LabIndex:
         raw = cache.embed_documents(embedder, [c.embed_text for c in chunks])
         matrix = np.asarray(raw, dtype=np.float32).reshape(len(chunks), -1)
         norms = np.linalg.norm(matrix, axis=1, keepdims=True)
-        return cls(chunks, matrix / np.where(norms == 0, 1.0, norms), embedder)
+        return cls(chunks, matrix / np.where(norms == 0, 1.0, norms), embedder, config)
 
     def search(self, query: str, top_k: int) -> list[LabHit]:
         vector = np.asarray(self.embedder.embed_query(query), dtype=np.float32)
         vector = vector / (np.linalg.norm(vector) or 1.0)
         scores = self.vectors @ vector
-        order = np.argsort(-scores)[:top_k]
-        return [
-            LabHit(
-                self.chunks[i].chunk_id,
-                self.chunks[i].document,
-                self.chunks[i].text,
-                float(scores[i]),
-            )
-            for i in order
-        ]
+        by_score = np.argsort(-scores, kind="stable")
+        if self._bm25 is None:
+            return [self._hit(int(i), float(scores[i])) for i in by_score[:top_k]]
+        pool = max(self.config.candidates, top_k)
+        dense = [self.chunks[i].chunk_id for i in by_score[:pool]] if self.config.dense else []
+        lexical = [chunk_id for chunk_id, _ in self._bm25.search(query, pool)]
+        fused = rrf_fuse([dense, lexical])[:top_k]
+        return [self._hit(self._row[chunk_id], score) for chunk_id, score in fused]
+
+    def _hit(self, row: int, score: float) -> LabHit:
+        chunk = self.chunks[row]
+        return LabHit(chunk.chunk_id, chunk.document, chunk.text, score)
 
 
 def _chunk(config: LabConfig, docs: list[LabDoc], embedder: Embedder) -> list[LabChunk]:
@@ -113,6 +131,12 @@ def _record(item: Item, hits: list[LabHit], latency_s: float) -> dict:
     }
 
 
+@dataclass(frozen=True)
+class LabResult:
+    summary: dict  # harness.report.summarize output
+    extra: dict[str, float]  # lab-only metrics (latencies of single stages, context size, ...)
+
+
 def run_config(
     config: LabConfig,
     items: list[Item],
@@ -120,19 +144,25 @@ def run_config(
     load: Callable[[Corpus], list[LabDoc]],
     embedder: Embedder,
     cache: EmbeddingCache,
-) -> dict:
-    """Harness-shaped summary (see harness.report.summarize) for one configuration.
+) -> LabResult:
+    """Harness-shaped summary (see harness.report.summarize) plus extra metrics for one config.
 
     Like a retrieval-only stack run: each answerable item's standalone question, top 10,
     unanswerable items skipped.
     """
     records = []
+    embed_ms: list[float] = []
     for corpus in corpora:
         index = LabIndex.build(config, load(corpus), embedder, cache)
         for item in items:
             if item.corpus != corpus.name or item.type == "unanswerable":
                 continue
             start = time.perf_counter()
+            embedder.embed_query(item.standalone)
+            embed_ms.append((time.perf_counter() - start) * 1000)
+            start = time.perf_counter()
             hits = index.search(item.standalone, TOP_K)
             records.append(_record(item, hits, time.perf_counter() - start))
-    return summarize(records, {i.id: i for i in items}, corpora)
+    summary = summarize(records, {i.id: i for i in items}, corpora)
+    extra = {"embed_query_p95_ms": percentile(embed_ms, 95)} if embed_ms else {}
+    return LabResult(summary, extra)

@@ -14,6 +14,10 @@ class Settings(BaseSettings):
     MONGODB_URI: str = "mongodb://mongodb:27017"
     # MongoDB with mongot (mongodb-atlas-local, Atlas): create the full-text search index.
     MONGOT_ENABLED: bool = False
+    # How chunks are found: "dense" (Pinecone only) or "hybrid" (dense plus mongot BM25, fused
+    # with reciprocal rank fusion; needs MONGOT_ENABLED). Candidates are taken from each side.
+    RETRIEVAL_MODE: Literal["dense", "hybrid"] = "dense"
+    RETRIEVAL_CANDIDATES: int = 40
     DATABASE_NAME: str = "docintelli"
     REDIS_URL: str = "redis://localhost:6379/0"
 
@@ -95,6 +99,12 @@ class Settings(BaseSettings):
                 "INGEST_STUCK_MINUTES must be longer than INGEST_TIME_LIMIT_S, or the reconciler "
                 "re-enqueues documents that are still being ingested"
             )
+        return self
+
+    @model_validator(mode="after")
+    def _hybrid_needs_mongot(self):
+        if self.RETRIEVAL_MODE == "hybrid" and not self.MONGOT_ENABLED:
+            raise ValueError("RETRIEVAL_MODE=hybrid needs MONGOT_ENABLED=true (mongot full-text)")
         return self
 
     @model_validator(mode="after")

@@ -22,7 +22,51 @@ def _chunking_grid() -> list[LabConfig]:
     return configs
 
 
+def _embedder_grid() -> list[LabConfig]:
+    """Phase 4 step 2: the registered embedders x chunk size, on the step 1 winner (structured,
+    no overlap, headings not embedded). A size above the model's limit is capped to it."""
+    models = {
+        "minilm-l6": ("sentence-transformers/all-MiniLM-L6-v2", (256,)),
+        "bge-small": ("BAAI/bge-small-en-v1.5", (256, 384, 512)),
+        "arctic-s": ("Snowflake/snowflake-arctic-embed-s", (256, 384, 512)),
+    }
+    return [
+        LabConfig(
+            name=f"{slug}-s{size}",
+            chunking="structured",
+            embedder=model,
+            chunk_tokens=size,
+            embed_headings=False,
+        )
+        for slug, (model, sizes) in models.items()
+        for size in sizes
+    ]
+
+
+# The configuration kept so far: the baseline each later sweep varies one step of. Updated after
+# every keep decision (see docs/superpowers/plans/2026-11-23-phase-4-retrieval.md).
+KEPT = LabConfig(name="kept", chunking="structured", chunk_tokens=256, embed_headings=False)
+
+
+def _hybrid_grid() -> list[LabConfig]:
+    """Phase 4 step 3: dense only, lexical only (diagnostic), and hybrid with each analyzer."""
+
+    def variant(name: str, **changes) -> LabConfig:
+        return KEPT.model_copy(update={"name": name, **changes})
+
+    return [
+        variant("dense"),
+        variant("bm25-standard-only", lexical="standard", dense=False),
+        variant("hybrid-standard", lexical="standard"),
+        variant("hybrid-identifier", lexical="identifier"),
+        variant("hybrid-standard-c20", lexical="standard", candidates=20),
+        variant("hybrid-identifier-c20", lexical="identifier", candidates=20),
+    ]
+
+
 SWEEPS: dict[str, list[LabConfig]] = {
     "baseline": [LabConfig(name="baseline")],
     "step1-chunking": _chunking_grid(),
+    "step2-embedder": _embedder_grid(),
+    "step3-hybrid": _hybrid_grid(),
 }

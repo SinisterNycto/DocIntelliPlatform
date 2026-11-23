@@ -16,3 +16,6 @@ class LabConfig(BaseModel):
     chunk_tokens: int = 256  # structured chunking only; capped by the embedder's limit
     overlap_tokens: int = 0
     embed_headings: bool = True
+    dense: bool = True  # False: lexical only (a diagnostic row, needs `lexical`)
+    lexical: Literal["off", "standard", "identifier"] = "off"
+    candidates: int = 40  # taken from each side before fusion (hybrid only)

@@ -40,3 +40,15 @@ def test_broker_does_not_redeliver_a_task_that_is_still_running():
     limit = celery_app.conf.task_time_limit
     assert celery_app.conf.broker_transport_options["visibility_timeout"] > limit
     assert celery_app.conf.result_backend_transport_options["visibility_timeout"] > limit
+
+
+def test_hybrid_retrieval_requires_mongot():
+    import pytest
+    from pydantic import ValidationError
+
+    from app.core.config import Settings
+
+    with pytest.raises(ValidationError, match="MONGOT_ENABLED"):
+        Settings(_env_file=None, RETRIEVAL_MODE="hybrid", MONGOT_ENABLED=False)
+    assert Settings(_env_file=None, RETRIEVAL_MODE="hybrid", MONGOT_ENABLED=True)
+    assert Settings(_env_file=None).RETRIEVAL_CANDIDATES == 40
