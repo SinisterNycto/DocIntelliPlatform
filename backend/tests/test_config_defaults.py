@@ -60,3 +60,9 @@ def test_reranker_is_off_by_default():
     defaults = Settings(_env_file=None)
     assert defaults.RERANKER_MODEL == ""
     assert defaults.RERANK_CANDIDATES == 30
+
+
+def test_condensation_defaults_to_the_llm_rewrite():
+    from app.core.config import Settings
+
+    assert Settings(_env_file=None).CONDENSE_STRATEGY == "llm"

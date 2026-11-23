@@ -25,6 +25,8 @@ class Settings(BaseSettings):
     # sides (0 = the chunks alone).
     CONTEXT_CHUNKS: int = 5
     NEIGHBOUR_RADIUS: int = 0
+    # How a follow-up question becomes a search query (app/rag/condense.py).
+    CONDENSE_STRATEGY: Literal["llm", "llm_full", "concat", "none"] = "llm"
     DATABASE_NAME: str = "docintelli"
     REDIS_URL: str = "redis://localhost:6379/0"
 
