@@ -4,7 +4,13 @@ from collections import defaultdict
 from statistics import mean
 
 from harness.dataset import Corpus, Item
-from harness.metrics import citation_precision, percentile, recall_at_k, reciprocal_rank
+from harness.metrics import (
+    chunk_citation_precision,
+    citation_precision,
+    percentile,
+    recall_at_k,
+    reciprocal_rank,
+)
 
 KS = (1, 3, 5, 10)
 CORRECTNESS_SCORE = {"correct": 1.0, "partial": 0.5, "incorrect": 0.0}
@@ -17,6 +23,8 @@ METRICS = (
     "refusal_accuracy",
     "false_refusal_rate",
     "citation_precision",
+    "citation_chunk_precision",
+    "grounded_rate",
 )
 DEFAULT_MODEL = "gemini-2.5-flash"  # what runs without a recorded model name
 LATENCIES = ("search", "chat")
@@ -66,6 +74,17 @@ def _item_values(record: dict, item: Item, doc_for) -> dict[str, float]:
                 precision = citation_precision(cited, {e.doc for e in item.evidence})
                 if precision is not None:
                     values["citation_precision"] = precision
+                if final.get("grounded") is not None:
+                    values["grounded_rate"] = float(final["grounded"])
+                    context_texts = [c["text"] for c in final["contexts"]]
+                    # A citation pointing outside the prompt's passages counts as a wrong one.
+                    cited = [
+                        context_texts[c["n"] - 1] if 1 <= c["n"] <= len(context_texts) else ""
+                        for c in final.get("citations") or []
+                    ]
+                    chunk_precision = chunk_citation_precision(cited, quotes)
+                    if chunk_precision is not None:
+                        values["citation_chunk_precision"] = chunk_precision
         else:
             values["refusal_accuracy"] = float(refused)
         claims = (judge.get("faithfulness") or {}).get("claims") or []
@@ -127,6 +146,8 @@ COLUMNS = (
     ("refusal_accuracy", "refusal acc"),
     ("false_refusal_rate", "false refusal"),
     ("citation_precision", "cite prec"),
+    ("citation_chunk_precision", "cite chunk prec"),
+    ("grounded_rate", "grounded"),
     ("search_p50", "search p50 s"),
     ("search_p95", "search p95 s"),
     ("chat_p50", "chat p50 s"),
@@ -227,9 +248,11 @@ def render_markdown(summary: dict, meta: dict, agreement: dict | None) -> str:
         )
     lines += [
         "- Citation precision is document-level: a cited source counts if its document holds "
-        "one of the item's evidence quotes. v1 lists the source of every retrieved chunk, "
-        "not only those the answer used, so this mostly measures retrieval; and a corpus "
-        "of one document (RFC 9110) scores 1.0 by construction.",
+        "one of the item's evidence quotes. Runs before phase 4 list the source of every "
+        "retrieved chunk instead of the cited sources, so they mostly measure retrieval; and a "
+        "corpus of one document (RFC 9110) scores 1.0 by construction. Chunk citation precision "
+        "(phase 4 runs) counts a cited chunk if its own text holds an evidence quote; grounded "
+        "is the share of non-refused answers with at least one valid citation.",
         "- Errored items (API failures or v1's apology answers) count only in `errors`.",
         "",
     ]

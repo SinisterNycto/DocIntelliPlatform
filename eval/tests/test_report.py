@@ -105,7 +105,7 @@ def test_markdown_has_caveats():
     assert "| overall |" in plain
     assert "judge not hand-checked" in plain
     assert "same model" in plain
-    assert "every retrieved chunk" in plain
+    assert "cited sources" in plain
     assert "17/20" in checked
     assert "0.71" in checked
 
@@ -165,3 +165,45 @@ def test_markdown_names_the_models_from_meta():
     assert "judge: gemini-y" in text_other
     assert "same model" not in text_other
     assert "different model" in text_other
+
+
+def test_grounded_rate_and_chunk_citation_precision():
+    one_right_one_wrong = make_record(
+        SINGLE,
+        ["alpha fact"],
+        contexts=["the alpha fact is here", FILLER],
+        citations=[{"n": 1}, {"n": 2}],
+        grounded=True,
+    )
+    uncited = make_record(
+        SINGLE, ["alpha fact"], contexts=["the alpha fact is here"], grounded=False
+    )
+    refused = make_record(WRONG_REFUSAL, [FILLER], refused=True, label="incorrect", grounded=False)
+
+    overall = summarize([one_right_one_wrong, uncited, refused], ITEMS, MANIFEST)["overall"]
+
+    assert overall["grounded_rate"] == 0.5  # the refusal is not counted
+    assert overall["citation_chunk_precision"] == 0.5  # only the first record cited anything
+
+
+def test_citations_outside_the_contexts_do_not_count_as_right():
+    rec = make_record(
+        SINGLE,
+        ["alpha fact"],
+        contexts=["the alpha fact is here"],
+        citations=[{"n": 1}, {"n": 7}],
+        grounded=True,
+    )
+
+    overall = summarize([rec], ITEMS, MANIFEST)["overall"]
+
+    assert overall["citation_chunk_precision"] == 0.5
+
+
+def test_older_records_without_a_grounded_flag_have_no_grounded_rate():
+    rec = make_record(SINGLE, ["alpha fact"])
+    del rec["turns"][0]["grounded"], rec["turns"][0]["citations"]
+
+    overall = summarize([rec], ITEMS, MANIFEST)["overall"]
+
+    assert overall["grounded_rate"] is None and overall["citation_chunk_precision"] is None

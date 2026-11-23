@@ -53,6 +53,8 @@ def make_record(
     search_latency=0.1,
     chat_latency=1.0,
     contexts=None,
+    citations=None,
+    grounded=None,
 ):
     results = [{"rank": n, "text": t, "source": {}} for n, t in enumerate(texts, start=1)]
     judge = {
@@ -70,6 +72,8 @@ def make_record(
                 "answer": "not found" if refused else "an answer",
                 "sources": list(sources),
                 "contexts": [{"text": t, "source": {}} for t in (contexts or texts[:5])],
+                "citations": list(citations or []),
+                "grounded": grounded,
                 "latency_s": chat_latency,
             }
         ],

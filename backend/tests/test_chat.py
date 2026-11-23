@@ -26,14 +26,14 @@ async def guide(db, services, project_id):
         uri="upload:guide.pdf",
         filename="guide.pdf",
     )
-    services.llm = ScriptedLLM(lambda messages: "Plain answer.")
+    services.llm = ScriptedLLM(lambda messages: "Plain answer [1].")
 
 
 async def test_chat_stores_structured_sources(client, db, project_id, guide):
     response = await client.post("/api/chat/", json={"project_id": project_id, "content": "q"})
 
     assert response.status_code == 200
-    assert response.json()["content"] == "Plain answer."
+    assert response.json()["content"] == "Plain answer [1]."
     assert response.json()["sources"] == SOURCES
     stored = await db.messages.find_one({"role": "assistant"})
     assert stored["sources"] == SOURCES
@@ -135,3 +135,23 @@ async def test_follow_up_sees_history_without_its_own_question(client, project_i
     assert [m.content for m in final if m.role == "user"] == ["q-first", "q-second"]
     condense_prompt = services.llm.calls[0][0].content
     assert condense_prompt.count("q-second") == 1  # only as the follow up, not in the history
+
+
+async def test_chat_persists_citations_and_grounded(client, db, project_id, guide):
+    response = await client.post("/api/chat/", json={"project_id": project_id, "content": "q"})
+
+    body = response.json()
+    assert body["grounded"] is True
+    assert [(c["n"], c["label"], c["page"]) for c in body["citations"]] == [
+        (1, "guide.pdf (page 2)", 2)
+    ]
+    stored = await db.messages.find_one({"role": "assistant"})
+    assert stored["grounded"] is True and stored["citations"] == body["citations"]
+
+
+async def test_v1_messages_load_without_citations(client, db, project_id):
+    await db.messages.insert_one({"project_id": project_id, "role": "assistant", "content": "old"})
+
+    response = await client.get(f"/api/chat/project/{project_id}")
+
+    assert response.json()[0]["citations"] == [] and response.json()[0]["grounded"] is None

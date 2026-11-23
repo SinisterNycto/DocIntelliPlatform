@@ -34,3 +34,12 @@ def citation_precision(cited_docs: list[str | None], evidence_docs: set[str]) ->
     if not cited_docs:
         return None
     return sum(1 for doc in cited_docs if doc in evidence_docs) / len(cited_docs)
+
+
+def chunk_citation_precision(cited_texts: list[str], evidence: list[str]) -> float | None:
+    """Fraction of cited chunks whose text holds an evidence quote; None when nothing was cited."""
+    if not cited_texts:
+        return None
+    return sum(1 for text in cited_texts if any(evidence_in(text, q) for q in evidence)) / len(
+        cited_texts
+    )

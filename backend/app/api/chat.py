@@ -59,6 +59,8 @@ async def send_message(
         role="assistant",
         content=result["answer"],
         sources=list(result["sources"]),
+        citations=list(result["citations"]),
+        grounded=result["grounded"],
     )
     result_insert = await db.messages.insert_one(
         assistant_msg.model_dump(by_alias=True, exclude_none=True)

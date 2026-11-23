@@ -88,6 +88,10 @@ class ChatMessageModel(BaseModel):
     role: str  # user, assistant
     content: str
     sources: list[dict[str, Any]] | None = []
+    # Validated inline [n] citations of an answer, and whether it is grounded (not a refusal,
+    # at least one citation). v1 messages have neither.
+    citations: list[dict[str, Any]] = []
+    grounded: bool | None = None
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)

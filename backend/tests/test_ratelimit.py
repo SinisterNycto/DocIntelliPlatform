@@ -15,7 +15,7 @@ def fake_rag(monkeypatch):
     from app.api import chat
 
     async def answer_question(db, services, project_id, question, chat_history):
-        return {"answer": "ok", "sources": [], "contexts": []}
+        return {"answer": "ok", "sources": [], "contexts": [], "citations": [], "grounded": False}
 
     monkeypatch.setattr(chat, "answer_question", answer_question)
 

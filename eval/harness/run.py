@@ -71,6 +71,8 @@ def run_item(
                     "answer": answer,
                     "sources": reply.get("sources") or [],
                     "contexts": reply.get("contexts") or [],
+                    "citations": reply.get("citations") or [],
+                    "grounded": reply.get("grounded"),
                     "latency_s": latency,
                 }
             )

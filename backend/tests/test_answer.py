@@ -45,7 +45,7 @@ async def test_answer_contains_no_html(db, services, docs):
 
 
 async def test_sources_are_structured(db, services, docs):
-    _llm(services, "Use cluster.fork().")
+    _llm(services, "Use cluster.fork() [1][2][3].")
 
     result = await answer_question(db, services, P, QUESTION, [])
 
@@ -224,3 +224,77 @@ def test_context_defaults():
 
     defaults = Settings(_env_file=None)
     assert (defaults.CONTEXT_CHUNKS, defaults.NEIGHBOUR_RADIUS) == (5, 0)
+
+
+async def test_cited_answer_is_grounded_with_citations_and_sources(db, services, docs):
+    _llm(services, "Use cluster.fork() [1]. Bogus [9].")
+
+    result = await answer_question(db, services, P, QUESTION, [])
+
+    assert result["answer"] == "Use cluster.fork() [1]. Bogus."  # the invalid [9] is gone
+    assert result["grounded"] is True
+    assert [c["n"] for c in result["citations"]] == [1]
+    assert set(result["citations"][0]) == {"n", "chunk_id", "document_id", "label", "url", "page"}
+    assert result["sources"] == [
+        {
+            "label": result["citations"][0]["label"],
+            "url": result["citations"][0]["url"],
+            "page": result["citations"][0]["page"],
+        }
+    ]
+
+
+async def test_uncited_answer_is_not_grounded_and_has_no_sources(db, services, docs):
+    _llm(services, "Use cluster.fork().")
+
+    result = await answer_question(db, services, P, QUESTION, [])
+
+    assert result["grounded"] is False
+    assert result["citations"] == [] and result["sources"] == []
+    assert result["answer"] == "Use cluster.fork()."
+
+
+async def test_refusal_is_not_grounded_even_with_a_stray_marker(db, services, docs):
+    _llm(services, f'"{answer.NOT_FOUND}" [1]')
+
+    result = await answer_question(db, services, P, QUESTION, [])
+
+    assert result["grounded"] is False
+    assert result["citations"] == [] and result["sources"] == []
+
+
+async def test_no_documents_reply_is_not_grounded(db, services):
+    result = await answer_question(db, services, P, QUESTION, [])
+
+    assert (result["grounded"], result["citations"]) == (False, [])
+
+
+async def test_history_markers_are_stripped_before_replay(db, services, docs):
+    llm = _llm(services, "standalone question", "answer")
+    history = [
+        {"role": "user", "content": "what is a worker?"},
+        {"role": "assistant", "content": "A process [2]. Started with cluster.fork() [1]."},
+    ]
+
+    await answer_question(db, services, P, QUESTION, history)
+
+    condense_prompt = llm.calls[0][0].content
+    replayed = llm.calls[1][2].content
+    assert "[2]" not in condense_prompt and "[1]" not in condense_prompt
+    assert replayed == "A process. Started with cluster.fork()."
+
+
+def test_prompt_asks_for_citations_and_context_names_the_section():
+    assert "square brackets" in answer.SYSTEM_PROMPT
+    chunk = RetrievedChunk(
+        chunk_id="c",
+        document_id="d",
+        text="body",
+        score=0.0,
+        source={"label": "guide", "url": None, "page": None},
+        heading_path=("Timeouts", 'Pool "limits"'),
+    )
+
+    context = build_context([chunk])
+
+    assert 'section="Timeouts &gt; Pool &quot;limits&quot;"' in context

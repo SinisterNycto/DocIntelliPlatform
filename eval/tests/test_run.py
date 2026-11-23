@@ -140,3 +140,21 @@ def test_no_pacing_by_default():
     list(run_items(make_client(api, []), [item("c-a"), item("c-b")], STATE, sleep=sleeps.append))
 
     assert sleeps == []
+
+
+def test_turns_record_citations_and_grounded():
+    cited = {
+        "content": "Five seconds [1].",
+        "sources": [],
+        "contexts": [],
+        "citations": [{"n": 1, "chunk_id": "c", "document_id": "d", "label": "l"}],
+        "grounded": True,
+    }
+    api = api_with((200, cited), (200, {"content": "plain", "sources": [], "contexts": []}))
+    client = make_client(api, [])
+
+    records = list(run_items(client, [item("a"), item("b")], STATE))
+    first, second = (r["turns"][0] for r in records)
+
+    assert first["citations"] == cited["citations"] and first["grounded"] is True
+    assert second["citations"] == [] and second["grounded"] is None  # an older API
