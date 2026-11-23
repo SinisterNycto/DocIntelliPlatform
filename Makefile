@@ -19,7 +19,7 @@ WITH_ENV := set -a; . ../backend/.env; set +a;
 # Offline retrieval lab (eval/lab): screens configurations; the stack run is the committed truth.
 SWEEP ?= baseline
 lab:
-	@cd eval && $(WITH_ENV) PYTHONPATH=../backend $(PY) -m lab sweep $(SWEEP)
+	@cd eval && $(WITH_ENV) PYTHONPATH=../backend $(PY) -m lab sweep $(SWEEP) $(ARGS)
 
 eval: eval-fetch eval-setup eval-run eval-judge eval-report
 

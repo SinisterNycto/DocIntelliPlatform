@@ -18,9 +18,10 @@ class Settings(BaseSettings):
     # with reciprocal rank fusion; needs MONGOT_ENABLED). Candidates are taken from each side.
     RETRIEVAL_MODE: Literal["dense", "hybrid"] = "dense"
     RETRIEVAL_CANDIDATES: int = 40
-    # Cross-encoder reranking of the first RERANK_CANDIDATES chunks; empty model name = off.
-    RERANKER_MODEL: str = ""
-    RERANK_CANDIDATES: int = 30
+    # Cross-encoder reranking of the first RERANK_CANDIDATES chunks (eval/results/lab/
+    # step4-rerank.json); an empty model name turns it off.
+    RERANKER_MODEL: str = "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    RERANK_CANDIDATES: int = 20
     # What the prompt holds: this many chunks, each widened by NEIGHBOUR_RADIUS chunks on both
     # sides (0 = the chunks alone).
     CONTEXT_CHUNKS: int = 5

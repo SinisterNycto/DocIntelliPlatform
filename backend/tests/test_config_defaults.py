@@ -54,12 +54,15 @@ def test_hybrid_retrieval_requires_mongot():
     assert Settings(_env_file=None).RETRIEVAL_CANDIDATES == 40
 
 
-def test_reranker_is_off_by_default():
-    from app.core.config import Settings
+def test_reranker_defaults_and_can_be_turned_off():
+    from app.container import _build_reranker
+    from app.core.config import Settings, settings
 
     defaults = Settings(_env_file=None)
-    assert defaults.RERANKER_MODEL == ""
-    assert defaults.RERANK_CANDIDATES == 30
+    assert defaults.RERANKER_MODEL == "cross-encoder/ms-marco-MiniLM-L-6-v2"
+    assert defaults.RERANK_CANDIDATES == 20
+    assert Settings(_env_file=None, RERANKER_MODEL="").RERANKER_MODEL == ""
+    assert _build_reranker().id == settings.RERANKER_MODEL
 
 
 def test_condensation_defaults_to_the_llm_rewrite():

@@ -12,7 +12,7 @@ from lab.corpus import load_docs
 from lab.embeddings import EmbeddingCache
 from lab.pipeline import run_config
 from lab.sweeps import KEPT, SWEEPS
-from lab.table import load_rows, render_table
+from lab.table import load_rows, merge_rows, render_table
 
 EVAL_DIR = Path(__file__).resolve().parent.parent
 DATASET = EVAL_DIR / "datasets" / "questions.jsonl"
@@ -73,6 +73,8 @@ def cmd_sweep(args: argparse.Namespace) -> None:
     rerankers: dict[str, object] = {}
     rows = []
     for config in SWEEPS[args.name]:
+        if args.only and args.only not in config.name:
+            continue
         embedder = embedders.setdefault(config.embedder, _embedder(config.embedder))
         reranker = (
             rerankers.setdefault(config.reranker, _reranker(config.reranker))
@@ -94,7 +96,10 @@ def cmd_sweep(args: argparse.Namespace) -> None:
         o = result.summary["overall"]
         print(f"{config.name}: R@5 {o['recall@5']:.3f} MRR {o['mrr']:.3f}", file=sys.stderr)
     RESULTS.mkdir(parents=True, exist_ok=True)
-    (RESULTS / f"{args.name}.json").write_text(json.dumps(rows, indent=2) + "\n")
+    path = RESULTS / f"{args.name}.json"
+    if args.only and path.exists():  # a partial run updates its rows and keeps the others
+        rows = merge_rows(json.loads(path.read_text()), rows)
+    path.write_text(json.dumps(rows, indent=2) + "\n")
     print(render_table(rows))
 
 
@@ -109,6 +114,7 @@ def main(argv: list[str] | None = None) -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     sweep = sub.add_parser("sweep", help="run a named sweep, write results/lab/<name>.json")
     sweep.add_argument("name")
+    sweep.add_argument("--only", help="run only configs whose name contains this text")
     sweep.set_defaults(func=cmd_sweep)
     sub.add_parser("condense", help="step 6: condensation strategies").set_defaults(
         func=cmd_condense

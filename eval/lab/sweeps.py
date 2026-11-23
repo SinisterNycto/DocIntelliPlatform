@@ -45,14 +45,23 @@ def _embedder_grid() -> list[LabConfig]:
 
 # The configuration kept so far: the baseline each later sweep varies one step of. Updated after
 # every keep decision (see docs/superpowers/plans/2026-11-23-phase-4-retrieval.md).
-KEPT = LabConfig(name="kept", chunking="structured", chunk_tokens=256, embed_headings=False)
+KEPT = LabConfig(
+    name="kept",
+    chunking="structured",
+    chunk_tokens=256,
+    embed_headings=False,
+    lexical="identifier",
+    reranker="cross-encoder/ms-marco-MiniLM-L-6-v2",
+    rerank_candidates=20,
+)
 
 
 def _hybrid_grid() -> list[LabConfig]:
     """Phase 4 step 3: dense only, lexical only (diagnostic), and hybrid with each analyzer."""
 
     def variant(name: str, **changes) -> LabConfig:
-        return KEPT.model_copy(update={"name": name, **changes})
+        update = {"name": name, "lexical": "off", "reranker": "", **changes}
+        return KEPT.model_copy(update=update)
 
     return [
         variant("dense"),
@@ -70,7 +79,7 @@ def _rerank_grid() -> list[LabConfig]:
         "ce-minilm": "cross-encoder/ms-marco-MiniLM-L-6-v2",
         "bge-rerank": "BAAI/bge-reranker-base",
     }
-    configs = [KEPT.model_copy(update={"name": "none"})]
+    configs = [KEPT.model_copy(update={"name": "none", "reranker": ""})]
     for slug, model in models.items():
         for window in (20, 30):
             update = {"name": f"{slug}-w{window}", "reranker": model, "rerank_candidates": window}

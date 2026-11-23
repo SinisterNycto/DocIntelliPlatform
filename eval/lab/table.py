@@ -31,3 +31,10 @@ def render_table(rows: list[dict]) -> str:
 
 def load_rows(results_dir: Path, name: str) -> list[dict]:
     return json.loads((results_dir / f"{name}.json").read_text())
+
+
+def merge_rows(existing: list[dict], new: list[dict]) -> list[dict]:
+    """`existing` with rows of the same config name replaced by `new`'s; new names appended."""
+    replacements = {row["config"]["name"]: row for row in new}
+    merged = [replacements.pop(row["config"]["name"], row) for row in existing]
+    return merged + list(replacements.values())
