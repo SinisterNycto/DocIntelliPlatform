@@ -13,17 +13,17 @@ RUN pip install --no-cache-dir --default-timeout=1000 -r requirements.txt
 RUN useradd -m -u 1000 app
 
 # Models are baked in so the worker never downloads them at ingest time (spike report §1):
-# docling's layout + table models, the embedder and the reranker (EMBEDDER_MODEL and
-# RERANKER_MODEL in app/core/config.py). Downloads are retried: the Hub link can drop.
+# docling's layout + table models and the embedder (kept as its own layer: it is large).
 ENV HF_HOME=/opt/hf DOCLING_ARTIFACTS_PATH=/opt/docling-models
 RUN docling-tools models download layout tableformer -o /opt/docling-models \
-    && for model in sentence-transformers/all-MiniLM-L6-v2 cross-encoder/ms-marco-MiniLM-L-6-v2; do \
-         for attempt in 1 2 3 4 5; do \
-           HF_HUB_DISABLE_XET=1 python -c "from huggingface_hub import snapshot_download; snapshot_download('$model')" && break; \
-           [ "$attempt" = 5 ] && exit 1; sleep 5; \
-         done; \
-       done \
+    && python -c "from huggingface_hub import snapshot_download; snapshot_download('sentence-transformers/all-MiniLM-L6-v2')" \
     && chown -R app:app /opt/hf /opt/docling-models
+# The reranker (RERANKER_MODEL in app/core/config.py). Retried: the Hub link can drop.
+RUN for attempt in 1 2 3 4 5; do \
+      HF_HUB_DISABLE_XET=1 python -c "from huggingface_hub import snapshot_download; snapshot_download('cross-encoder/ms-marco-MiniLM-L-6-v2')" && break; \
+      [ "$attempt" = 5 ] && exit 1; sleep 5; \
+    done \
+    && chown -R app:app /opt/hf
 # Upload volume mount point; a named volume inherits this ownership.
 RUN mkdir -p /data/uploads && chown app:app /data/uploads
 COPY --chown=app:app . .
