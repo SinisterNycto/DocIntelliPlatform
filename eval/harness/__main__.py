@@ -20,11 +20,21 @@ from harness.spotcheck import agreement, make_sheet
 EVAL_DIR = Path(__file__).resolve().parent.parent
 DATASET = EVAL_DIR / "datasets" / "questions.jsonl"
 MANIFEST = EVAL_DIR / "corpora" / "manifest.json"
-STATE = EVAL_DIR / ".state.json"
 CACHE = EVAL_DIR / ".cache"
 RESULTS = EVAL_DIR / "results"
 DEFAULT_API_URL = "http://localhost:8001"
 SEARCH_TOP_K = 10
+
+
+def state_path() -> Path:
+    """Where project ids are kept (EVAL_STATE_FILE, relative to eval/ unless absolute)."""
+    return EVAL_DIR / os.environ.get("EVAL_STATE_FILE", ".state.json")
+
+
+def project_suffix() -> str:
+    """Appended to the eval project names (EVAL_PROJECT_SUFFIX), so a new generation of eval
+    projects can sit beside the old ones."""
+    return os.environ.get("EVAL_PROJECT_SUFFIX", "")
 
 
 def _client() -> ApiClient:
@@ -51,11 +61,12 @@ def cmd_setup(_args: argparse.Namespace) -> None:
             _client(),
             load_manifest(MANIFEST),
             load_items(DATASET),
-            STATE,
+            state_path(),
             CACHE,
             MANIFEST.parent,
             # Must outlast the stack's INGEST_TIME_LIMIT_S (3600 in docker-compose.eval.yml).
             timeout_s=float(os.environ.get("EVAL_SETUP_TIMEOUT_S", "3900")),
+            project_suffix=project_suffix(),
         )
     except SetupError as exc:
         sys.exit(f"setup failed: {exc}")
@@ -63,14 +74,14 @@ def cmd_setup(_args: argparse.Namespace) -> None:
 
 
 def cmd_teardown(_args: argparse.Namespace) -> None:
-    teardown(_client(), STATE)
+    teardown(_client(), state_path())
     print("eval projects deleted")
 
 
 def cmd_run(args: argparse.Namespace) -> None:
-    if not STATE.exists():
-        sys.exit("no eval/.state.json: run `python -m harness setup` first")
-    state = json.loads(STATE.read_text())
+    if not state_path().exists():
+        sys.exit(f"no {state_path().name}: run `python -m harness setup` first")
+    state = json.loads(state_path().read_text())
     out_dir = RESULTS / args.label
     out_dir.mkdir(parents=True, exist_ok=True)
     raw_path, meta_path = out_dir / "raw.jsonl", out_dir / "meta.json"

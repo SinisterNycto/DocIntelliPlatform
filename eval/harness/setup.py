@@ -65,9 +65,10 @@ def _ingest_corpus(
     timeout_s: float,
     sleep: Callable[[float], None],
     clock: Callable[[], float],
+    project_name: str,
 ) -> str:
     paths = {d.doc: pdf_path(d, cache_dir, corpora_dir) for d in corpus.docs if d.kind == "pdf"}
-    project_id = client.create_project(f"eval-{corpus.name}")
+    project_id = client.create_project(project_name)
     on_created(project_id)
     for doc in corpus.docs:
         if doc.kind == "url":
@@ -95,7 +96,7 @@ def _ingest_corpus(
     # Vectors become queryable a little after the upsert; poll instead of sleeping blindly.
     _wait(
         lambda: bool(client.search(project_id, probe, 1)[0]),
-        lambda: f"search results in project eval-{corpus.name}",
+        lambda: f"search results in project {project_name}",
         poll_s,
         timeout_s,
         sleep,
@@ -117,6 +118,7 @@ def setup(
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
     log: Callable[[str], None] = print,
+    project_suffix: str = "",
 ) -> dict[str, str]:
     state: dict[str, str] = json.loads(state_path.read_text()) if state_path.exists() else {}
 
@@ -149,6 +151,7 @@ def setup(
             timeout_s,
             sleep,
             clock,
+            f"eval-{corpus.name}{project_suffix}",
         )
     return state
 

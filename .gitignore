@@ -21,6 +21,7 @@ backend/data/
 .pytest_cache/
 .superpowers/
 eval/.state.json
+eval/.state-*.json
 eval/.cache/
 
 # Frontend

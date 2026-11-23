@@ -239,3 +239,11 @@ def test_teardown_deletes_projects_and_state(tmp_path):
 
     assert len(api.calls("DELETE", r"/api/projects/p1")) == 1
     assert not state.exists()
+
+
+def test_setup_suffixes_project_names(tmp_path, corpora_dir):
+    api = ingest_api([docs("ready", "ready")], [[{"rank": 1, "text": "x"}]])
+
+    run_setup(api, tmp_path, corpora_dir, Clock(), project_suffix="-p4")
+
+    assert api.calls("POST", r"/api/projects/") == [{"name": "eval-c-p4"}]
