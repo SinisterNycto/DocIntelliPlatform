@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 
 from app.api.auth import get_current_user
 from app.api.deps import ensure_index_matches, get_owned_project, load_owned_project
+from app.api.responses import AcceptedResponse, IngestAccepted, errors
 from app.api.schemas import UrlIngestRequest
 from app.container import Services, get_services
 from app.core.config import settings
@@ -41,13 +42,18 @@ async def _check_document_quota(db, project_id: str, uri: str) -> None:
         raise HTTPException(status_code=403, detail="document limit reached")
 
 
-@router.get("/project/{project_id}", response_model=list[DocumentOut])
+@router.get("/project/{project_id}", response_model=list[DocumentOut], responses=errors(401, 404))
 async def list_documents(project: dict = Depends(get_owned_project), db=Depends(get_db)):
     cursor = db.documents.find({"project_id": str(project["_id"])}).sort("created_at", -1)
     return [DocumentOut.from_mongo(doc) async for doc in cursor]
 
 
-@router.post("/url", dependencies=[ingest_limit])
+@router.post(
+    "/url",
+    response_model=IngestAccepted,
+    responses=errors(401, 403, 404, 409, 422, 429),
+    dependencies=[ingest_limit],
+)
 async def ingest_url(
     body: UrlIngestRequest,
     user_id: str = Depends(get_current_user),
@@ -71,7 +77,12 @@ async def ingest_url(
     return {"message": "URL ingestion started", "document_id": doc_id, "version": version}
 
 
-@router.post("/upload", dependencies=[ingest_limit])
+@router.post(
+    "/upload",
+    response_model=IngestAccepted,
+    responses=errors(400, 401, 403, 404, 409, 413, 429),
+    dependencies=[ingest_limit],
+)
 async def upload_pdf(
     file: UploadFile = File(...),
     project: dict = Depends(get_owned_project),
@@ -133,7 +144,12 @@ async def _save_pdf(file: UploadFile, dest: anyio.Path, max_bytes: int) -> None:
         raise
 
 
-@router.delete("/{document_id}", status_code=202)
+@router.delete(
+    "/{document_id}",
+    status_code=202,
+    response_model=AcceptedResponse,
+    responses=errors(401, 404),
+)
 async def delete_document(
     document_id: str, user_id: str = Depends(get_current_user), db=Depends(get_db)
 ):
@@ -155,4 +171,4 @@ async def delete_document(
         {"$set": {"status": "deleting", "status_changed_at": now, "updated_at": now}},
     )
     await enqueue.enqueue_delete_document(document_id)
-    return {"message": "document deletion started"}
+    return AcceptedResponse(message="document deletion started")

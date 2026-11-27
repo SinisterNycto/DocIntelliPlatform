@@ -3,6 +3,7 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import UTC, datetime
 
 import jwt
 import pytest
@@ -83,8 +84,9 @@ async def get_projects(client, bearer: str):
 
 async def test_valid_token_returns_sub(client, db, use_jwks, key_a):
     use_jwks(FakeJWKS([key_a[1]]))
-    await db.projects.insert_one({"user_id": "user_123", "name": "mine"})
-    await db.projects.insert_one({"user_id": "someone_else", "name": "theirs"})
+    now = datetime.now(UTC)
+    await db.projects.insert_one({"user_id": "user_123", "name": "mine", "created_at": now})
+    await db.projects.insert_one({"user_id": "someone_else", "name": "theirs", "created_at": now})
 
     response = await get_projects(client, token(key_a[0], "kid-a"))
 

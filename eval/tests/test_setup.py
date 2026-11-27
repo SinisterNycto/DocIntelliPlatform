@@ -90,7 +90,7 @@ def ingest_api(document_states, search_states):
 
     return (
         FakeApi()
-        .route("POST", r"/api/projects/", (200, {"_id": "p1"}))
+        .route("POST", r"/api/projects/", (200, {"id": "p1"}))
         .route("POST", r"/api/documents/url", (200, {"document_id": "d0"}))
         .route("POST", r"/api/documents/upload", (200, {"document_id": "d1"}))
         .route("GET", r"/api/documents/project/p1", list_documents)

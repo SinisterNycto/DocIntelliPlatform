@@ -1,5 +1,5 @@
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from bson import ObjectId
 from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler
@@ -49,6 +49,28 @@ class ProjectModel(BaseModel):
     created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
 
     model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
+
+
+class ProjectOut(BaseModel):
+    """A project as the API returns it (`id`, never `_id`). Built from the Mongo row."""
+
+    id: str
+    name: str
+    description: str
+    status: Literal["active", "deleting"]
+    embedder_id: str | None = None
+    created_at: datetime
+
+    @classmethod
+    def from_mongo(cls, doc: dict) -> "ProjectOut":
+        return cls(
+            id=str(doc["_id"]),
+            name=doc["name"],
+            description=doc.get("description") or "",
+            status=doc.get("status") or "active",
+            embedder_id=doc.get("embedder_id"),
+            created_at=doc["created_at"],
+        )
 
 
 class DocumentOut(BaseModel):

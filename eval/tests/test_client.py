@@ -59,7 +59,7 @@ def test_4xx_raises_without_retry():
 def test_request_bodies():
     api = (
         FakeApi()
-        .route("POST", r"/api/projects/", (200, {"_id": "p9", "name": "eval-x"}))
+        .route("POST", r"/api/projects/", (200, {"id": "p9", "name": "eval-x"}))
         .route("POST", r"/api/documents/url", (200, {"document_id": "d1"}))
         .route("POST", r"/api/chat/", (200, {"content": "a", "sources": [], "contexts": []}))
         .route("DELETE", r"/api/chat/project/p9", (200, {"deleted": 0}))
@@ -93,3 +93,9 @@ def test_upload_pdf_sends_file(tmp_path):
     assert captured[0][0] == "p9"
     assert b'filename="handbook.pdf"' in captured[0][1]
     assert b"%PDF-1.4 test" in captured[0][1]
+
+
+def test_create_project_reads_id():
+    api = FakeApi().route("POST", r"/api/projects/", (200, {"id": "p1", "name": "n"}))
+
+    assert make_client(api, []).create_project("n") == "p1"

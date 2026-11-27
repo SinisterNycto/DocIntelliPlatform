@@ -13,7 +13,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-@router.post("/clerk")
+@router.post("/clerk", include_in_schema=False)
 async def clerk_webhook(
     request: Request,
     svix_id: str = Header(None, alias="svix-id"),

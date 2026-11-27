@@ -9,7 +9,8 @@ from app.core.models import ChatMessageModel, ChatReply
 from app.core.ratelimit import rate_limit
 from app.rag.answer import answer_question
 
-router = APIRouter()
+# Hidden from the schema: these v1 routes go when the thread-scoped chat replaces them (D25).
+router = APIRouter(include_in_schema=False)
 
 
 @router.get("/project/{project_id}", response_model=list[ChatMessageModel])

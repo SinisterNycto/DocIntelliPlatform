@@ -4,6 +4,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import chat, documents, projects, webhooks
+from app.api.openapi import install_openapi, operation_id
 from app.core.config import Settings
 from app.core.config import settings as default_settings
 from app.core.database import get_db, init_db
@@ -25,6 +26,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         description="API for ingesting docs, managing projects, and RAG chat.",
         version="1.0.0",
         lifespan=lifespan,
+        generate_unique_id_function=operation_id,
         docs_url="/docs" if public_docs else None,
         redoc_url="/redoc" if public_docs else None,
         openapi_url="/openapi.json" if public_docs else None,
@@ -35,7 +37,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         CORSMiddleware,
         allow_origins=settings.cors_origins,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+        allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
     app.add_middleware(RequestContextMiddleware)
@@ -46,10 +48,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(chat.router, prefix="/api/chat", tags=["chat"])
     app.include_router(webhooks.router, prefix="/api/webhooks", tags=["webhooks"])
 
-    @app.get("/")
+    @app.get("/", include_in_schema=False)
     def read_root():
         return {"message": "Welcome to the Documentation Intelligence Platform API"}
 
+    install_openapi(app, extra_models=())
     return app
 
 

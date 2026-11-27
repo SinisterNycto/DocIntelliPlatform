@@ -73,7 +73,7 @@ class ApiClient:
 
     def create_project(self, name: str) -> str:
         response, _ = self._request("POST", "/api/projects/", json={"name": name})
-        return response.json()["_id"]
+        return response.json()["id"]
 
     def delete_project(self, project_id: str) -> None:
         self._request("DELETE", f"/api/projects/{project_id}")

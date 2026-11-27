@@ -14,7 +14,11 @@ PY := $(VENV)/bin/python
 COMPOSE := BACKEND_PORT=8001 docker compose -p docintelli-eval -f docker-compose.yml -f docker-compose.eval.yml
 WITH_ENV := set -a; . ../backend/.env; set +a;
 
-.PHONY: lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
+.PHONY: openapi lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
+
+# Regenerate the committed API schema (backend/openapi.json); a test fails when it is stale.
+openapi:
+	cd backend && .venv/bin/python -m app.tools.dump_openapi > openapi.json
 
 # Offline retrieval lab (eval/lab): screens configurations; the stack run is the committed truth.
 SWEEP ?= baseline

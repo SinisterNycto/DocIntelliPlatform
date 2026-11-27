@@ -21,7 +21,7 @@ async def test_delete_document_api_hides_immediately(
     search = await client.post(f"/api/projects/{project_id}/search", json={"query": "retries"})
 
     assert response.status_code == 202
-    assert response.json() == {"message": "document deletion started"}
+    assert response.json() == {"status": "accepted", "message": "document deletion started"}
     assert (await db.documents.find_one({"_id": ObjectId(doc_id)}))["status"] == "deleting"
     assert celery_tasks.calls == [("delete_document", doc_id)]
     assert search.json()["results"] == []
