@@ -69,3 +69,37 @@ def test_condensation_defaults_to_the_llm_rewrite():
     from app.core.config import Settings
 
     assert Settings(_env_file=None).CONDENSE_STRATEGY == "llm"
+
+
+def test_document_quota_default_is_500():
+    from app.core.config import Settings
+
+    assert Settings(_env_file=None).MAX_DOCUMENTS_PER_PROJECT == 500
+
+
+def test_phase5_defaults():
+    from app.core.config import Settings
+
+    s = Settings(_env_file=None)
+    assert s.TRACE_TTL_DAYS == 30
+    assert s.HISTORY_MESSAGES == 10
+    assert s.MAX_THREADS_PER_PROJECT == 200
+    assert s.MAX_SOURCES_PER_PROJECT == 20
+    assert s.SOURCE_MAX_DOCUMENTS == 200
+    assert s.MAX_TEXT_UPLOAD_MB == 5
+    assert s.SYNC_DUE_INTERVAL_S == 900
+    assert s.CRAWL_DELAY_S == 1.0
+    assert s.CRAWL_MAX_DELAY_S == 10.0
+    assert s.SITEMAP_MAX_FILES == 50
+    assert s.SITEMAP_MAX_MB == 50
+    assert s.GIT_HOSTS == ["github.com", "gitlab.com"]
+    assert s.GIT_ARCHIVE_MAX_MB == 50
+    assert s.GIT_MAX_FILE_KB == 1024
+    assert s.GIT_MAX_MEMBERS == 50000
+
+
+def test_git_hosts_parse_from_a_comma_separated_value():
+    from app.core.config import Settings
+
+    s = Settings(_env_file=None, GIT_HOSTS="github.com, git.example.com ,")
+    assert s.GIT_HOSTS == ["github.com", "git.example.com"]

@@ -82,13 +82,39 @@ class Settings(BaseSettings):
     # PDFs on slow machines or links (the eval stack uses 3600).
     INGEST_TIME_LIMIT_S: int = 900
     MAX_PROJECTS_PER_USER: int = 20
-    MAX_DOCUMENTS_PER_PROJECT: int = 100
+    MAX_DOCUMENTS_PER_PROJECT: int = 500
+
+    # Chat threads (phase 5): messages replayed to the model as history, and threads per project.
+    HISTORY_MESSAGES: int = 10
+    MAX_THREADS_PER_PROJECT: int = 200
+    # Query traces expire after this many days (a TTL index on `query_traces.created_at`).
+    TRACE_TTL_DAYS: int = 30
+
+    # Sources (sitemaps, Git repositories): per project, and pages/files per source.
+    MAX_SOURCES_PER_PROJECT: int = 20
+    SOURCE_MAX_DOCUMENTS: int = 200
+    # Pasted or uploaded text documents.
+    MAX_TEXT_UPLOAD_MB: int = 5
+    # How often the scheduler looks for sources due for a re-sync.
+    SYNC_DUE_INTERVAL_S: int = 900
+    # Crawling: pause between page requests, and the largest robots.txt Crawl-delay honoured.
+    CRAWL_DELAY_S: float = 1.0
+    CRAWL_MAX_DELAY_S: float = 10.0
+    # Sitemaps: files followed per source, and the decompressed size cap of each.
+    SITEMAP_MAX_FILES: int = 50
+    SITEMAP_MAX_MB: int = 50
+    # Git sources: allowed hosts (comma-separated in the environment), archive download cap,
+    # per-file size cap, and the most archive members read.
+    GIT_HOSTS: Annotated[list[str], NoDecode] = ["github.com", "gitlab.com"]
+    GIT_ARCHIVE_MAX_MB: int = 50
+    GIT_MAX_FILE_KB: int = 1024
+    GIT_MAX_MEMBERS: int = 50000
 
     # Dev-only static bearer token for the eval harness (eval/). Never valid in production.
     EVAL_AUTH_TOKEN: str = ""
     EVAL_USER_ID: str = "eval-user"
 
-    @field_validator("CLERK_AUTHORIZED_PARTIES", "CORS_ORIGINS", mode="before")
+    @field_validator("CLERK_AUTHORIZED_PARTIES", "CORS_ORIGINS", "GIT_HOSTS", mode="before")
     @classmethod
     def _split_csv(cls, value):
         if isinstance(value, str):

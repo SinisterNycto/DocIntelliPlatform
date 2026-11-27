@@ -9,11 +9,14 @@ from app.core.config import Settings
 from app.core.config import settings as default_settings
 from app.core.database import get_db, init_db
 from app.core.middleware import RequestContextMiddleware, unhandled_exception_handler
+from app.core.migrations import migrate_v1_messages
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await init_db(get_db())
+    db = get_db()
+    await init_db(db)
+    await migrate_v1_messages(db)
     yield
 
 

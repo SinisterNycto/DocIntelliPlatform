@@ -41,6 +41,34 @@ async def init_db(db: AsyncDatabase) -> None:
     await db.chunks.create_index([("document_id", ASCENDING), ("version", ASCENDING)])
     await db.chunks.create_index([("project_id", ASCENDING)])
     await db.messages.create_index([("project_id", ASCENDING), ("created_at", ASCENDING)])
+    # Phase 5: threads, traces, sources.
+    await db.threads.create_index(
+        [
+            ("project_id", ASCENDING),
+            ("user_id", ASCENDING),
+            ("updated_at", DESCENDING),
+            ("_id", DESCENDING),
+        ]
+    )
+    await db.messages.create_index(
+        [("thread_id", ASCENDING), ("created_at", DESCENDING), ("_id", DESCENDING)]
+    )
+    await db.messages.create_index(
+        [("project_id", ASCENDING), ("feedback.at", DESCENDING), ("_id", DESCENDING)],
+        partialFilterExpression={"feedback.rating": {"$exists": True}},
+    )
+    await db.query_traces.create_index([("message_id", ASCENDING)], unique=True)
+    await db.query_traces.create_index([("project_id", ASCENDING), ("created_at", DESCENDING)])
+    # A TTL index must be single-field, hence a second index on created_at alone.
+    await db.query_traces.create_index(
+        [("created_at", ASCENDING)], expireAfterSeconds=settings.TRACE_TTL_DAYS * 86400
+    )
+    await db.sources.create_index([("project_id", ASCENDING), ("created_at", DESCENDING)])
+    await db.sources.create_index([("project_id", ASCENDING), ("key", ASCENDING)], unique=True)
+    await db.sources.create_index([("sync.status", ASCENDING), ("sync.next_sync_at", ASCENDING)])
+    await db.documents.create_index(
+        [("source_id", ASCENDING)], partialFilterExpression={"source_id": {"$type": "string"}}
+    )
     if settings.MONGOT_ENABLED:
         await _ensure_search_index(db)
 

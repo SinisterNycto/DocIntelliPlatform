@@ -59,10 +59,12 @@ def delete_document_data(
 def delete_project_data(
     db: Database, vectors: VectorIndex, project_id: str, upload_dir: str | None = None
 ) -> None:
-    """Delete a project's documents, namespace, messages and the project row. Safe to repeat."""
+    """Delete a project's documents, namespace, threads, messages, traces, sources and the project
+    row. Safe to repeat."""
     for doc in db.documents.find({"project_id": project_id}, {"_id": 1}):
         delete_document_data(db, vectors, str(doc["_id"]), upload_dir)
     vectors.delete_namespace(project_id)
     db.chunks.delete_many({"project_id": project_id})
-    db.messages.delete_many({"project_id": project_id})
+    for collection in (db.messages, db.threads, db.query_traces, db.sources):
+        collection.delete_many({"project_id": project_id})
     db.projects.delete_one({"_id": ObjectId(project_id)})

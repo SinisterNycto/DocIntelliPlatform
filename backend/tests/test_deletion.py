@@ -73,6 +73,19 @@ def test_delete_project_removes_everything(sync_db, services, page):
     assert pid not in services.vectors.list_namespaces()
 
 
+def test_delete_project_removes_threads_traces_sources(sync_db, services):
+    pid = str(ObjectId())
+    sync_db.projects.insert_one({"_id": ObjectId(pid), "user_id": "u", "status": "deleting"})
+    for coll in (sync_db.threads, sync_db.query_traces, sync_db.sources):
+        coll.insert_one({"project_id": pid})
+        coll.insert_one({"project_id": "other"})
+
+    delete_project_data(sync_db, services.vectors, pid)
+
+    for coll in (sync_db.threads, sync_db.query_traces, sync_db.sources):
+        assert [d["project_id"] for d in coll.find()] == ["other"]
+
+
 def _uploads(tmp_path, *doc_ids_and_versions):
     for doc_id, version in doc_ids_and_versions:
         (tmp_path / f"{doc_id}-v{version}.pdf").write_bytes(b"%PDF-1.4\n")

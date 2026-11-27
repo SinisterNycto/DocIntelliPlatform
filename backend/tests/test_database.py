@@ -49,3 +49,51 @@ async def test_document_uri_is_unique_per_project_but_legacy_rows_are_fine(db):
     with pytest.raises(DuplicateKeyError):
         await db.documents.insert_one({"project_id": "p1", "uri": "https://x.dev/a"})
     assert "study_notes" not in await db.list_collection_names()
+
+
+async def _keys(coll):
+    return {name: info for name, info in (await coll.index_information()).items()}
+
+
+def _by_key(indexes, key):
+    matches = [i for i in indexes.values() if list(i["key"]) == key]
+    assert matches, f"no index on {key}"
+    return matches[0]
+
+
+async def test_init_db_creates_phase5_indexes(db):
+    threads = await _keys(db.threads)
+    assert _by_key(threads, [("project_id", 1), ("user_id", 1), ("updated_at", -1), ("_id", -1)])
+
+    messages = await _keys(db.messages)
+    assert _by_key(messages, [("thread_id", 1), ("created_at", -1), ("_id", -1)])
+    assert _by_key(messages, [("project_id", 1), ("created_at", 1)])
+    feedback = _by_key(messages, [("project_id", 1), ("feedback.at", -1), ("_id", -1)])
+    assert feedback["partialFilterExpression"] == {"feedback.rating": {"$exists": True}}
+
+    traces = await _keys(db.query_traces)
+    assert _by_key(traces, [("message_id", 1)])["unique"] is True
+    assert _by_key(traces, [("project_id", 1), ("created_at", -1)])
+    assert _by_key(traces, [("created_at", 1)])["expireAfterSeconds"] == 2592000
+
+    sources = await _keys(db.sources)
+    assert _by_key(sources, [("project_id", 1), ("created_at", -1)])
+    assert _by_key(sources, [("project_id", 1), ("key", 1)])["unique"] is True
+    assert _by_key(sources, [("sync.status", 1), ("sync.next_sync_at", 1)])
+
+    documents = await _keys(db.documents)
+    by_source = _by_key(documents, [("source_id", 1)])
+    assert by_source["partialFilterExpression"] == {"source_id": {"$type": "string"}}
+
+
+async def test_init_db_is_idempotent(db):
+    await database.init_db(db)
+    before = {
+        c: set(await _keys(db[c]))
+        for c in ("threads", "messages", "query_traces", "sources", "documents")
+    }
+
+    await database.init_db(db)  # a second start changes nothing and does not raise
+
+    after = {c: set(await _keys(db[c])) for c in before}
+    assert before == after
