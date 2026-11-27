@@ -19,13 +19,6 @@ class UrlIngestRequest(BaseModel):
     url: Annotated[AnyHttpUrl, UrlConstraints(max_length=2048)]
 
 
-class ChatRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
-    project_id: str
-    content: str = Field(min_length=1, max_length=4000)
-
-
 class SearchRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 

@@ -1,7 +1,8 @@
 """HTTP client for the DocIntelli API, with the retry policy the eval needs."""
 
+import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 import httpx
@@ -99,10 +100,109 @@ class ApiClient:
         response, latency = self._request("POST", f"/api/projects/{project_id}/search", json=body)
         return response.json()["results"], latency
 
-    def chat(self, project_id: str, content: str) -> tuple[dict, float]:
-        body = {"project_id": project_id, "content": content}
-        response, latency = self._request("POST", "/api/chat/", json=body)
-        return response.json(), latency
+    def create_thread(self, project_id: str) -> str:
+        response, _ = self._request("POST", f"/api/projects/{project_id}/threads", json={})
+        return response.json()["id"]
 
-    def clear_chat(self, project_id: str) -> None:
-        self._request("DELETE", f"/api/chat/project/{project_id}")
+    def delete_thread(self, thread_id: str) -> None:
+        self._request("DELETE", f"/api/threads/{thread_id}")
+
+    def send_message(self, thread_id: str, content: str) -> tuple[dict, float, float | None]:
+        """Ask one question in a thread and read the answer stream to its end.
+
+        Returns (reply, latency_s, ttft_s): latency runs from the request to the last event,
+        ttft from the request to the first `token` event (None when no token arrived).
+        The retry policy applies to the response *before* the stream starts (429, 5xx, network
+        errors); a stream that breaks half way raises, because asking again would store a
+        second question in the thread.
+        """
+        path = f"/api/threads/{thread_id}/messages"
+        deadline = self._clock() + RATE_LIMIT_BUDGET_S
+        failures = 0
+        while True:
+            started = self._clock()
+            try:
+                with self._http.stream("POST", path, json={"content": content}) as response:
+                    if response.status_code < 400:
+                        return self._read_stream(response, started)
+                    response.read()
+                    if response.status_code == 429 and self._clock() < deadline:
+                        retry_after = float(response.headers.get("Retry-After", "5"))
+                        self._sleep(min(retry_after, MAX_RETRY_AFTER_S))
+                        continue
+                    error = ApiError(response.status_code, response.text)
+                    if response.status_code < 500:
+                        raise error
+            except httpx.TransportError as exc:
+                error = ApiError(0, f"{type(exc).__name__}: {exc}")
+
+            if failures >= len(BACKOFF_S):
+                raise error
+            self._sleep(BACKOFF_S[failures])
+            failures += 1
+
+    def _read_stream(
+        self, response: httpx.Response, started: float
+    ) -> tuple[dict, float, float | None]:
+        tokens: list[str] = []
+        retrieval: dict = {}
+        citations: dict | None = None
+        done: dict = {}
+        error: dict | None = None
+        ttft: float | None = None
+        try:
+            for name, data in _events(response.iter_lines()):
+                if name == "token":
+                    if ttft is None:
+                        ttft = self._clock() - started
+                    tokens.append(data.get("text", ""))
+                elif name == "retrieval":
+                    retrieval = data
+                elif name == "citations":
+                    citations = data
+                elif name == "done":
+                    done = data
+                elif name == "error":
+                    error = data
+        except httpx.TransportError as exc:
+            raise ApiError(0, f"stream broke: {type(exc).__name__}: {exc}") from exc
+        latency = self._clock() - started
+
+        reply = {
+            "content": citations["content"] if citations else "".join(tokens),
+            "citations": citations["citations"] if citations else [],
+            "grounded": done.get("grounded"),
+            "contexts": [
+                {
+                    "text": p["text"],
+                    "source": {"label": p["label"], "url": p.get("url"), "page": p.get("page")},
+                }
+                for p in retrieval.get("passages", [])
+            ],
+            "query": retrieval.get("query"),
+            "message_id": done.get("message_id") or retrieval.get("message_id"),
+            "error": error,
+        }
+        return reply, latency, ttft
+
+
+def _events(lines: Iterable[str]) -> Iterator[tuple[str, dict]]:
+    """Server-sent events as (name, JSON data); `:` comment lines (keepalives) are skipped."""
+    name: str | None = None
+    data: list[str] = []
+    for line in lines:
+        if not line:
+            if name is not None and data:
+                yield name, json.loads("\n".join(data))
+            name, data = None, []
+        elif line.startswith(":"):
+            continue
+        else:
+            field, _, value = line.partition(":")
+            value = value.removeprefix(" ")
+            if field == "event":
+                name = value
+            elif field == "data":
+                data.append(value)
+    if name is not None and data:  # a final event the server did not terminate
+        yield name, json.loads("\n".join(data))

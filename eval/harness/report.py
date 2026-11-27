@@ -27,7 +27,7 @@ METRICS = (
     "grounded_rate",
 )
 DEFAULT_MODEL = "gemini-2.5-flash"  # what runs without a recorded model name
-LATENCIES = ("search", "chat")
+LATENCIES = ("search", "chat", "ttft")
 
 
 def _doc_index(manifest: list[Corpus]):
@@ -110,7 +110,10 @@ def summarize(records: list[dict], items: dict[str, Item], manifest: list[Corpus
         values = _item_values(record, item, doc_for)
         latencies = {"search": record["search"]["latency_s"]}
         if record["turns"]:
-            latencies["chat"] = record["turns"][-1]["latency_s"]
+            final = record["turns"][-1]
+            latencies["chat"] = final["latency_s"]
+            if final.get("ttft_s") is not None:
+                latencies["ttft"] = final["ttft_s"]
         for name in names:
             for key, value in values.items():
                 groups[name]["values"][key].append(value)
@@ -152,6 +155,8 @@ COLUMNS = (
     ("search_p95", "search p95 s"),
     ("chat_p50", "chat p50 s"),
     ("chat_p95", "chat p95 s"),
+    ("ttft_p50", "ttft p50 s"),
+    ("ttft_p95", "ttft p95 s"),
 )
 
 

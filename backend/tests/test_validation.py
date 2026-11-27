@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 from bson import ObjectId
 
@@ -10,11 +12,26 @@ async def own_project(db, login):
     return str(project_id)
 
 
-async def test_chat_content_too_long_422(client, own_project):
-    response = await client.post(
-        "/api/chat/", json={"project_id": own_project, "content": "x" * 4001}
+@pytest.mark.parametrize("content", ["x" * 4001, "", "   "])
+async def test_message_content_bad_length_422(client, db, own_project, content):
+    now = datetime.now(UTC)
+    thread = await db.threads.insert_one(
+        {
+            "project_id": own_project,
+            "user_id": "user_a",
+            "title": "t",
+            "title_set": True,
+            "created_at": now,
+            "updated_at": now,
+        }
     )
+
+    response = await client.post(
+        f"/api/threads/{thread.inserted_id}/messages", json={"content": content}
+    )
+
     assert response.status_code == 422
+    assert await db.messages.count_documents({}) == 0
 
 
 @pytest.mark.parametrize("name", ["", "   ", "x" * 101])

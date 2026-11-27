@@ -51,7 +51,61 @@ class FakeApi:
     def _response(reply: Reply) -> httpx.Response:
         status, payload, *rest = reply
         headers = rest[0] if rest else {}
+        if payload is None:
+            return httpx.Response(status, headers=headers)
+        if isinstance(payload, bytes):  # a server-sent events body
+            return httpx.Response(
+                status, content=payload, headers={"content-type": "text/event-stream", **headers}
+            )
         return httpx.Response(status, json=payload, headers=headers)
 
     def transport(self) -> httpx.MockTransport:
         return httpx.MockTransport(self)
+
+
+def sse_body(*events: tuple[str, object]) -> bytes:
+    """A `text/event-stream` body, framed like the API's (CRLF line ends, a keepalive comment)."""
+    parts = [": keepalive\r\n\r\n"]
+    for name, data in events:
+        parts.append(f"event: {name}\r\ndata: {json.dumps(data)}\r\n\r\n")
+    return "".join(parts).encode()
+
+
+def sse_reply(*events: tuple[str, object]) -> Reply:
+    return 200, sse_body(*events)
+
+
+PASSAGE = {
+    "n": 1,
+    "chunk_id": "c1",
+    "document_id": "d1",
+    "label": "a.pdf (page 1)",
+    "url": None,
+    "page": 1,
+    "heading_path": [],
+    "text": "chunk",
+}
+CITATION = {k: PASSAGE[k] for k in ("n", "chunk_id", "document_id", "label", "url", "page")}
+
+
+def answer_events(
+    text: str = "Five seconds [1].", *, passages=(PASSAGE,), citations=(CITATION,), grounded=True
+) -> list[tuple[str, object]]:
+    """The five event kinds of a stored answer, in the order the API sends them."""
+    midpoint = len(text) // 2
+    return [
+        (
+            "retrieval",
+            {
+                "thread_id": "t1",
+                "user_message_id": "m1",
+                "message_id": "m2",
+                "query": "standalone question",
+                "passages": list(passages),
+            },
+        ),
+        ("token", {"text": text[:midpoint]}),
+        ("token", {"text": text[midpoint:]}),
+        ("citations", {"content": text, "citations": list(citations)}),
+        ("done", {"message_id": "m2", "grounded": grounded, "refused": False}),
+    ]

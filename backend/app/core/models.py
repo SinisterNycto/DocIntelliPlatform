@@ -102,29 +102,3 @@ class DocumentOut(BaseModel):
             chunk_count=doc.get("chunk_count") or 0,
             created_at=doc["created_at"],
         )
-
-
-class ChatMessageModel(BaseModel):
-    id: PyObjectId | None = Field(alias="_id", default=None)
-    project_id: str
-    role: str  # user, assistant
-    content: str
-    sources: list[dict[str, Any]] | None = []
-    # Validated inline [n] citations of an answer, and whether it is grounded (not a refusal,
-    # at least one citation). v1 messages have neither.
-    citations: list[dict[str, Any]] = []
-    grounded: bool | None = None
-    created_at: datetime = Field(default_factory=lambda: datetime.now(UTC))
-
-    model_config = ConfigDict(populate_by_name=True, arbitrary_types_allowed=True)
-
-
-class ContextChunk(BaseModel):
-    text: str
-    source: dict[str, Any]
-
-
-class ChatReply(ChatMessageModel):
-    """An assistant message plus the chunks that were in its prompt (returned, never stored)."""
-
-    contexts: list[ContextChunk] = []

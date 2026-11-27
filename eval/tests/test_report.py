@@ -207,3 +207,26 @@ def test_older_records_without_a_grounded_flag_have_no_grounded_rate():
     overall = summarize([rec], ITEMS, MANIFEST)["overall"]
 
     assert overall["grounded_rate"] is None and overall["citation_chunk_precision"] is None
+
+
+def test_report_has_ttft():
+    recs = [
+        make_record(SINGLE, ["alpha fact"], chat_latency=2.0, ttft=0.5),
+        make_record(WRONG_REFUSAL, [FILLER], refused=True, chat_latency=4.0, ttft=1.5),
+    ]
+
+    summary = summarize(recs, ITEMS, MANIFEST)
+    overall = summary["overall"]
+    markdown = render_markdown(summary, {"label": "x"}, None)
+
+    assert overall["ttft_p50"] == 0.5  # nearest rank
+    assert overall["ttft_p95"] == 1.5
+    assert "ttft p50 s" in markdown and "ttft p95 s" in markdown
+
+
+def test_ttft_is_empty_for_older_records_and_retrieval_only_runs():
+    overall = summarize(records(), ITEMS, MANIFEST)["overall"]  # no ttft_s in these turns
+
+    assert overall["ttft_p50"] is None and overall["ttft_p95"] is None
+    markdown = render_markdown({"overall": overall}, {"label": "x", "retrieval_only": True}, None)
+    assert "ttft" not in markdown

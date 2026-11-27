@@ -1,9 +1,10 @@
 import pytest
 
 from harness.client import ApiClient, ApiError
-from tests.fake_api import FakeApi
+from tests.fake_api import FakeApi, answer_events, sse_reply
 
 SEARCH = r"/api/projects/p1/search"
+MESSAGES = r"/api/threads/t1/messages"
 
 
 def make_client(api: FakeApi, sleeps: list[float]) -> ApiClient:
@@ -61,21 +62,25 @@ def test_request_bodies():
         FakeApi()
         .route("POST", r"/api/projects/", (200, {"id": "p9", "name": "eval-x"}))
         .route("POST", r"/api/documents/url", (200, {"document_id": "d1"}))
-        .route("POST", r"/api/chat/", (200, {"content": "a", "sources": [], "contexts": []}))
-        .route("DELETE", r"/api/chat/project/p9", (200, {"deleted": 0}))
+        .route("POST", r"/api/projects/p9/threads", (201, {"id": "t9", "title": "New chat"}))
+        .route("POST", r"/api/threads/t9/messages", sse_reply(*answer_events("a [1]")))
+        .route("DELETE", r"/api/threads/t9", (204, None))
     )
     client = make_client(api, [])
 
     assert client.create_project("eval-x") == "p9"
     assert client.ingest_url("p9", "https://x.dev/a.md") == "d1"
-    reply, _ = client.chat("p9", "hello")
-    client.clear_chat("p9")
+    thread_id = client.create_thread("p9")
+    reply, _, _ = client.send_message(thread_id, "hello")
+    client.delete_thread(thread_id)
 
+    assert thread_id == "t9"
     assert api.calls("POST", r"/api/documents/url") == [
         {"project_id": "p9", "url": "https://x.dev/a.md"}
     ]
-    assert api.calls("POST", r"/api/chat/") == [{"project_id": "p9", "content": "hello"}]
-    assert reply["content"] == "a"
+    assert api.calls("POST", r"/api/threads/t9/messages") == [{"content": "hello"}]
+    assert api.calls("DELETE", r"/api/threads/t9") == [None]
+    assert reply["content"] == "a [1]"
 
 
 def test_upload_pdf_sends_file(tmp_path):
@@ -99,3 +104,107 @@ def test_create_project_reads_id():
     api = FakeApi().route("POST", r"/api/projects/", (200, {"id": "p1", "name": "n"}))
 
     assert make_client(api, []).create_project("n") == "p1"
+
+
+def test_send_message_parses_stream():
+    api = FakeApi().route("POST", MESSAGES, sse_reply(*answer_events("Five seconds [1].")))
+    # each clock read advances 1 s: the request starts at 1, the first token is read at 4
+    ticks = iter(range(1, 100))
+    client = ApiClient(
+        "http://api.test",
+        "t" * 40,
+        transport=api.transport(),
+        sleep=lambda _s: None,
+        clock=lambda: float(next(ticks)),
+    )
+
+    reply, latency, ttft = client.send_message("t1", "how long?")
+
+    assert reply == {
+        "content": "Five seconds [1].",
+        "citations": [
+            {
+                "n": 1,
+                "chunk_id": "c1",
+                "document_id": "d1",
+                "label": "a.pdf (page 1)",
+                "url": None,
+                "page": 1,
+            }
+        ],
+        "grounded": True,
+        "contexts": [
+            {"text": "chunk", "source": {"label": "a.pdf (page 1)", "url": None, "page": 1}}
+        ],
+        "query": "standalone question",
+        "message_id": "m2",
+        "error": None,
+    }
+    assert ttft is not None and 0 < ttft < latency
+
+
+def test_send_message_content_falls_back_to_tokens_without_citations_event():
+    events = [e for e in answer_events("partial text") if e[0] in ("retrieval", "token")]
+    api = FakeApi().route("POST", MESSAGES, sse_reply(*events))
+
+    reply, _, _ = make_client(api, []).send_message("t1", "q")
+
+    assert reply["content"] == "partial text"
+    assert reply["citations"] == [] and reply["grounded"] is None
+
+
+def test_send_message_error_event():
+    error = {"code": "llm_timeout", "message": "the model took too long", "message_id": "m2"}
+    events = [e for e in answer_events("Half an ans") if e[0] in ("retrieval", "token")]
+    api = FakeApi().route("POST", MESSAGES, sse_reply(*events, ("error", error)))
+
+    reply, latency, ttft = make_client(api, []).send_message("t1", "q")
+
+    assert reply["error"] == error
+    assert reply["content"] == "Half an ans"  # what was streamed before the failure
+    assert reply["grounded"] is None
+    assert ttft is not None and latency >= ttft
+
+
+def test_send_message_without_tokens_has_no_ttft():
+    events = [e for e in answer_events("") if e[0] != "token"]
+    api = FakeApi().route("POST", MESSAGES, sse_reply(*events))
+
+    _, _, ttft = make_client(api, []).send_message("t1", "q")
+
+    assert ttft is None
+
+
+def test_send_message_429_before_stream_is_retried():
+    api = FakeApi().queue("POST", MESSAGES, (429, {"detail": "rate limit"}, {"Retry-After": "7"}))
+    api.route("POST", MESSAGES, sse_reply(*answer_events()))
+    sleeps: list[float] = []
+
+    reply, _, _ = make_client(api, sleeps).send_message("t1", "q")
+
+    assert sleeps == [7]
+    assert reply["content"] == "Five seconds [1]."
+    assert len(api.calls("POST", MESSAGES)) == 2
+
+
+def test_send_message_5xx_before_stream_is_retried_then_raises():
+    api = FakeApi().route("POST", MESSAGES, (500, {"detail": "boom"}))
+    sleeps: list[float] = []
+
+    with pytest.raises(ApiError) as exc:
+        make_client(api, sleeps).send_message("t1", "q")
+
+    assert exc.value.status == 500
+    assert sleeps == [2, 4, 8]
+
+
+def test_send_message_409_raises_without_retry():
+    api = FakeApi().route("POST", MESSAGES, (409, {"detail": "a reply is being written"}))
+    sleeps: list[float] = []
+
+    with pytest.raises(ApiError) as exc:
+        make_client(api, sleeps).send_message("t1", "q")
+
+    assert exc.value.status == 409
+    assert sleeps == []
+    assert len(api.calls("POST", MESSAGES)) == 1

@@ -1,6 +1,6 @@
 from harness.dataset import Item
 from harness.run import load_done, run_items
-from tests.fake_api import FakeApi
+from tests.fake_api import FakeApi, answer_events, sse_reply
 from tests.test_client import make_client
 
 STATE = {"c": "p1"}
@@ -20,14 +20,26 @@ def item(item_id, **overrides):
     return Item(**{**base, **overrides})
 
 
+MESSAGES = r"/api/threads/t\d+/messages"
+THREAD = r"/api/threads/t\d+"
+
+
 def api_with(*chat_replies):
+    """Thread ids t1, t2, ... in creation order; every turn answers "fine" unless queued."""
+    created = []
+
+    def create_thread(_request):
+        created.append(1)
+        return 201, {"id": f"t{len(created)}", "title": "New chat"}
+
     api = (
         FakeApi()
-        .route("DELETE", r"/api/chat/project/p1", (200, {"deleted": 0}))
+        .route("POST", r"/api/projects/p1/threads", create_thread)
+        .route("DELETE", THREAD, (204, None))
         .route("POST", r"/api/projects/p1/search", (200, {"results": [{"rank": 1, **CONTEXT}]}))
-        .route("POST", r"/api/chat/", (200, {"content": "fine", "sources": [], "contexts": []}))
+        .route("POST", MESSAGES, sse_reply(*answer_events("fine", citations=())))
     )
-    api.queue("POST", r"/api/chat/", *chat_replies)
+    api.queue("POST", MESSAGES, *chat_replies)
     return api
 
 
@@ -43,10 +55,11 @@ def test_run_multi_turn_order():
     [record] = list(run_items(make_client(api, []), [multi], STATE))
 
     assert [(m, p) for m, p, _ in api.log] == [
-        ("DELETE", "/api/chat/project/p1"),
+        ("POST", "/api/projects/p1/threads"),
         ("POST", "/api/projects/p1/search"),
-        ("POST", "/api/chat/"),
-        ("POST", "/api/chat/"),
+        ("POST", "/api/threads/t1/messages"),
+        ("POST", "/api/threads/t1/messages"),
+        ("DELETE", "/api/threads/t1"),
     ]
     assert api.log[1][2] == {"query": "what is the pager of the deploy owner?", "top_k": 10}
     assert [t["question"] for t in record["turns"]] == multi.turns
@@ -55,28 +68,74 @@ def test_run_multi_turn_order():
 
 
 def test_run_records_error_and_continues():
-    apology = {
-        "content": "I'm sorry, the AI model timed out. Please try again in a moment.",
-        "sources": [],
-        "contexts": [],
-    }
-    api = api_with((200, apology))
+    failed = {"code": "llm_timeout", "message": "the model took too long", "message_id": "m2"}
+    events = [e for e in answer_events("Half") if e[0] in ("retrieval", "token")]
+    api = api_with(sse_reply(*events, ("error", failed)))
 
     records = list(run_items(make_client(api, []), [item("a"), item("b")], STATE))
 
     assert [r["item_id"] for r in records] == ["a", "b"]
-    assert records[0]["error"].startswith("llm error")
+    assert records[0]["error"] == "llm error: llm_timeout: the model took too long"
+    assert records[0]["turns"][0]["answer"] == "Half"  # what streamed before the failure
     assert records[1]["error"] is None
     assert records[1]["turns"][0]["answer"] == "fine"
+    assert len(api.calls("DELETE", THREAD)) == 2  # the errored item's thread is deleted too
+
+
+def test_run_records_v1_apology_as_an_error():
+    apology = "I'm sorry, the AI model timed out. Please try again in a moment."
+    api = api_with(sse_reply(*answer_events(apology, citations=())))
+
+    [record] = list(run_items(make_client(api, []), [item("a")], STATE))
+
+    assert record["error"].startswith("llm error: I'm sorry")
 
 
 def test_run_records_api_error_and_continues():
-    api = api_with((404, {"detail": "project not found"}))
+    api = api_with((404, {"detail": "thread not found"}))
 
     records = list(run_items(make_client(api, []), [item("a"), item("b")], STATE))
 
     assert records[0]["error"].startswith("api error 404")
     assert records[1]["error"] is None
+    assert len(api.calls("DELETE", THREAD)) == 2
+
+
+def test_run_item_uses_one_thread_per_item_and_deletes_it():
+    api = api_with()
+    multi = item("m", type="multi_turn", turns=["one?", "two?"], standalone="one and two?")
+
+    records = list(run_items(make_client(api, []), [multi, item("s")], STATE))
+
+    assert len(api.calls("POST", r"/api/projects/p1/threads")) == 2
+    assert api.calls("POST", r"/api/threads/t1/messages") == [
+        {"content": "one?"},
+        {"content": "two?"},
+    ]
+    assert api.calls("POST", r"/api/threads/t2/messages") == [{"content": "what?"}]
+    deleted = [p for m, p, _ in api.log if m == "DELETE"]
+    assert deleted == ["/api/threads/t1", "/api/threads/t2"]
+    assert all(r["error"] is None for r in records)
+
+
+def test_thread_is_deleted_even_when_search_fails():
+    api = api_with()
+    api.route("POST", r"/api/projects/p1/search", (404, {"detail": "project not found"}))
+
+    [record] = list(run_items(make_client(api, []), [item("a")], STATE))
+
+    assert record["error"].startswith("api error 404")
+    assert [p for m, p, _ in api.log if m == "DELETE"] == ["/api/threads/t1"]
+
+
+def test_a_failed_thread_delete_does_not_lose_the_record():
+    api = api_with()
+    api.route("DELETE", THREAD, (404, {"detail": "thread not found"}))
+
+    [record] = list(run_items(make_client(api, []), [item("a")], STATE))
+
+    assert record["error"] is None
+    assert record["turns"][0]["answer"] == "fine"
 
 
 def test_load_done_keeps_only_records_without_errors(tmp_path):
@@ -101,7 +160,7 @@ def test_run_without_chat_only_searches():
 
     [record] = list(run_items(make_client(api, []), [item("c-single_hop-01")], STATE, chat=False))
 
-    assert [(m, p) for m, p, _ in api.log] == [("POST", "/api/projects/p1/search")]
+    assert [(m, p) for m, p, _ in api.log] == [("POST", "/api/projects/p1/search")]  # no thread
     assert record["turns"] == []
     assert record["search"]["results"][0]["text"] == "chunk"
     assert record["error"] is None
@@ -130,7 +189,7 @@ def test_chat_turns_are_paced():
 
     assert len(sleeps) == 2  # nothing to wait for before the first turn
     assert all(0 < s <= 12.0 for s in sleeps)
-    assert len(api.calls("POST", r"/api/chat/")) == 3
+    assert len(api.calls("POST", MESSAGES)) == 3
 
 
 def test_no_pacing_by_default():
@@ -142,19 +201,20 @@ def test_no_pacing_by_default():
     assert sleeps == []
 
 
-def test_turns_record_citations_and_grounded():
-    cited = {
-        "content": "Five seconds [1].",
-        "sources": [],
-        "contexts": [],
-        "citations": [{"n": 1, "chunk_id": "c", "document_id": "d", "label": "l"}],
-        "grounded": True,
-    }
-    api = api_with((200, cited), (200, {"content": "plain", "sources": [], "contexts": []}))
+def test_turns_record_citations_grounded_contexts_and_ttft():
+    cited = sse_reply(*answer_events("Five seconds [1]."))
+    plain = sse_reply(*answer_events("plain", citations=(), grounded=False))
+    api = api_with(cited, plain)
     client = make_client(api, [])
 
     records = list(run_items(client, [item("a"), item("b")], STATE))
     first, second = (r["turns"][0] for r in records)
 
-    assert first["citations"] == cited["citations"] and first["grounded"] is True
-    assert second["citations"] == [] and second["grounded"] is None  # an older API
+    assert first["answer"] == "Five seconds [1]."
+    assert first["citations"][0]["chunk_id"] == "c1" and first["grounded"] is True
+    assert first["sources"] == [{"label": "a.pdf (page 1)", "url": None, "page": 1}]
+    assert first["contexts"] == [CONTEXT]
+    assert first["query"] == "standalone question"
+    assert first["ttft_s"] is not None and 0 <= first["ttft_s"] <= first["latency_s"]
+    assert second["citations"] == [] and second["grounded"] is False
+    assert second["sources"] == []

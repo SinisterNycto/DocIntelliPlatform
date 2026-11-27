@@ -8,7 +8,8 @@ from pathlib import Path
 from harness.client import ApiClient, ApiError
 from harness.dataset import Item
 
-# v1 returns these as ordinary answers when the LLM call fails (pipeline.py).
+# v1 returned these as ordinary answers when the LLM call failed (kept for old raw files; the
+# stream reports a failure as an `error` event).
 _V1_ERROR_PREFIX = "I'm sorry,"
 _V1_ERROR_ANSWER = "An error occurred while communicating with the AI model."
 
@@ -39,6 +40,16 @@ class Pacer:
         self._last = self._clock()
 
 
+def _cited_sources(citations: list[dict]) -> list[dict]:
+    """The distinct documents/pages a turn cited, as v1's `sources` listed them."""
+    sources: list[dict] = []
+    for citation in citations:
+        source = {k: citation.get(k) for k in ("label", "url", "page")}
+        if source not in sources:
+            sources.append(source)
+    return sources
+
+
 def run_item(
     client: ApiClient,
     item: Item,
@@ -48,6 +59,7 @@ def run_item(
     chat: bool = True,
     pace: Callable[[], None] = lambda: None,
 ) -> dict:
+    """One thread per item: its turns are asked in order, then the thread is deleted."""
     record = {
         "item_id": item.id,
         "corpus": item.corpus,
@@ -56,31 +68,45 @@ def run_item(
         "turns": [],
         "error": None,
     }
+    thread_id = None
     try:
         if chat:
-            client.clear_chat(project_id)
+            thread_id = client.create_thread(project_id)
         results, latency = client.search(project_id, item.standalone, top_k)
         record["search"] = {"query": item.standalone, "results": results, "latency_s": latency}
         for question in item.turns if chat else ():
             pace()
-            reply, latency = client.chat(project_id, question)
+            reply, latency, ttft = client.send_message(thread_id, question)
             answer = reply.get("content", "")
+            citations = reply.get("citations") or []
             record["turns"].append(
                 {
                     "question": question,
                     "answer": answer,
-                    "sources": reply.get("sources") or [],
+                    "sources": _cited_sources(citations),
                     "contexts": reply.get("contexts") or [],
-                    "citations": reply.get("citations") or [],
+                    "citations": citations,
                     "grounded": reply.get("grounded"),
+                    "query": reply.get("query"),
                     "latency_s": latency,
+                    "ttft_s": ttft,
                 }
             )
-            if _llm_failed(answer):
+            if reply.get("error"):
+                failure = reply["error"]
+                record["error"] = f"llm error: {failure['code']}: {failure['message']}"
+                break
+            if _llm_failed(answer):  # raw files from v1 runs
                 record["error"] = f"llm error: {answer[:120]}"
                 break
     except ApiError as exc:
         record["error"] = str(exc)
+    finally:
+        if thread_id is not None:
+            try:
+                client.delete_thread(thread_id)
+            except ApiError:
+                pass  # the eval project's teardown removes leftover threads
     return record
 
 

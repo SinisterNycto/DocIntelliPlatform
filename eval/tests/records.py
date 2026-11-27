@@ -52,6 +52,7 @@ def make_record(
     error=None,
     search_latency=0.1,
     chat_latency=1.0,
+    ttft=None,
     contexts=None,
     citations=None,
     grounded=None,
@@ -75,6 +76,7 @@ def make_record(
                 "citations": list(citations or []),
                 "grounded": grounded,
                 "latency_s": chat_latency,
+                **({"ttft_s": ttft} if ttft is not None else {}),
             }
         ],
         "error": error,

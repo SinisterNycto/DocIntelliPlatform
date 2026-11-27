@@ -148,6 +148,57 @@ async def test_invalid_markers_removed_in_citations_event(client, db, login, ser
     assert (await assistant_message(db, tid))["content"] == "Yes [1]."
 
 
+async def test_passages_and_citations_carry_structured_sources(client, db, login, services):
+    login("user_a")
+    pid, tid = await make_thread(db, services, texts=())
+    await seed_document(
+        db,
+        services,
+        pid,
+        [("Chunk given to the model.", 2)],
+        kind="upload",
+        uri="upload:guide.pdf",
+        filename="guide.pdf",
+    )
+    script(services, "Plain answer [1].")
+
+    events = await send_ok(client, tid)
+
+    passage = events[0][1]["passages"][0]
+    assert (passage["label"], passage["url"], passage["page"]) == ("guide.pdf (page 2)", None, 2)
+    assert passage["text"] == "Chunk given to the model."
+    citation = dict(events)["citations"]["citations"][0]
+    assert (citation["n"], citation["label"], citation["page"]) == (1, "guide.pdf (page 2)", 2)
+    stored = await assistant_message(db, tid)
+    assert stored["citations"] == [citation] and stored["grounded"] is True
+    assert "sources" not in stored and "contexts" not in stored
+
+
+async def test_first_question_makes_one_llm_call_and_appears_once(client, db, login, services):
+    login("user_a")
+    _, tid = await make_thread(db, services)
+    llm = script(services, "Use cluster.fork() [1].")
+
+    await send_ok(client, tid, "q-first")
+
+    assert len(llm.calls) == 1  # no condensation for a first question
+    assert [m.content for m in llm.calls[0] if m.role == "user"] == ["q-first"]
+
+
+async def test_follow_up_is_condensed_and_appears_once(client, db, login, services):
+    login("user_a")
+    _, tid = await make_thread(db, services)
+    llm = script(services, "Use cluster.fork() [1].")
+    await send_ok(client, tid, "q-first")
+    llm.calls.clear()
+
+    await send_ok(client, tid, "q-second")
+
+    assert len(llm.calls) == 2  # condensation, then the answer
+    assert [m.content for m in llm.calls[-1] if m.role == "user"] == ["q-first", "q-second"]
+    assert llm.calls[0][0].content.count("q-second") == 1  # the follow up, not in the history
+
+
 async def test_refusal_streams_and_is_not_grounded(client, db, login, services):
     login("user_a")
     _, tid = await make_thread(db, services)
