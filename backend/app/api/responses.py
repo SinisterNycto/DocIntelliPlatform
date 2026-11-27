@@ -1,9 +1,9 @@
 """Response models shared by the routes: the error shape, 202 payloads and search results."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ErrorResponse(BaseModel):
@@ -34,14 +34,6 @@ def json_errors(*codes: int) -> dict[int | str, dict]:
 class AcceptedResponse(BaseModel):
     status: Literal["accepted"] = "accepted"
     message: str
-
-
-class IngestAccepted(BaseModel):
-    """A document queued for ingestion (URL or upload)."""
-
-    message: str
-    document_id: str
-    version: int
 
 
 class UploadAccepted(BaseModel):
@@ -157,6 +149,78 @@ class DocumentOut(BaseModel):
             chunk_count=doc.get("chunk_count") or 0,
             created_at=doc["created_at"],
             updated_at=doc.get("updated_at") or doc["created_at"],
+        )
+
+
+SyncStatus = Literal["queued", "running", "idle", "failed"]
+# Sitemap and Git sources add their types here and to `SourceConfig`.
+SourceType = Literal["url"]
+
+
+class UrlSourceConfig(BaseModel):
+    type: Literal["url"]
+    url: str
+
+
+SourceConfig = Annotated[UrlSourceConfig, Field(discriminator="type")]
+
+
+class SyncStats(BaseModel):
+    """What the last sync did, in documents."""
+
+    found: int = 0
+    queued: int = 0
+    unchanged: int = 0
+    removed: int = 0
+    skipped_quota: int = 0
+    failed: int = 0
+
+
+class SyncOut(BaseModel):
+    schedule: Literal["off", "daily", "weekly"]
+    status: SyncStatus
+    last_synced_at: datetime | None = None
+    next_sync_at: datetime | None = None
+    error: MessageError | None = None
+    stats: SyncStats
+
+
+class DocumentCounts(BaseModel):
+    """The source's documents (those being deleted are not counted)."""
+
+    total: int = 0
+    ready: int = 0
+    working: int = 0
+    failed: int = 0
+
+
+class SourceOut(BaseModel):
+    id: str
+    project_id: str
+    type: SourceType
+    config: SourceConfig
+    sync: SyncOut
+    documents: DocumentCounts
+    created_at: datetime
+
+    @classmethod
+    def from_mongo(cls, doc: dict, counts: DocumentCounts | None = None) -> "SourceOut":
+        sync = doc["sync"]
+        return cls(
+            id=str(doc["_id"]),
+            project_id=doc["project_id"],
+            type=doc["type"],
+            config=doc["config"],
+            sync=SyncOut(
+                schedule=sync["schedule"],
+                status=sync["status"],
+                last_synced_at=sync.get("last_synced_at"),
+                next_sync_at=sync.get("next_sync_at"),
+                error=MessageError(**sync["error"]) if sync.get("error") else None,
+                stats=SyncStats(**(sync.get("stats") or {})),
+            ),
+            documents=counts or DocumentCounts(),
+            created_at=doc["created_at"],
         )
 
 

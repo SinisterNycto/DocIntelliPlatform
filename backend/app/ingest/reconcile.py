@@ -3,6 +3,8 @@
 - documents stuck in a working state → re-enqueued, or `failed` after INGEST_MAX_ATTEMPTS
   (`queued` ones only after INGEST_QUEUED_STUCK_HOURS: a backlog is not a stuck run)
 - documents and projects stuck in `deleting` → deletion re-enqueued
+- source syncs stuck in `queued`/`running` → `failed` ("stuck"), so the schedule retries them
+- documents whose source no longer exists → deleted (a source deletion that lost its message)
 - vector namespaces whose project no longer exists → dropped
 
 Assumes one Pinecone index per environment (PINECONE_INDEX_PREFIX), so every app namespace in
@@ -19,6 +21,7 @@ from app.core.config import settings
 from app.ingest import state
 from app.ingest.deletion import remove_uploads
 from app.ports import VectorIndex
+from app.sources.sync import ACTIVE, mark_failed
 
 
 class Enqueuer(Protocol):
@@ -38,7 +41,16 @@ def reconcile(
 ) -> dict:
     cutoff = now - timedelta(minutes=settings.INGEST_STUCK_MINUTES)
     counts = dict.fromkeys(
-        ("retried", "failed", "deleting_documents", "deleting_projects", "orphan_namespaces"), 0
+        (
+            "retried",
+            "failed",
+            "deleting_documents",
+            "deleting_projects",
+            "orphan_namespaces",
+            "stuck_sources",
+            "orphan_documents",
+        ),
+        0,
     )
 
     running = [s for s in state.WORKING if s != "queued"]
@@ -88,6 +100,30 @@ def reconcile(
             continue  # the project's deletion removes it
         enqueue.delete_document(str(doc["_id"]))
         counts["deleting_documents"] += 1
+
+    for source in db.sources.find(
+        {"sync.status": {"$in": list(ACTIVE)}, "sync.started_at": {"$lt": cutoff}},
+        {"sync.run_id": 1},
+    ):
+        message = "the sync stopped responding"
+        if mark_failed(db, str(source["_id"]), source["sync"]["run_id"], "stuck", message, now):
+            counts["stuck_sources"] += 1
+
+    source_ids = db.documents.distinct("source_id", {"source_id": {"$type": "string"}})
+    valid = [ObjectId(i) for i in source_ids if ObjectId.is_valid(i)]
+    live_sources = {str(s["_id"]) for s in db.sources.find({"_id": {"$in": valid}}, {"_id": 1})}
+    orphan_sources = [i for i in source_ids if i not in live_sources]
+    for doc in db.documents.find(
+        {"source_id": {"$in": orphan_sources}, "status": {"$ne": "deleting"}}, {"project_id": 1}
+    ):
+        if doc["project_id"] in deleting_projects:
+            continue  # the project's deletion removes it
+        db.documents.update_one(
+            {"_id": doc["_id"], "status": {"$ne": "deleting"}},
+            {"$set": {"status": "deleting", "status_changed_at": now, "updated_at": now}},
+        )
+        enqueue.delete_document(str(doc["_id"]))
+        counts["orphan_documents"] += 1
 
     for namespace in vectors.list_namespaces():
         if not ObjectId.is_valid(namespace):

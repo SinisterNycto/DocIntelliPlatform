@@ -96,7 +96,8 @@ def ingest_api(document_states, search_states):
     return (
         FakeApi()
         .route("POST", r"/api/projects/", (200, {"id": "p1"}))
-        .route("POST", r"/api/documents/url", (200, {"document_id": "d0"}))
+        .route("POST", r"/api/projects/p1/sources", (202, {"id": "s0"}))
+        .route("GET", r"/api/projects/p1/sources", (200, []))
         .route("POST", r"/api/projects/p1/uploads", (202, {"document_id": "d1", "version": 1}))
         .route("GET", r"/api/projects/p1/documents", list_documents)
         .route("POST", r"/api/projects/p1/search", search)
@@ -136,8 +137,8 @@ def test_setup_ingests_and_waits(tmp_path, corpora_dir):
     assert state == {"c": "p1"}
     assert json.loads((tmp_path / "state.json").read_text()) == {"c": "p1"}
     assert api.calls("POST", r"/api/projects/") == [{"name": "eval-c"}]
-    assert api.calls("POST", r"/api/documents/url") == [
-        {"project_id": "p1", "url": "https://x.dev/a.md"}
+    assert api.calls("POST", r"/api/projects/p1/sources") == [
+        {"type": "url", "url": "https://x.dev/a.md", "schedule": "off"}
     ]
     assert len(api.calls("POST", r"/api/projects/p1/uploads")) == 1
     assert api.calls("POST", r"/api/projects/p1/search")[0] == {
@@ -192,7 +193,7 @@ def test_setup_reuses_state(tmp_path, corpora_dir):
 
     assert state == {"c": "p1"}
     assert api.calls("POST", r"/api/projects/") == []
-    assert api.calls("POST", r"/api/documents/url") == []
+    assert api.calls("POST", r"/api/projects/p1/sources") == []
 
 
 def test_setup_replaces_incomplete_project(tmp_path, corpora_dir):
@@ -252,3 +253,27 @@ def test_setup_suffixes_project_names(tmp_path, corpora_dir):
     run_setup(api, tmp_path, corpora_dir, Clock(), project_suffix="-p4")
 
     assert api.calls("POST", r"/api/projects/") == [{"name": "eval-c-p4"}]
+
+
+def test_setup_fails_on_failed_source_sync(tmp_path, corpora_dir):
+    """The page's document never appears when its source's sync fails; say why, don't time out."""
+    api = ingest_api([[]], [[]]).route(
+        "GET",
+        r"/api/projects/p1/sources",
+        (
+            200,
+            [
+                {
+                    "id": "s0",
+                    "config": {"type": "url", "url": "https://x.dev/a.md"},
+                    "sync": {
+                        "status": "failed",
+                        "error": {"code": "embedder_mismatch", "message": "create a new project"},
+                    },
+                }
+            ],
+        ),
+    )
+
+    with pytest.raises(SetupError, match=r"https://x\.dev/a\.md: create a new project"):
+        run_setup(api, tmp_path, corpora_dir, Clock())

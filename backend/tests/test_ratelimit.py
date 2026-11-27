@@ -63,15 +63,16 @@ async def test_limits_are_per_user(client, db, login):
     assert response.status_code == 200
 
 
-async def test_url_and_upload_share_ingest_limit(client, db, login, monkeypatch, tmp_path):
+async def test_source_and_upload_share_ingest_limit(client, db, login, monkeypatch, tmp_path):
     monkeypatch.setattr(settings, "UPLOAD_DIR", str(tmp_path))
     login("user_a")
     pid = await make_project(db, "user_a")
     for i in range(10):
         response = await client.post(
-            "/api/documents/url", json={"project_id": pid, "url": f"https://93.184.216.34/{i}"}
+            f"/api/projects/{pid}/sources",
+            json={"type": "url", "url": f"https://93.184.216.34/{i}"},
         )
-        assert response.status_code == 200
+        assert response.status_code == 202
 
     response = await client.post(
         f"/api/projects/{pid}/uploads", files={"file": ("a.pdf", PDF, "application/pdf")}
@@ -100,15 +101,13 @@ async def test_document_quota_403(client, db, login, monkeypatch, tmp_path, cele
     pid = await make_project(db, "user_a")
     await db.documents.insert_one({"project_id": pid, "filename": "existing.pdf"})
 
-    by_url = await client.post(
-        "/api/documents/url", json={"project_id": pid, "url": "https://93.184.216.34/"}
-    )
     by_upload = await client.post(
         f"/api/projects/{pid}/uploads", files={"file": ("a.pdf", PDF, "application/pdf")}
     )
 
-    assert by_url.status_code == by_upload.status_code == 403
-    assert by_url.json() == by_upload.json() == {"detail": "document limit reached"}
+    # Sources have no up-front document check: a sync skips new documents over the limit.
+    assert by_upload.status_code == 403
+    assert by_upload.json() == {"detail": "document limit reached"}
     assert await db.documents.count_documents({"project_id": pid}) == 1
     assert list(tmp_path.iterdir()) == []
     assert celery_tasks.calls == []

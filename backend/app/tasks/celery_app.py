@@ -6,7 +6,7 @@ celery_app = Celery(
     "docintelli_worker",
     broker=settings.REDIS_URL,
     backend=settings.REDIS_URL,
-    include=["app.tasks.ingestion", "app.tasks.maintenance"],
+    include=["app.tasks.ingestion", "app.tasks.maintenance", "app.tasks.sources"],
 )
 
 celery_app.conf.update(
@@ -29,8 +29,16 @@ celery_app.conf.update(
     task_routes={
         "app.tasks.ingestion.*": {"queue": "ingest"},
         "app.tasks.maintenance.*": {"queue": "maintenance"},
+        # A sync run does network I/O and queues ingestion, so it shares the ingest workers;
+        # the scheduler's claim loop and source deletion are light maintenance.
+        "app.tasks.sources.sync_source": {"queue": "ingest"},
+        "app.tasks.sources.*": {"queue": "maintenance"},
     },
     beat_schedule={
         "reconcile-hourly": {"task": "app.tasks.maintenance.reconcile", "schedule": 3600.0},
+        "sync-due-sources": {
+            "task": "app.tasks.sources.sync_due_sources",
+            "schedule": float(settings.SYNC_DUE_INTERVAL_S),
+        },
     },
 )

@@ -7,10 +7,15 @@ from pymongo.asynchronous.database import AsyncDatabase
 from app.api.auth import get_current_user
 from app.container import Services
 from app.core.database import get_db
+from app.core.ratelimit import rate_limit
 
 PROJECT_NOT_FOUND = "project not found"
 THREAD_NOT_FOUND = "thread not found"
 MESSAGE_NOT_FOUND = "message not found"
+SOURCE_NOT_FOUND = "source not found"
+
+# Uploads and source creation share one budget per user.
+ingest_limit = Depends(rate_limit("ingest", limit=10, window_s=60))
 
 
 async def load_owned_project(db: AsyncDatabase, project_id: str, user_id: str) -> dict:
@@ -102,3 +107,28 @@ async def get_owned_message(
     db: AsyncDatabase = Depends(get_db),
 ) -> dict:
     return await load_owned_message(db, message_id, user_id)
+
+
+async def load_owned_source(db: AsyncDatabase, source_id: str, user_id: str) -> dict:
+    """Return the source if `user_id` owns it and still owns its (not being deleted) project.
+
+    Missing, malformed, foreign and orphaned sources all get the same 404.
+    """
+    if not ObjectId.is_valid(source_id):
+        raise HTTPException(status_code=404, detail=SOURCE_NOT_FOUND)
+    source = await db.sources.find_one({"_id": ObjectId(source_id), "user_id": user_id})
+    if source is None:
+        raise HTTPException(status_code=404, detail=SOURCE_NOT_FOUND)
+    try:
+        await load_owned_project(db, source["project_id"], user_id)
+    except HTTPException as exc:
+        raise HTTPException(status_code=404, detail=SOURCE_NOT_FOUND) from exc
+    return source
+
+
+async def get_owned_source(
+    source_id: str,
+    user_id: str = Depends(get_current_user),
+    db: AsyncDatabase = Depends(get_db),
+) -> dict:
+    return await load_owned_source(db, source_id, user_id)

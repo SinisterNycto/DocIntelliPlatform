@@ -45,8 +45,20 @@ async def foreign(db):
             "text": "secret passage",
         }
     )
+    source = await db.sources.insert_one(
+        {
+            "project_id": pid,
+            "user_id": "user_a",
+            "type": "url",
+            "key": "url:https://93.184.216.34/",
+            "config": {"type": "url", "url": "https://93.184.216.34/"},
+            "sync": {"schedule": "off", "status": "idle", "run_id": "r0", "stats": {}},
+            "created_at": datetime.now(UTC),
+        }
+    )
     return {
         "pid": pid,
+        "sid": str(source.inserted_id),
         "did": str(doc.inserted_id),
         "tid": str(thread.inserted_id),
         "mid": str(message.inserted_id),
@@ -59,9 +71,15 @@ ENDPOINTS = {
     "delete_project": lambda c, f: c.delete(f"/api/projects/{f['pid']}"),
     "list_documents": lambda c, f: c.get(f"/api/projects/{f['pid']}/documents"),
     "get_document": lambda c, f: c.get(f"/api/documents/{f['did']}"),
-    "ingest_url": lambda c, f: c.post(
-        "/api/documents/url", json={"project_id": f["pid"], "url": "https://93.184.216.34/"}
+    "create_source": lambda c, f: c.post(
+        f"/api/projects/{f['pid']}/sources",
+        json={"type": "url", "url": "https://93.184.216.34/other"},
     ),
+    "list_sources": lambda c, f: c.get(f"/api/projects/{f['pid']}/sources"),
+    "get_source": lambda c, f: c.get(f"/api/sources/{f['sid']}"),
+    "update_source": lambda c, f: c.patch(f"/api/sources/{f['sid']}", json={"schedule": "daily"}),
+    "sync_source_now": lambda c, f: c.post(f"/api/sources/{f['sid']}/sync"),
+    "delete_source": lambda c, f: c.delete(f"/api/sources/{f['sid']}"),
     "upload_file": lambda c, f: c.post(
         f"/api/projects/{f['pid']}/uploads",
         files={"file": ("x.pdf", PDF_BYTES, "application/pdf")},
@@ -101,6 +119,8 @@ async def test_foreign_project_is_404(client, db, login, foreign, celery_tasks, 
     assert await db.documents.count_documents({}) == 1
     assert await db.messages.count_documents({}) == 1
     assert await db.threads.count_documents({}) == 1
+    assert await db.sources.count_documents({}) == 1
+    assert (await db.sources.find_one())["sync"]["status"] == "idle"
     assert (await db.threads.find_one())["title"] == "t"
     assert await db.projects.count_documents({"status": "deleting"}) == 0
     assert await db.documents.count_documents({"status": "deleting"}) == 0

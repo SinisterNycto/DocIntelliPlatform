@@ -191,7 +191,15 @@ def celery_tasks(monkeypatch):
     async def delete_project(project_id: str) -> None:
         recorder.calls.append(("delete_project", project_id))
 
+    async def sync_source(source_id: str, run_id: str) -> None:
+        recorder.calls.append(("sync_source", source_id, run_id))
+
+    async def delete_source_documents(source_id: str, project_id: str) -> None:
+        recorder.calls.append(("delete_source_documents", source_id, project_id))
+
     monkeypatch.setattr(enqueue, "enqueue_ingest", ingest)
+    monkeypatch.setattr(enqueue, "enqueue_sync_source", sync_source)
+    monkeypatch.setattr(enqueue, "enqueue_delete_source_documents", delete_source_documents)
     monkeypatch.setattr(enqueue, "enqueue_delete_document", delete_document)
     monkeypatch.setattr(enqueue, "enqueue_delete_project", delete_project)
     return recorder

@@ -80,9 +80,18 @@ class ApiClient:
         self._request("DELETE", f"/api/projects/{project_id}")
 
     def ingest_url(self, project_id: str, url: str) -> str:
-        body = {"project_id": project_id, "url": url}
-        response, _ = self._request("POST", "/api/documents/url", json=body)
-        return response.json()["document_id"]
+        """Ingest one page as a `url` source that never re-syncs; returns the source's id.
+
+        The source's single document appears once the worker has run the sync, so callers wait
+        for it by polling `list_documents`.
+        """
+        body = {"type": "url", "url": url, "schedule": "off"}
+        response, _ = self._request("POST", f"/api/projects/{project_id}/sources", json=body)
+        return response.json()["id"]
+
+    def list_sources(self, project_id: str) -> list[dict]:
+        response, _ = self._request("GET", f"/api/projects/{project_id}/sources")
+        return response.json()
 
     def upload_pdf(self, project_id: str, path: Path, filename: str) -> str:
         files = {"file": (filename, path.read_bytes(), "application/pdf")}

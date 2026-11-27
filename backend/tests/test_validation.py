@@ -60,32 +60,3 @@ async def test_non_objectid_project_404(client, login):
     login("user_a")
     response = await client.get("/api/projects/not-an-object-id")
     assert response.status_code == 404
-
-
-async def test_non_http_ingest_url_is_validation_422(client, db, own_project, celery_tasks):
-    body = {"project_id": own_project, "url": "file:///etc/passwd"}
-    response = await client.post("/api/documents/url", json=body)
-    assert response.status_code == 422
-    assert isinstance(response.json()["detail"], list)
-    assert await db.documents.count_documents({}) == 0
-    assert celery_tasks.calls == []
-
-
-@pytest.mark.parametrize(
-    "url", ["http://127.0.0.1:8000/", "http://169.254.169.254/latest/meta-data"]
-)
-async def test_unsafe_ingest_url_400(client, db, own_project, celery_tasks, url):
-    response = await client.post("/api/documents/url", json={"project_id": own_project, "url": url})
-    assert response.status_code == 400
-    assert response.json() == {"detail": "url must be a public http(s) address"}
-    assert await db.documents.count_documents({}) == 0
-    assert celery_tasks.calls == []
-
-
-async def test_public_ingest_url_accepted(client, db, own_project, celery_tasks):
-    response = await client.post(
-        "/api/documents/url", json={"project_id": own_project, "url": "https://93.184.216.34/docs"}
-    )
-    assert response.status_code == 200
-    assert await db.documents.count_documents({"project_id": own_project}) == 1
-    assert [c[0] for c in celery_tasks.calls] == ["ingest"]

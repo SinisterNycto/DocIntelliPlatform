@@ -61,7 +61,7 @@ def test_request_bodies():
     api = (
         FakeApi()
         .route("POST", r"/api/projects/", (200, {"id": "p9", "name": "eval-x"}))
-        .route("POST", r"/api/documents/url", (200, {"document_id": "d1"}))
+        .route("POST", r"/api/projects/p9/sources", (202, {"id": "s1"}))
         .route("POST", r"/api/projects/p9/threads", (201, {"id": "t9", "title": "New chat"}))
         .route("POST", r"/api/threads/t9/messages", sse_reply(*answer_events("a [1]")))
         .route("DELETE", r"/api/threads/t9", (204, None))
@@ -69,14 +69,14 @@ def test_request_bodies():
     client = make_client(api, [])
 
     assert client.create_project("eval-x") == "p9"
-    assert client.ingest_url("p9", "https://x.dev/a.md") == "d1"
+    assert client.ingest_url("p9", "https://x.dev/a.md") == "s1"
     thread_id = client.create_thread("p9")
     reply, _, _ = client.send_message(thread_id, "hello")
     client.delete_thread(thread_id)
 
     assert thread_id == "t9"
-    assert api.calls("POST", r"/api/documents/url") == [
-        {"project_id": "p9", "url": "https://x.dev/a.md"}
+    assert api.calls("POST", r"/api/projects/p9/sources") == [
+        {"type": "url", "url": "https://x.dev/a.md", "schedule": "off"}
     ]
     assert api.calls("POST", r"/api/threads/t9/messages") == [{"content": "hello"}]
     assert api.calls("DELETE", r"/api/threads/t9") == [None]
@@ -261,3 +261,14 @@ def test_send_message_409_raises_without_retry():
     assert exc.value.status == 409
     assert sleeps == []
     assert len(api.calls("POST", MESSAGES)) == 1
+
+
+def test_ingest_url_creates_url_source_with_schedule_off():
+    api = FakeApi().route("POST", r"/api/projects/p9/sources", (202, {"id": "s1"}))
+
+    source_id = make_client(api, []).ingest_url("p9", "https://x.dev/a.md")
+
+    assert source_id == "s1"
+    assert api.calls("POST", r"/api/projects/p9/sources") == [
+        {"type": "url", "url": "https://x.dev/a.md", "schedule": "off"}
+    ]

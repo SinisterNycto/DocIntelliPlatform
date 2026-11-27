@@ -84,9 +84,18 @@ def _ingest_corpus(
             if document.get("status") == TERMINAL_FAILED:
                 reason = (document.get("error") or {}).get("message") or "unknown error"
                 raise SetupError(f"{document.get('filename')}: {reason}")
-        return len(latest) == len(corpus.docs) and all(
+        complete = len(latest) == len(corpus.docs) and all(
             d.get("status") in TERMINAL_OK for d in latest
         )
+        if not complete:
+            # A page's document only exists once its source's sync has run; a failed sync would
+            # otherwise look like a timeout.
+            for source in client.list_sources(project_id):
+                sync = source.get("sync") or {}
+                if sync.get("status") == "failed":
+                    reason = (sync.get("error") or {}).get("message") or "unknown error"
+                    raise SetupError(f"{(source.get('config') or {}).get('url')}: {reason}")
+        return complete
 
     def unfinished() -> str:
         names = [d.get("filename") for d in latest if d.get("status") not in TERMINAL_OK]

@@ -1,4 +1,3 @@
-import asyncio
 import codecs
 import uuid
 from datetime import UTC, datetime
@@ -8,22 +7,23 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
 from app.api.auth import get_current_user
-from app.api.deps import ensure_index_matches, get_owned_project, load_owned_project
+from app.api.deps import (
+    ensure_index_matches,
+    get_owned_project,
+    ingest_limit,
+    load_owned_project,
+)
 from app.api.responses import (
     AcceptedResponse,
     DocumentOut,
     DocumentStatus,
-    IngestAccepted,
     UploadAccepted,
     errors,
 )
-from app.api.schemas import UrlIngestRequest
 from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.files import sanitize_filename, upload_ext_for
-from app.core.net import UnsafeURLError, assert_public_http_url
-from app.core.ratelimit import rate_limit
 from app.ingest.pipeline import upload_path
 from app.ingest.state import DocumentBusy, upsert_document
 from app.tasks import enqueue
@@ -34,8 +34,6 @@ DOCUMENT_NOT_FOUND = "document not found"
 DOCUMENT_BUSY = "document is being deleted"
 _PDF_MAGIC = b"%PDF-"
 _CHUNK_BYTES = 1024 * 1024
-
-ingest_limit = Depends(rate_limit("ingest", limit=10, window_s=60))
 
 
 async def _check_document_quota(db, project_id: str, uri: str) -> None:
@@ -93,35 +91,6 @@ async def get_document(
     document_id: str, user_id: str = Depends(get_current_user), db=Depends(get_db)
 ):
     return DocumentOut.from_mongo(await _load_owned_document(db, document_id, user_id))
-
-
-@router.post(
-    "/documents/url",
-    response_model=IngestAccepted,
-    responses=errors(400, 401, 403, 404, 409, 429),
-    dependencies=[ingest_limit],
-)
-async def ingest_url(
-    body: UrlIngestRequest,
-    user_id: str = Depends(get_current_user),
-    db=Depends(get_db),
-    services: Services = Depends(get_services),
-):
-    project = await load_owned_project(db, body.project_id, user_id)
-    ensure_index_matches(project, services)  # never mix two embedders' vectors in one project
-    url = str(body.url)
-    await _check_document_quota(db, body.project_id, url)
-    try:
-        await asyncio.to_thread(assert_public_http_url, url)
-    except UnsafeURLError as exc:
-        raise HTTPException(status_code=400, detail="url must be a public http(s) address") from exc
-
-    try:
-        doc_id, version, _ = await upsert_document(db, body.project_id, "url", url, url)
-    except DocumentBusy as exc:
-        raise HTTPException(status_code=409, detail=DOCUMENT_BUSY) from exc
-    await enqueue.enqueue_ingest(doc_id, version)
-    return {"message": "URL ingestion started", "document_id": doc_id, "version": version}
 
 
 @router.post(

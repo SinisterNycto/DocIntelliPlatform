@@ -141,3 +141,95 @@ def test_reconcile_giving_up_on_a_stuck_upload_removes_its_file(sync_db, service
 
     assert _doc(sync_db, worn)["status"] == "failed"
     assert list(tmp_path.iterdir()) == []
+
+
+def _source(sync_db, project_id, status, started_at, schedule="off", **extra) -> str:
+    return str(
+        sync_db.sources.insert_one(
+            {
+                "project_id": project_id,
+                "user_id": "u",
+                "type": "url",
+                "key": f"url:{ObjectId()}",
+                "config": {"type": "url", "url": "https://x.dev/"},
+                "sync": {
+                    "schedule": schedule,
+                    "status": status,
+                    "run_id": "r1",
+                    "started_at": started_at,
+                    "last_synced_at": None,
+                    "next_sync_at": None,
+                    "error": None,
+                    "stats": {},
+                },
+                **extra,
+            }
+        ).inserted_id
+    )
+
+
+def test_stuck_sync_marked_failed(sync_db, services):
+    pid = _project(sync_db)
+    stuck_queued = _source(sync_db, pid, "queued", OLD)
+    stuck_running = _source(sync_db, pid, "running", OLD, schedule="daily")
+    fresh = _source(sync_db, pid, "running", FRESH)
+    idle = _source(sync_db, pid, "idle", OLD)
+    failed = _source(sync_db, pid, "failed", OLD)
+
+    counts = reconcile(sync_db, services.vectors, NOW, Recorder())
+
+    def sync_of(source_id):
+        return sync_db.sources.find_one({"_id": ObjectId(source_id)})["sync"]
+
+    assert counts["stuck_sources"] == 2
+    for source_id in (stuck_queued, stuck_running):
+        assert sync_of(source_id)["status"] == "failed"
+        assert sync_of(source_id)["error"]["code"] == "stuck"
+    assert sync_of(stuck_queued)["next_sync_at"] is None
+    assert sync_of(stuck_running)["next_sync_at"] == (NOW + timedelta(days=1)).replace(tzinfo=None)
+    assert (sync_of(fresh)["status"], sync_of(idle)["status"], sync_of(failed)["status"]) == (
+        "running",
+        "idle",
+        "failed",
+    )
+
+
+def test_orphan_source_documents_deleted(sync_db, services):
+    pid = _project(sync_db)
+    source_id = _source(sync_db, pid, "idle", FRESH)
+    kept = _new_doc(sync_db, uri="https://x.dev/a", project_id=pid, source_id=source_id)
+    plain = _new_doc(sync_db, uri="upload:b.md", kind="upload", project_id=pid)
+    orphan = _new_doc(
+        sync_db, uri="https://x.dev/c", project_id=pid, source_id=str(ObjectId()), status="ready"
+    )
+    malformed = _new_doc(sync_db, uri="https://x.dev/d", project_id=pid, source_id="not-an-id")
+    already = _new_doc(
+        sync_db,
+        uri="https://x.dev/e",
+        project_id=pid,
+        source_id=str(ObjectId()),
+        status="deleting",
+        status_changed_at=FRESH,
+    )
+    enqueue = Recorder()
+
+    counts = reconcile(sync_db, services.vectors, NOW, enqueue)
+
+    assert counts["orphan_documents"] == 2
+    assert sorted(enqueue.calls) == sorted(
+        [("delete_document", orphan), ("delete_document", malformed)]
+    )
+    for doc_id in (orphan, malformed):
+        assert _doc(sync_db, doc_id)["status"] == "deleting"
+    assert _doc(sync_db, kept)["status"] == _doc(sync_db, plain)["status"] == "queued"
+    assert _doc(sync_db, already)["status"] == "deleting"
+
+
+def test_orphan_documents_of_a_deleting_project_are_left_to_the_project(sync_db, services):
+    gone_project = _project(sync_db, status="deleting", deleting_since=FRESH)
+    _new_doc(sync_db, uri="https://x.dev/a", project_id=gone_project, source_id=str(ObjectId()))
+    enqueue = Recorder()
+
+    counts = reconcile(sync_db, services.vectors, NOW, enqueue)
+
+    assert counts["orphan_documents"] == 0 and enqueue.calls == []

@@ -12,11 +12,27 @@ class ProjectCreate(BaseModel):
     description: str = Field(default="", max_length=500)
 
 
-class UrlIngestRequest(BaseModel):
+Schedule = Literal["off", "daily", "weekly"]
+
+
+class UrlSourceCreate(BaseModel):
+    """A single web page (or Markdown/text file) fetched from a URL."""
+
     model_config = ConfigDict(extra="forbid")
 
-    project_id: str
+    type: Literal["url"]
     url: Annotated[AnyHttpUrl, UrlConstraints(max_length=2048)]
+    schedule: Schedule = "off"
+
+
+# Sitemap and Git sources join this union (each with its own fields, discriminated on `type`).
+SourceCreate = Annotated[UrlSourceCreate, Field(discriminator="type")]
+
+
+class SourceUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    schedule: Schedule
 
 
 class SearchRequest(BaseModel):

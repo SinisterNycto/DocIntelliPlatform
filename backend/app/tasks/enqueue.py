@@ -23,3 +23,15 @@ async def enqueue_delete_project(project_id: str) -> None:
     from app.tasks.maintenance import delete_project
 
     await asyncio.to_thread(delete_project.delay, project_id)
+
+
+async def enqueue_sync_source(source_id: str, run_id: str) -> None:
+    from app.tasks.sources import sync_source
+
+    await asyncio.to_thread(sync_source.delay, source_id, run_id)
+
+
+async def enqueue_delete_source_documents(source_id: str, project_id: str) -> None:
+    from app.tasks.sources import delete_source_documents
+
+    await asyncio.to_thread(delete_source_documents.delay, source_id, project_id)
