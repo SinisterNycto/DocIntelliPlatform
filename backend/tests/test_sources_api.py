@@ -431,3 +431,128 @@ async def test_source_rate_limit_buckets(client, db, project_id, celery_tasks):
         await db.sources.update_one({"_id": ObjectId(source_id)}, {"$set": {"sync.status": "idle"}})
 
     assert statuses == [202] * 6 + [429, 429]
+
+
+# --- git sources ---
+
+REPO = "https://github.com/acme/docs"
+
+
+async def create_git(client, project_id, **body):
+    body = {"type": "git", "url": REPO, **body}
+    return await client.post(f"/api/projects/{project_id}/sources", json=body)
+
+
+async def test_create_git_source(client, db, project_id, celery_tasks, monkeypatch):
+    monkeypatch.setattr(settings, "SOURCE_MAX_DOCUMENTS", 150)
+
+    response = await create_git(
+        client, project_id, ref="v1.0", paths=["docs", "README.md"], max_files=1000
+    )
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["type"] == "git"
+    assert body["config"] == {
+        "type": "git",
+        "url": REPO,
+        "ref": "v1.0",
+        "paths": ["docs", "README.md"],
+        "max_files": 150,  # clamped to SOURCE_MAX_DOCUMENTS
+    }
+    assert body["sync"]["schedule"] == "weekly" and body["sync"]["status"] == "queued"
+    row = await db.sources.find_one({"_id": ObjectId(body["id"])})
+    assert row["key"] == "git:github.com/acme/docs@v1.0"
+    assert celery_tasks.calls == [("sync_source", body["id"], row["sync"]["run_id"])]
+
+
+async def test_git_source_defaults_and_key_ignores_url_spelling(client, db, project_id):
+    response = await create_git(client, project_id)
+
+    assert response.status_code == 202
+    assert response.json()["config"] == {
+        "type": "git",
+        "url": REPO,
+        "ref": "HEAD",
+        "paths": [],
+        "max_files": 200,
+    }
+    row = await db.sources.find_one({})
+    assert row["key"] == "git:github.com/acme/docs@HEAD"
+    # the same repository and ref written another way is the same source
+    again = await create_git(client, project_id, url="https://GITHUB.com/acme/docs.git/")
+    assert again.status_code == 409
+    # another ref is another source
+    assert (await create_git(client, project_id, ref="main")).status_code == 202
+
+
+@pytest.mark.parametrize(
+    "url,detail",
+    [
+        ("https://bitbucket.org/acme/docs", "unsupported git host"),
+        ("https://93.184.216.34/acme/docs", "unsupported git host"),
+        ("https://gitlab.com.evil.com/acme/docs", "unsupported git host"),
+        ("http://github.com/acme/docs", "invalid repository url"),
+        ("https://github.com/acme", "invalid repository url"),
+        ("https://github.com/acme/docs/issues", "invalid repository url"),
+    ],
+)
+async def test_git_source_unsupported_host_400(client, db, project_id, celery_tasks, url, detail):
+    response = await create_git(client, project_id, url=url)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": detail}
+    assert await db.sources.count_documents({}) == 0 and celery_tasks.calls == []
+
+
+async def test_git_source_with_credentials_is_400(client, db, project_id, celery_tasks):
+    response = await create_git(client, project_id, url="https://user:secret@github.com/a/b")
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "url must not contain credentials"}
+    assert await db.sources.count_documents({}) == 0
+
+
+async def test_git_source_does_not_resolve_the_user_url(
+    client, db, project_id, celery_tasks, monkeypatch
+):
+    def boom(url):
+        raise AssertionError("the user's URL is never fetched for a git source")
+
+    monkeypatch.setattr("app.api.sources.assert_public_http_url", boom)
+
+    assert (await create_git(client, project_id)).status_code == 202
+
+
+@pytest.mark.parametrize("ref", ["has space", "a?b", "a%2e%2e", "x" * 201, ""])
+async def test_git_source_bad_ref_422(client, db, project_id, celery_tasks, ref):
+    response = await create_git(client, project_id, ref=ref)
+
+    assert response.status_code == 422
+    assert celery_tasks.calls == []
+
+
+async def test_git_source_dotdot_ref_is_400(client, db, project_id, celery_tasks):
+    response = await create_git(client, project_id, ref="a..b")
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "invalid repository url"}
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"paths": ["../etc"]},
+        {"paths": ["docs/../../x"]},
+        {"paths": ["x" * 201]},
+        {"paths": [f"d{i}" for i in range(21)]},
+        {"max_files": 0},
+        {"max_files": 1001},
+        {"max_pages": 5},
+    ],
+)
+async def test_git_source_bad_fields_422(client, db, project_id, celery_tasks, extra):
+    response = await create_git(client, project_id, **extra)
+
+    assert response.status_code == 422
+    assert celery_tasks.calls == []

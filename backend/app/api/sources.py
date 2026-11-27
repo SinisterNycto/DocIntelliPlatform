@@ -25,6 +25,7 @@ from app.core.database import get_db
 from app.core.net import UnsafeURLError, assert_public_http_url
 from app.core.ratelimit import rate_limit
 from app.ingest import state
+from app.sources import git
 from app.sources.sync import claim_async, next_sync_at
 from app.tasks import enqueue
 
@@ -47,7 +48,11 @@ def clamp_caps(config: dict) -> dict:
 
 
 def _source_key(config: dict) -> str:
-    """What makes two sources of a project the same one."""
+    """What makes two sources of a project the same one. A Git source is its repository and ref,
+    however the URL is spelled."""
+    if config["type"] == "git":
+        repo = git.parse_repo_url(config["url"], config["ref"], settings.GIT_HOSTS)
+        return f"git:{repo.host}/{repo.owner}/{repo.repo}@{repo.ref}"
     return f"{config['type']}:{config['url']}"
 
 
@@ -96,13 +101,25 @@ async def create_source(
     ensure_index_matches(project, services)  # never mix two embedders' vectors in one project
     project_id = str(project["_id"])
     config = clamp_caps(body.model_dump(mode="json", exclude={"schedule"}))
-    key = _source_key(config)
     if urlsplit(config["url"]).username is not None or urlsplit(config["url"]).password is not None:
         raise HTTPException(status_code=400, detail="url must not contain credentials")
-    try:
-        await asyncio.to_thread(assert_public_http_url, config["url"])
-    except UnsafeURLError as exc:
-        raise HTTPException(status_code=400, detail="url must be a public http(s) address") from exc
+    if config["type"] == "git":
+        # The user's URL is only parsed; the archive URL we build from it is fetched (and
+        # SSRF-checked) by the sync.
+        try:
+            key = _source_key(config)
+        except git.UnsupportedHostError as exc:
+            raise HTTPException(status_code=400, detail="unsupported git host") from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="invalid repository url") from exc
+    else:
+        key = _source_key(config)
+        try:
+            await asyncio.to_thread(assert_public_http_url, config["url"])
+        except UnsafeURLError as exc:
+            raise HTTPException(
+                status_code=400, detail="url must be a public http(s) address"
+            ) from exc
 
     already = HTTPException(status_code=409, detail="this source already exists")
     if await db.sources.find_one({"project_id": project_id, "key": key}, {"_id": 1}):

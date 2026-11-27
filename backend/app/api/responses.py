@@ -153,8 +153,7 @@ class DocumentOut(BaseModel):
 
 
 SyncStatus = Literal["queued", "running", "idle", "failed"]
-# Git sources add their type here and to `SourceConfig`.
-SourceType = Literal["url", "sitemap"]
+SourceType = Literal["url", "sitemap", "git"]
 
 
 class UrlSourceConfig(BaseModel):
@@ -169,7 +168,17 @@ class SitemapSourceConfig(BaseModel):
     path_prefix: str | None
 
 
-SourceConfig = Annotated[UrlSourceConfig | SitemapSourceConfig, Field(discriminator="type")]
+class GitSourceConfig(BaseModel):
+    type: Literal["git"]
+    url: str
+    ref: str
+    paths: list[str]
+    max_files: int
+
+
+SourceConfig = Annotated[
+    UrlSourceConfig | SitemapSourceConfig | GitSourceConfig, Field(discriminator="type")
+]
 
 
 class SyncStats(BaseModel):

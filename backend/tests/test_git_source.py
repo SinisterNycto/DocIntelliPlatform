@@ -1,0 +1,553 @@
+"""Git sources: repository URLs, reading an untrusted tar.gz in memory, and a full sync run."""
+
+import gzip
+import io
+import tarfile
+from datetime import UTC, datetime
+
+import pytest
+from bson import ObjectId
+
+from app.core.config import settings
+from app.ports import FetchError, FetchResult
+from app.sources import git
+from app.sources.git import (
+    GitFile,
+    RepoRef,
+    archive_url,
+    blob_url,
+    discover_git,
+    parse_repo_url,
+    read_archive,
+)
+from app.sources.sync import SyncError, run_sync
+
+HOSTS = ["github.com", "gitlab.com"]
+MiB = 1024 * 1024
+
+
+def kwargs(**over):
+    return {
+        "include": [],
+        "max_files": 100,
+        "max_file_bytes": MiB,
+        "max_members": 1000,
+        **over,
+    }
+
+
+# --- repository URLs ---
+
+
+def test_github_and_gitlab_urls():
+    assert parse_repo_url("https://github.com/acme/docs", "main", HOSTS) == RepoRef(
+        "github.com", "acme", "docs", "main"
+    )
+    assert parse_repo_url("https://GitHub.com/acme/docs.git/", "v1.2", HOSTS) == RepoRef(
+        "github.com", "acme", "docs", "v1.2"
+    )
+    assert parse_repo_url("https://gitlab.com/acme/docs", "HEAD", HOSTS) == RepoRef(
+        "gitlab.com", "acme", "docs", "HEAD"
+    )
+    deep = parse_repo_url("https://gitlab.com/g/s1/s2/s3/repo", "main", HOSTS)
+    assert (deep.owner, deep.repo) == ("g/s1/s2/s3", "repo")
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://example.com/acme/docs",
+        "https://github.com.evil.com/acme/docs",
+        "https://evil.com/github.com/acme/docs",
+        "http://github.com/acme/docs",
+        "ssh://github.com/acme/docs",
+        "https://user:pw@github.com/acme/docs",
+        "https://github.com:8443/acme/docs",
+        "https://github.com/acme/docs?x=1",
+        "https://github.com/acme/docs#frag",
+        "https://github.com/acme",
+        "https://github.com/acme/docs/tree/main",
+        "https://github.com/",
+        "https://gitlab.com/onlyone",
+        "https://gitlab.com/a/b/c/d/e/f",
+        "https://gitlab.com/a/b/-/tree/main",
+        "https://github.com/acme/.git",
+    ],
+)
+def test_rejects_other_hosts_http_and_userinfo(url):
+    with pytest.raises(ValueError):
+        parse_repo_url(url, "main", HOSTS)
+
+
+def test_unsupported_host_has_its_own_error():
+    with pytest.raises(git.UnsupportedHostError):
+        parse_repo_url("https://example.com/acme/docs", "main", HOSTS)
+    with pytest.raises(git.UnsupportedHostError):  # allowed by settings but not a known forge
+        parse_repo_url("https://git.example.org/acme/docs", "main", ["git.example.org"])
+    with pytest.raises(ValueError) as info:
+        parse_repo_url("https://github.com/acme", "main", HOSTS)
+    assert not isinstance(info.value, git.UnsupportedHostError)
+
+
+@pytest.mark.parametrize(
+    "ref",
+    ["a..b", "..", "../x", "a b", "a?b", "%2e%2e", "a%2fb", "", "x" * 201, "/x", "x/", "a//b"],
+)
+def test_rejects_bad_ref(ref):
+    with pytest.raises(ValueError):
+        parse_repo_url("https://github.com/acme/docs", ref, HOSTS)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://github.com/./docs",
+        "https://github.com/acme/..",
+        "https://github.com/%2e%2e/docs",
+        "https://github.com/acme/do%20cs",
+        "https://gitlab.com/a/../b",
+        "https://gitlab.com/a/./b",
+    ],
+)
+def test_rejects_dot_segments(url):
+    with pytest.raises(ValueError):
+        parse_repo_url(url, "main", HOSTS)
+
+
+def test_archive_and_blob_urls():
+    gh = RepoRef("github.com", "acme", "docs", "main")
+    assert archive_url(gh) == "https://codeload.github.com/acme/docs/tar.gz/main"
+    assert blob_url(gh, "docs/a b.md") == "https://github.com/acme/docs/blob/main/docs/a%20b.md"
+    gl = RepoRef("gitlab.com", "g/sub", "repo", "release/1.0")
+    assert (
+        archive_url(gl)
+        == "https://gitlab.com/g/sub/repo/-/archive/release%2F1.0/repo-release%2F1.0.tar.gz"
+    )
+    assert blob_url(gl, "README.md") == "https://gitlab.com/g/sub/repo/-/blob/release/1.0/README.md"
+
+
+# --- reading an archive ---
+
+
+def make_tar(members, root="repo-main", compress=True):
+    """`members`: (name, content | TarInfo kwargs) pairs; names are used as given under `root`."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w") as tar:
+        for name, spec in members:
+            full = f"{root}/{name}" if root and not name.startswith("/") else name
+            info = tarfile.TarInfo(full)
+            if isinstance(spec, dict):
+                info.type = spec["type"]
+                info.linkname = spec.get("linkname", "")
+                tar.addfile(info)
+            else:
+                data = spec if isinstance(spec, bytes) else spec.encode()
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+    data = buffer.getvalue()
+    return gzip.compress(data) if compress else data
+
+
+def paths(files):
+    return [f.path for f in files]
+
+
+def test_reads_allowed_text_files_only():
+    data = make_tar(
+        [
+            ("README.md", "# hi"),
+            ("docs/guide.mdx", "guide"),
+            ("docs/notes.markdown", "notes"),
+            ("docs/api.rst", "api\n==="),
+            ("docs/plain.TXT", "plain"),
+            ("src/main.py", "print(1)"),
+            ("logo.png", b"\x89PNG"),
+            ("docs", {"type": tarfile.DIRTYPE}),
+            ("top-level-only.md", "x"),
+        ]
+    )
+
+    files, notes = read_archive(data, **kwargs())
+
+    assert files == [
+        GitFile("README.md", b"# hi", "md"),
+        GitFile("docs/guide.mdx", b"guide", "md"),
+        GitFile("docs/notes.markdown", b"notes", "md"),
+        GitFile("docs/api.rst", b"api\n===", "rst"),
+        GitFile("docs/plain.TXT", b"plain", "txt"),
+        GitFile("top-level-only.md", b"x", "md"),
+    ]
+    assert notes == []  # files that are simply not documentation are not worth a note
+
+
+def test_root_folder_is_dropped_and_a_file_directly_in_it_is_not_a_document():
+    data = make_tar([("a.md", "a")], root="")
+    assert read_archive(data, **kwargs())[0] == []  # no root folder: "a.md" is the root itself
+    data = make_tar([("a.md", "a")], root="./repo-main")
+    assert paths(read_archive(data, **kwargs())[0]) == ["a.md"]
+
+
+def test_skips_symlink_and_hardlink():
+    data = make_tar(
+        [
+            ("real.md", "real"),
+            ("link.md", {"type": tarfile.SYMTYPE, "linkname": "/etc/passwd"}),
+            ("hard.md", {"type": tarfile.LNKTYPE, "linkname": "repo-main/real.md"}),
+            ("fifo.md", {"type": tarfile.FIFOTYPE}),
+            ("dev.md", {"type": tarfile.CHRTYPE}),
+        ]
+    )
+
+    files, _ = read_archive(data, **kwargs())
+
+    assert paths(files) == ["real.md"]
+
+
+def test_rejects_traversal_and_absolute_names():
+    data = make_tar(
+        [
+            ("ok.md", "ok"),
+            ("docs/../../evil.md", "evil"),
+            ("../evil2.md", "evil"),
+            ("/abs.md", "evil"),
+            ("a\\..\\b.md", "evil"),
+            ("docs/new\nline.md", "evil"),
+        ]
+    )
+
+    files, notes = read_archive(data, **kwargs())
+
+    assert paths(files) == ["ok.md"]
+    assert len(notes) == 5 and all("skipped" in n for n in notes)
+
+
+def test_file_size_cap():
+    data = make_tar([("small.md", "x" * 10), ("big.md", "x" * 11), ("big.txt", "y" * 5000)])
+
+    files, notes = read_archive(data, **kwargs(max_file_bytes=10))
+
+    assert paths(files) == ["small.md"]
+    assert any("big.md" in n and "too large" in n for n in notes)
+
+
+def test_member_count_cap():
+    data = make_tar([(f"d{i}/a.md", "x") for i in range(20)] + [("x.bin", "x")])
+
+    with pytest.raises(SyncError) as info:
+        read_archive(data, **kwargs(max_members=10))
+    assert info.value.code == "archive_too_many_entries"
+    # every member counts, kept or not: a limit of exactly the member count passes
+    files, _ = read_archive(data, **kwargs(max_members=21))
+    assert len(files) == 20
+
+
+def test_lfs_pointer_skipped():
+    pointer = b"version https://git-lfs.github.com/spec/v1\noid sha256:abc\nsize 12345\n"
+    data = make_tar([("big.md", pointer), ("real.md", "real")])
+
+    files, notes = read_archive(data, **kwargs())
+
+    assert paths(files) == ["real.md"]
+    assert any("big.md" in n and "LFS" in n for n in notes)
+
+
+def test_non_utf8_skipped():
+    data = make_tar(
+        [
+            ("latin.md", "caf\xe9".encode("latin-1")),
+            ("nul.txt", b"abc\x00def"),
+            ("empty.md", b"  \n"),
+            ("ok.md", "caf\xe9"),
+        ]
+    )
+
+    files, notes = read_archive(data, **kwargs())
+
+    assert paths(files) == ["ok.md"]
+    assert len(notes) == 3
+
+
+def test_include_paths():
+    data = make_tar([("docs/a.md", "a"), ("docs2/b.md", "b"), ("src/c.md", "c"), ("d.md", "d")])
+
+    assert paths(read_archive(data, **kwargs(include=["docs"]))[0]) == ["docs/a.md"]
+    assert paths(read_archive(data, **kwargs(include=["docs/", "d.md"]))[0]) == [
+        "docs/a.md",
+        "d.md",
+    ]
+    assert len(read_archive(data, **kwargs(include=[]))[0]) == 4
+
+
+def test_max_files():
+    data = make_tar([(f"{i}.md", str(i)) for i in range(10)])
+
+    files, notes = read_archive(data, **kwargs(max_files=3))
+
+    assert paths(files) == ["0.md", "1.md", "2.md"]
+    assert any("3" in n and "files" in n for n in notes)
+
+
+def test_duplicate_member_keeps_the_last_content():
+    data = make_tar([("a.md", "first"), ("a.md", "second")])
+
+    files, _ = read_archive(data, **kwargs())
+
+    assert files == [GitFile("a.md", b"second", "md")]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"",
+        b"not a gzip stream",
+        gzip.compress(b"not a tar archive at all" * 100),
+        gzip.compress(make_tar([("a.md", "x" * 3000)], compress=False))[:-30],  # truncated
+    ],
+)
+def test_corrupt_archive(data):
+    with pytest.raises(SyncError) as info:
+        read_archive(data, **kwargs())
+    assert info.value.code == "archive_invalid"
+
+
+def test_unpacked_size_cap_stops_a_gzip_bomb():
+    data = make_tar([("a.md", "x" * 3000), ("b.md", "y" * 3000)])
+
+    with pytest.raises(SyncError) as info:
+        read_archive(data, **kwargs(max_unpacked_bytes=4000))
+    assert info.value.code == "archive_too_large"
+
+
+def test_oversized_extended_header_is_refused_without_reading_it():
+    # a PAX header that claims 1 GiB: tarfile would buffer it all in memory
+    info = tarfile.TarInfo("repo-main/PaxHeader")
+    info.type = tarfile.XHDTYPE
+    info.size = 1 << 30
+    raw = info.tobuf(tarfile.GNU_FORMAT) + b"\0" * 4096
+    with pytest.raises(SyncError) as err:
+        read_archive(gzip.compress(raw), **kwargs())
+    assert err.value.code == "archive_invalid"
+
+
+def test_long_names_still_work():
+    long_name = "docs/" + "d" * 150 + "/" + "f" * 120 + ".md"
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.PAX_FORMAT) as tar:
+        info = tarfile.TarInfo(f"repo-main/{long_name}")
+        info.size = 2
+        tar.addfile(info, io.BytesIO(b"hi"))
+
+    files, _ = read_archive(gzip.compress(buffer.getvalue()), **kwargs())
+
+    assert paths(files) == [long_name]
+
+
+# --- discovery from a repository ---
+
+OWNER_REPO = "acme/docs"
+ARCHIVE = f"https://codeload.github.com/{OWNER_REPO}/tar.gz/main"
+
+
+def config(**over):
+    from app.api.responses import GitSourceConfig
+
+    base = {
+        "type": "git",
+        "url": f"https://github.com/{OWNER_REPO}",
+        "ref": "main",
+        "paths": [],
+        "max_files": 50,
+    }
+    return GitSourceConfig.model_validate({**base, **over})
+
+
+def serve(services, data, url=ARCHIVE, content_type="application/x-gzip"):
+    services.fetcher.pages = {url: FetchResult(url, data, content_type)}
+
+
+def test_discover_builds_planned_items(services):
+    serve(services, make_tar([("docs/a.md", "# A"), ("guide.rst", "G\n=")]))
+
+    discovery = discover_git(services.fetcher, config(), 50, "SRC")
+
+    assert services.fetcher.requested == [ARCHIVE]
+    assert services.fetcher.limits == [settings.GIT_ARCHIVE_MAX_MB * MiB]
+    assert discovery.errors == []
+    first, second = discovery.items
+    assert (first.uri, first.filename, first.kind) == (
+        "git:SRC:docs/a.md",
+        "acme/docs/docs/a.md",
+        "git",
+    )
+    assert first.display_url == "https://github.com/acme/docs/blob/main/docs/a.md"
+    assert (first.content, first.upload_ext) == (b"# A", "md")
+    assert (second.upload_ext, second.filename) == ("rst", "acme/docs/guide.rst")
+
+
+def test_discover_respects_paths_and_the_smaller_cap(services):
+    data = make_tar([(f"docs/{i}.md", str(i)) for i in range(5)] + [("other/x.md", "x")])
+    serve(services, data)
+
+    discovery = discover_git(services.fetcher, config(paths=["docs"], max_files=4), 2, "SRC")
+
+    assert [i.uri for i in discovery.items] == ["git:SRC:docs/0.md", "git:SRC:docs/1.md"]
+
+
+def test_archive_download_cap(services):
+    services.fetcher.pages = {ARCHIVE: FetchError("too_large", "response is larger than 1 byte")}
+
+    with pytest.raises(SyncError) as info:
+        discover_git(services.fetcher, config(), 50, "SRC")
+    assert info.value.code == "archive_too_large"
+
+
+def test_missing_repo_404(services):
+    services.fetcher.pages = {ARCHIVE: FetchError("http_404", "server answered 404")}
+
+    with pytest.raises(SyncError) as info:
+        discover_git(services.fetcher, config(), 50, "SRC")
+    assert (info.value.code, info.value.message) == (
+        "repository_not_found",
+        "public repository or ref not found",
+    )
+
+
+def test_other_http_errors_and_html_pages_fail_the_run(services):
+    services.fetcher.pages = {ARCHIVE: FetchError("http_403", "server answered 403")}
+    with pytest.raises(SyncError) as info:
+        discover_git(services.fetcher, config(), 50, "SRC")
+    assert info.value.code == "repository_unreadable"
+
+    # a private GitLab repository redirects to its sign-in page, which answers 200 with HTML
+    gl = "https://gitlab.com/g/r/-/archive/main/r-main.tar.gz"
+    serve(services, b"<html>sign in</html>", url=gl, content_type="text/html")
+    with pytest.raises(SyncError) as info:
+        discover_git(services.fetcher, config(url="https://gitlab.com/g/r"), 50, "SRC")
+    assert info.value.code == "repository_not_found"
+
+
+def test_unsafe_archive_address_fails_the_run(services):
+    from app.core.net import UnsafeURLError
+
+    services.fetcher.pages = {ARCHIVE: UnsafeURLError("private address")}
+
+    with pytest.raises(SyncError) as info:
+        discover_git(services.fetcher, config(), 50, "SRC")
+    assert info.value.code == "unsafe_url"
+
+
+def test_host_no_longer_allowed_fails_the_run(services, monkeypatch):
+    monkeypatch.setattr(settings, "GIT_HOSTS", ["gitlab.com"])
+
+    with pytest.raises(SyncError) as info:
+        discover_git(services.fetcher, config(), 50, "SRC")
+    assert info.value.code == "invalid_source"
+    assert services.fetcher.requested == []
+
+
+# --- a sync run ---
+
+NOW = datetime(2026, 11, 28, 12, 0, tzinfo=UTC)
+PID = str(ObjectId())
+
+
+class Recorder:
+    def __init__(self):
+        self.calls = []
+
+    def ingest(self, document_id, version):
+        self.calls.append(("ingest", document_id, version))
+
+    def delete_document(self, document_id):
+        self.calls.append(("delete_document", document_id))
+
+
+def test_git_source_end_to_end(sync_db, services, tmp_path):
+    sync_db.projects.insert_one({"_id": ObjectId(PID), "user_id": "u", "name": "p"})
+    cfg = config().model_dump()
+    source_id = str(
+        sync_db.sources.insert_one(
+            {
+                "project_id": PID,
+                "user_id": "u",
+                "type": "git",
+                "key": "git:github.com/acme/docs@main",
+                "config": cfg,
+                "sync": {"schedule": "weekly", "status": "queued", "run_id": "r1", "stats": {}},
+                "created_at": NOW,
+            }
+        ).inserted_id
+    )
+
+    def sync_once(run_id):
+        enqueue = Recorder()
+        stats = run_sync(sync_db, services, source_id, run_id, NOW, enqueue, str(tmp_path))
+        return stats, enqueue
+
+    serve(services, make_tar([("docs/a.md", "# A\n\nalpha"), ("docs/b.md", "# B\n\nbeta")]))
+    stats, enqueue = sync_once("r1")
+
+    docs = {d["uri"]: d for d in sync_db.documents.find({"source_id": source_id})}
+    a, b = docs[f"git:{source_id}:docs/a.md"], docs[f"git:{source_id}:docs/b.md"]
+    assert (stats.found, stats.queued) == (2, 2) and len(enqueue.calls) == 2
+    assert (a["kind"], a["filename"], a["upload_ext"]) == ("git", "acme/docs/docs/a.md", "md")
+    assert a["display_url"] == "https://github.com/acme/docs/blob/main/docs/a.md"
+    assert (tmp_path / f"{a['_id']}-v1.md").read_bytes() == b"# A\n\nalpha"
+    assert (tmp_path / f"{b['_id']}-v1.md").read_bytes() == b"# B\n\nbeta"
+    source = sync_db.sources.find_one({"_id": ObjectId(source_id)})
+    assert source["sync"]["status"] == "idle" and source["sync"]["error"] is None
+
+    # the pipeline would mark both ready with their text hash; then a file is edited, one is not
+    from app.ingest.extract import extract, text_hash
+
+    for doc, text in ((a, b"# A\n\nalpha"), (b, b"# B\n\nbeta")):
+        sync_db.documents.update_one(
+            {"_id": doc["_id"]},
+            {
+                "$set": {
+                    "status": "ready",
+                    "content_hash": text_hash(extract(text, "text/markdown", "x.md")),
+                }
+            },
+        )
+    sync_db.sources.update_one({"_id": ObjectId(source_id)}, {"$set": {"sync.status": "queued"}})
+    serve(services, make_tar([("docs/a.md", "# A\n\nalpha"), ("docs/b.md", "# B\n\nbeta EDITED")]))
+
+    stats, enqueue = sync_once("r1")
+
+    assert (stats.unchanged, stats.queued) == (1, 1)
+    assert enqueue.calls == [("ingest", str(b["_id"]), 2)]
+    assert (tmp_path / f"{b['_id']}-v2.md").read_bytes() == b"# B\n\nbeta EDITED"
+
+    # a removed file is deleted (one of two vanishing is exactly half: allowed)
+    sync_db.sources.update_one({"_id": ObjectId(source_id)}, {"$set": {"sync.status": "queued"}})
+    serve(services, make_tar([("docs/a.md", "# A\n\nalpha")]))
+
+    stats, enqueue = sync_once("r1")
+
+    assert stats.removed == 1 and ("delete_document", str(b["_id"])) in enqueue.calls
+    assert sync_db.documents.find_one({"_id": b["_id"]})["status"] == "deleting"
+
+
+def test_archive_download_cap_fails_the_run(sync_db, services, tmp_path):
+    sync_db.projects.insert_one({"_id": ObjectId(PID), "user_id": "u", "name": "p"})
+    source_id = str(
+        sync_db.sources.insert_one(
+            {
+                "project_id": PID,
+                "user_id": "u",
+                "type": "git",
+                "key": "k",
+                "config": config().model_dump(),
+                "sync": {"schedule": "off", "status": "queued", "run_id": "r1", "stats": {}},
+                "created_at": NOW,
+            }
+        ).inserted_id
+    )
+    services.fetcher.pages = {ARCHIVE: FetchError("too_large", "too big")}
+
+    run_sync(sync_db, services, source_id, "r1", NOW, Recorder(), str(tmp_path))
+
+    sync = sync_db.sources.find_one({"_id": ObjectId(source_id)})["sync"]
+    assert sync["status"] == "failed" and sync["error"]["code"] == "archive_too_large"
+    assert sync_db.documents.count_documents({}) == 0

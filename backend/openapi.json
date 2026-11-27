@@ -586,6 +586,101 @@
         "title": "FeedbackPage",
         "type": "object"
       },
+      "GitSourceConfig": {
+        "properties": {
+          "max_files": {
+            "title": "Max Files",
+            "type": "integer"
+          },
+          "paths": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Paths",
+            "type": "array"
+          },
+          "ref": {
+            "title": "Ref",
+            "type": "string"
+          },
+          "type": {
+            "const": "git",
+            "title": "Type",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "url",
+          "ref",
+          "paths",
+          "max_files"
+        ],
+        "title": "GitSourceConfig",
+        "type": "object"
+      },
+      "GitSourceCreate": {
+        "additionalProperties": false,
+        "description": "The documentation files of a public GitHub or GitLab repository, kept in sync.",
+        "properties": {
+          "max_files": {
+            "default": 200,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Files",
+            "type": "integer"
+          },
+          "paths": {
+            "default": [],
+            "items": {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "title": "Paths",
+            "type": "array"
+          },
+          "ref": {
+            "default": "HEAD",
+            "pattern": "^[A-Za-z0-9._/-]{1,200}$",
+            "title": "Ref",
+            "type": "string"
+          },
+          "schedule": {
+            "default": "weekly",
+            "enum": [
+              "off",
+              "daily",
+              "weekly"
+            ],
+            "title": "Schedule",
+            "type": "string"
+          },
+          "type": {
+            "const": "git",
+            "title": "Type",
+            "type": "string"
+          },
+          "url": {
+            "format": "uri",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "url"
+        ],
+        "title": "GitSourceCreate",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -1093,6 +1188,7 @@
           "config": {
             "discriminator": {
               "mapping": {
+                "git": "#/components/schemas/GitSourceConfig",
                 "sitemap": "#/components/schemas/SitemapSourceConfig",
                 "url": "#/components/schemas/UrlSourceConfig"
               },
@@ -1104,6 +1200,9 @@
               },
               {
                 "$ref": "#/components/schemas/SitemapSourceConfig"
+              },
+              {
+                "$ref": "#/components/schemas/GitSourceConfig"
               }
             ],
             "title": "Config"
@@ -1130,7 +1229,8 @@
           "type": {
             "enum": [
               "url",
-              "sitemap"
+              "sitemap",
+              "git"
             ],
             "title": "Type",
             "type": "string"
@@ -2957,6 +3057,7 @@
               "schema": {
                 "discriminator": {
                   "mapping": {
+                    "git": "#/components/schemas/GitSourceCreate",
                     "sitemap": "#/components/schemas/SitemapSourceCreate",
                     "url": "#/components/schemas/UrlSourceCreate"
                   },
@@ -2968,6 +3069,9 @@
                   },
                   {
                     "$ref": "#/components/schemas/SitemapSourceCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/GitSourceCreate"
                   }
                 ],
                 "title": "Body"

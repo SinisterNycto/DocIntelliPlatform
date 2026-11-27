@@ -114,7 +114,20 @@ def _discover_sitemap(
     )
 
 
-DISCOVERERS: dict[str, Discoverer] = {"url": _discover_url, "sitemap": _discover_sitemap}
+def _discover_git(config: dict, services: Services, max_items: int, source_id: str) -> Discovery:
+    from app.api.responses import GitSourceConfig  # not at module level: git imports us
+    from app.sources import git
+
+    return git.discover_git(
+        services.fetcher, GitSourceConfig.model_validate(config), max_items, source_id
+    )
+
+
+DISCOVERERS: dict[str, Discoverer] = {
+    "url": _discover_url,
+    "sitemap": _discover_sitemap,
+    "git": _discover_git,
+}
 
 
 def _claim(source_id: str, now: datetime) -> tuple[dict, dict, str]:

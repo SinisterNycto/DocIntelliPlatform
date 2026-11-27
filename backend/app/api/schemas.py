@@ -2,7 +2,15 @@
 
 from typing import Annotated, Literal
 
-from pydantic import AnyHttpUrl, BaseModel, ConfigDict, Field, UrlConstraints
+from pydantic import (
+    AnyHttpUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    UrlConstraints,
+    field_validator,
+)
 
 
 class ProjectCreate(BaseModel):
@@ -37,8 +45,32 @@ class SitemapSourceCreate(BaseModel):
     schedule: Schedule = "weekly"
 
 
-# Git sources join this union (each type has its own fields, discriminated on `type`).
-SourceCreate = Annotated[UrlSourceCreate | SitemapSourceCreate, Field(discriminator="type")]
+class GitSourceCreate(BaseModel):
+    """The documentation files of a public GitHub or GitLab repository, kept in sync."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["git"]
+    url: Annotated[AnyHttpUrl, UrlConstraints(max_length=2048)]
+    ref: str = Field("HEAD", pattern=r"^[A-Za-z0-9._/-]{1,200}$")
+    paths: list[Annotated[str, StringConstraints(min_length=1, max_length=200)]] = Field(
+        [], max_length=20
+    )
+    max_files: int = Field(200, ge=1, le=1000)
+    schedule: Schedule = "weekly"
+
+    @field_validator("paths")
+    @classmethod
+    def _no_parent_parts(cls, paths: list[str]) -> list[str]:
+        if any(".." in path.replace("\\", "/").split("/") for path in paths):
+            raise ValueError("paths must not contain '..'")
+        return paths
+
+
+# Each type has its own fields, discriminated on `type`.
+SourceCreate = Annotated[
+    UrlSourceCreate | SitemapSourceCreate | GitSourceCreate, Field(discriminator="type")
+]
 
 
 class SourceUpdate(BaseModel):
