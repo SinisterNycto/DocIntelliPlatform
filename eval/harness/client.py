@@ -167,6 +167,13 @@ class ApiClient:
         except httpx.TransportError as exc:
             raise ApiError(0, f"stream broke: {type(exc).__name__}: {exc}") from exc
         latency = self._clock() - started
+        if not done and error is None:
+            # A stored answer ends with `done`, a failed one with `error`; anything else was
+            # cut off, and its partial text must not be scored as an answer.
+            error = {
+                "code": "stream_incomplete",
+                "message": "stream ended without a done or error event",
+            }
 
         reply = {
             "content": citations["content"] if citations else "".join(tokens),
@@ -186,6 +193,13 @@ class ApiClient:
         return reply, latency, ttft
 
 
+def _decode(data: list[str]) -> dict:
+    try:
+        return json.loads("\n".join(data))
+    except json.JSONDecodeError as exc:
+        raise ApiError(0, f"malformed stream event: {exc}") from exc
+
+
 def _events(lines: Iterable[str]) -> Iterator[tuple[str, dict]]:
     """Server-sent events as (name, JSON data); `:` comment lines (keepalives) are skipped."""
     name: str | None = None
@@ -193,7 +207,7 @@ def _events(lines: Iterable[str]) -> Iterator[tuple[str, dict]]:
     for line in lines:
         if not line:
             if name is not None and data:
-                yield name, json.loads("\n".join(data))
+                yield name, _decode(data)
             name, data = None, []
         elif line.startswith(":"):
             continue
@@ -205,4 +219,4 @@ def _events(lines: Iterable[str]) -> Iterator[tuple[str, dict]]:
             elif field == "data":
                 data.append(value)
     if name is not None and data:  # a final event the server did not terminate
-        yield name, json.loads("\n".join(data))
+        yield name, _decode(data)

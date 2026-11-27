@@ -218,3 +218,23 @@ def test_turns_record_citations_grounded_contexts_and_ttft():
     assert first["ttft_s"] is not None and 0 <= first["ttft_s"] <= first["latency_s"]
     assert second["citations"] == [] and second["grounded"] is False
     assert second["sources"] == []
+
+
+def test_run_records_a_truncated_stream_as_an_error():
+    events = [e for e in answer_events("Half") if e[0] in ("retrieval", "token")]
+    api = api_with(sse_reply(*events))
+
+    [record] = list(run_items(make_client(api, []), [item("a")], STATE))
+
+    assert record["error"].startswith("llm error: stream_incomplete: ")
+    assert record["turns"][0]["answer"] == "Half"
+
+
+def test_run_records_a_malformed_stream_and_continues():
+    api = api_with((200, b"event: token\r\ndata: {oops\r\n\r\n"))
+
+    records = list(run_items(make_client(api, []), [item("a"), item("b")], STATE))
+
+    assert records[0]["error"].startswith("api error 0: malformed stream event")
+    assert records[1]["error"] is None
+    assert len(api.calls("DELETE", THREAD)) == 2

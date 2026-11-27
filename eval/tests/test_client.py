@@ -143,14 +143,47 @@ def test_send_message_parses_stream():
     assert ttft is not None and 0 < ttft < latency
 
 
-def test_send_message_content_falls_back_to_tokens_without_citations_event():
+def test_send_message_truncated_stream_is_an_error_with_partial_content():
     events = [e for e in answer_events("partial text") if e[0] in ("retrieval", "token")]
-    api = FakeApi().route("POST", MESSAGES, sse_reply(*events))
+    api = FakeApi().route("POST", MESSAGES, sse_reply(*events))  # no done, no error
+
+    reply, _, ttft = make_client(api, []).send_message("t1", "q")
+
+    assert reply["error"] == {
+        "code": "stream_incomplete",
+        "message": "stream ended without a done or error event",
+    }
+    assert reply["content"] == "partial text"
+    assert reply["citations"] == [] and reply["grounded"] is None
+    assert ttft is not None
+
+
+def test_send_message_empty_stream_is_an_error():
+    api = FakeApi().route("POST", MESSAGES, sse_reply())
+
+    reply, _, ttft = make_client(api, []).send_message("t1", "q")
+
+    assert reply["error"]["code"] == "stream_incomplete"
+    assert reply["content"] == "" and ttft is None
+
+
+def test_send_message_complete_stream_has_no_error():
+    api = FakeApi().route("POST", MESSAGES, sse_reply(*answer_events()))
 
     reply, _, _ = make_client(api, []).send_message("t1", "q")
 
-    assert reply["content"] == "partial text"
-    assert reply["citations"] == [] and reply["grounded"] is None
+    assert reply["error"] is None
+
+
+def test_send_message_malformed_event_raises_api_error():
+    body = b"event: retrieval\r\ndata: {not json\r\n\r\n"
+    api = FakeApi().route("POST", MESSAGES, (200, body))
+
+    with pytest.raises(ApiError) as exc:
+        make_client(api, []).send_message("t1", "q")
+
+    assert exc.value.status == 0
+    assert "malformed stream event" in str(exc.value)
 
 
 def test_send_message_error_event():
