@@ -10,6 +10,7 @@ from app.core.database import get_db
 
 PROJECT_NOT_FOUND = "project not found"
 THREAD_NOT_FOUND = "thread not found"
+MESSAGE_NOT_FOUND = "message not found"
 
 
 async def load_owned_project(db: AsyncDatabase, project_id: str, user_id: str) -> dict:
@@ -76,3 +77,28 @@ async def get_owned_thread(
     db: AsyncDatabase = Depends(get_db),
 ) -> dict:
     return await load_owned_thread(db, thread_id, user_id)
+
+
+async def load_owned_message(db: AsyncDatabase, message_id: str, user_id: str) -> dict:
+    """Return the message if `user_id` wrote it (or it answers them) and still owns its thread.
+
+    Missing, malformed, foreign and orphaned messages all get the same 404.
+    """
+    if not ObjectId.is_valid(message_id):
+        raise HTTPException(status_code=404, detail=MESSAGE_NOT_FOUND)
+    message = await db.messages.find_one({"_id": ObjectId(message_id), "user_id": user_id})
+    if message is None:
+        raise HTTPException(status_code=404, detail=MESSAGE_NOT_FOUND)
+    try:
+        await load_owned_thread(db, message["thread_id"], user_id)
+    except HTTPException as exc:
+        raise HTTPException(status_code=404, detail=MESSAGE_NOT_FOUND) from exc
+    return message
+
+
+async def get_owned_message(
+    message_id: str,
+    user_id: str = Depends(get_current_user),
+    db: AsyncDatabase = Depends(get_db),
+) -> dict:
+    return await load_owned_message(db, message_id, user_id)

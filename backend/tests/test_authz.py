@@ -15,7 +15,16 @@ async def foreign(db):
     pid = str(project_id)
     await db.projects.insert_one({"_id": project_id, "user_id": "user_a", "name": "secret"})
     doc = await db.documents.insert_one({"project_id": pid, "filename": "a.pdf"})
-    await db.messages.insert_one({"project_id": pid, "role": "user", "content": "hi"})
+    message = await db.messages.insert_one(
+        {
+            "project_id": pid,
+            "thread_id": str(ObjectId()),
+            "user_id": "user_a",
+            "role": "assistant",
+            "status": "complete",
+            "content": "hi",
+        }
+    )
     thread = await db.threads.insert_one(
         {
             "project_id": pid,
@@ -26,7 +35,23 @@ async def foreign(db):
             "updated_at": datetime.now(UTC),
         }
     )
-    return {"pid": pid, "did": str(doc.inserted_id), "tid": str(thread.inserted_id)}
+    await db.chunks.insert_one(
+        {
+            "_id": f"{doc.inserted_id}:1:0",
+            "project_id": pid,
+            "document_id": str(doc.inserted_id),
+            "version": 1,
+            "ordinal": 0,
+            "text": "secret passage",
+        }
+    )
+    return {
+        "pid": pid,
+        "did": str(doc.inserted_id),
+        "tid": str(thread.inserted_id),
+        "mid": str(message.inserted_id),
+        "cid": f"{doc.inserted_id}:1:0",
+    }
 
 
 ENDPOINTS = {
@@ -50,6 +75,13 @@ ENDPOINTS = {
     "rename_thread": lambda c, f: c.patch(f"/api/threads/{f['tid']}", json={"title": "x"}),
     "delete_thread": lambda c, f: c.delete(f"/api/threads/{f['tid']}"),
     "list_messages": lambda c, f: c.get(f"/api/threads/{f['tid']}/messages"),
+    "get_message_trace": lambda c, f: c.get(f"/api/messages/{f['mid']}/trace"),
+    "set_feedback": lambda c, f: c.put(
+        f"/api/messages/{f['mid']}/feedback", json={"rating": "down"}
+    ),
+    "clear_feedback": lambda c, f: c.delete(f"/api/messages/{f['mid']}/feedback"),
+    "list_feedback": lambda c, f: c.get(f"/api/projects/{f['pid']}/feedback"),
+    "get_chunk": lambda c, f: c.get(f"/api/chunks/{f['cid']}"),
 }
 
 
@@ -88,3 +120,38 @@ async def test_missing_and_foreign_document_identical(client, login, foreign):
 
     assert foreign_response.status_code == missing_response.status_code == 404
     assert foreign_response.content == missing_response.content
+
+
+async def test_missing_and_foreign_message_identical(client, db, login, foreign):
+    """Also a message of user A whose thread is gone, and one whose project is being deleted."""
+    orphan = await db.messages.insert_one(
+        {"project_id": foreign["pid"], "thread_id": str(ObjectId()), "user_id": "user_a"}
+    )
+    login("user_b")
+    ids = [foreign["mid"], str(ObjectId()), "not-an-id", str(orphan.inserted_id)]
+
+    responses = [
+        await client.put(f"/api/messages/{i}/feedback", json={"rating": "up"}) for i in ids
+    ]
+    responses += [await client.get(f"/api/messages/{i}/trace") for i in ids]
+
+    assert {r.status_code for r in responses} == {404}
+    assert {r.content for r in responses} == {b'{"detail":"message not found"}'}
+    assert "feedback" not in await db.messages.find_one({"_id": ObjectId(foreign["mid"])})
+
+
+async def test_message_of_deleting_project_is_404_for_its_owner(client, db, login, foreign):
+    login("user_a")
+    # The seeded message points at a thread that does not exist; use the real thread.
+    await db.messages.update_one(
+        {"_id": ObjectId(foreign["mid"])}, {"$set": {"thread_id": foreign["tid"]}}
+    )
+    assert (await client.delete(f"/api/messages/{foreign['mid']}/feedback")).status_code == 204
+
+    await db.projects.update_one(
+        {"_id": ObjectId(foreign["pid"])}, {"$set": {"status": "deleting"}}
+    )
+    response = await client.delete(f"/api/messages/{foreign['mid']}/feedback")
+
+    assert response.status_code == 404
+    assert response.json() == {"detail": "message not found"}

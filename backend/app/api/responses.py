@@ -138,3 +138,102 @@ class MessageOut(BaseModel):
 class MessagePage(BaseModel):
     items: list[MessageOut]
     next_cursor: str | None = None
+
+
+class TraceTimings(BaseModel):
+    """Milliseconds per stage; a stage that did not run (or was not measured) is null."""
+
+    condense: float | None = None
+    embed: float | None = None
+    dense: float | None = None
+    lexical: float | None = None
+    fuse: float | None = None
+    fetch: float | None = None
+    rerank: float | None = None
+    ttft: float | None = None
+    total: float | None = None
+
+
+class TraceCandidateOut(BaseModel):
+    chunk_id: str
+    document_id: str
+    dense_rank: int | None = None
+    lexical_rank: int | None = None
+    fused_score: float | None = None
+    rerank_score: float | None = None
+    final_rank: int | None = None
+    label: str | None = None
+
+
+class TraceModels(BaseModel):
+    llm: str
+    embedder: str
+    reranker: str | None = None
+
+
+class TraceTokens(BaseModel):
+    input: int | None = None
+    output: int | None = None
+
+
+class TraceOut(BaseModel):
+    message_id: str
+    query: str
+    retrieval_mode: str
+    created_at: datetime
+    timings: TraceTimings
+    candidates: list[TraceCandidateOut]
+    models: TraceModels
+    tokens: TraceTokens
+
+    @classmethod
+    def from_mongo(cls, doc: dict, labels: dict[str, str]) -> "TraceOut":
+        """`labels` maps document IDs to their labels; candidates of a deleted document get none."""
+        tokens = doc.get("tokens") or {}
+        models = doc.get("models") or {}
+        return cls(
+            message_id=str(doc["message_id"]),
+            query=doc["query"],
+            retrieval_mode=doc["retrieval_mode"],
+            created_at=doc["created_at"],
+            timings=TraceTimings(**(doc.get("timings") or {})),
+            candidates=[
+                TraceCandidateOut(**c, label=labels.get(c["document_id"]))
+                for c in doc.get("candidates") or []
+            ],
+            models=TraceModels(
+                llm=models.get("llm") or "unknown",
+                embedder=models.get("embedder") or "unknown",
+                reranker=models.get("reranker"),
+            ),
+            tokens=TraceTokens(input=tokens.get("in"), output=tokens.get("out")),
+        )
+
+
+class FeedbackItem(BaseModel):
+    message_id: str
+    thread_id: str
+    question: str
+    answer: str
+    citations: list[CitationOut]
+    grounded: bool | None = None
+    rating: Literal["up", "down"]
+    comment: str | None = None
+    at: datetime
+    query: str | None = None
+
+
+class FeedbackPage(BaseModel):
+    items: list[FeedbackItem]
+    next_cursor: str | None = None
+
+
+class ChunkOut(BaseModel):
+    chunk_id: str
+    document_id: str
+    text: str
+    heading_path: list[str]
+    page: int | None = None
+    label: str
+    url: str | None = None
+    active: bool
