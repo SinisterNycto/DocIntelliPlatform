@@ -97,6 +97,27 @@ async def test_source_labels_match_v1(db, services):
     assert hits["manual retry text"] == {"label": "manual.pdf (page 3)", "url": None, "page": 3}
 
 
+async def test_git_documents_are_labelled_with_their_path_and_link(db, services):
+    await seed_document(
+        db,
+        services,
+        P,
+        ["git retry text"],
+        kind="git",
+        uri="git:s1:docs/retries.md",
+        filename="o/r/docs/retries.md",
+        display_url="https://github.com/o/r/blob/main/docs/retries.md",
+    )
+
+    hits = await retrieve(db, services, P, "git retry text", top_k=1)
+
+    assert hits[0].source == {
+        "label": "o/r/docs/retries.md",
+        "url": "https://github.com/o/r/blob/main/docs/retries.md",
+        "page": None,
+    }
+
+
 async def test_retrieve_ignores_other_projects(db, services):
     other = str(ObjectId())
     await seed_document(db, services, other, ["retry text"])

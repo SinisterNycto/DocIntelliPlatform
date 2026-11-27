@@ -51,6 +51,7 @@ async def seed_document(
     version=1,
     active_version=1,
     status="ready",
+    display_url=None,
 ) -> str:
     now = datetime.now(UTC)
     doc_id = str(ObjectId())
@@ -68,6 +69,8 @@ async def seed_document(
             "progress": {"done": 0, "total": 0},
             "error": None,
             "chunk_count": len(texts),
+            "source_id": None,
+            "display_url": display_url,
             "created_at": now,
             "updated_at": now,
             "status_changed_at": now,

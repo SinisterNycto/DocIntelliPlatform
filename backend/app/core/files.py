@@ -6,6 +6,29 @@ from pathlib import Path
 
 _UNSAFE_CHARS = re.compile(r"[^A-Za-z0-9._ -]")
 
+# File extension of a user's upload (lower case, with the dot) -> the extension it is stored under.
+UPLOAD_EXT_BY_SUFFIX = {
+    ".pdf": "pdf",
+    ".md": "md",
+    ".mdx": "md",
+    ".markdown": "md",
+    ".rst": "rst",
+    ".txt": "txt",
+}
+# The only extensions a stored upload (`{document_id}-v{version}.{ext}`) can have.
+UPLOAD_EXTS = frozenset(UPLOAD_EXT_BY_SUFFIX.values())
+CONTENT_TYPE_BY_EXT = {
+    "pdf": "application/pdf",
+    "md": "text/markdown",
+    "rst": "text/x-rst",
+    "txt": "text/plain",
+}
+
+
+def upload_ext_for(filename: str) -> str | None:
+    """The stored extension for an uploaded file's name, or None when it isn't supported."""
+    return UPLOAD_EXT_BY_SUFFIX.get(os.path.splitext(filename)[1].lower())
+
 
 def sanitize_filename(name: str, max_length: int = 120) -> str:
     """Return a display-safe base name: no directories, no control or exotic characters.

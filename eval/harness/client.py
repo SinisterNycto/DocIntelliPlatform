@@ -86,13 +86,11 @@ class ApiClient:
 
     def upload_pdf(self, project_id: str, path: Path, filename: str) -> str:
         files = {"file": (filename, path.read_bytes(), "application/pdf")}
-        response, _ = self._request(
-            "POST", "/api/documents/upload", params={"project_id": project_id}, files=files
-        )
+        response, _ = self._request("POST", f"/api/projects/{project_id}/uploads", files=files)
         return response.json()["document_id"]
 
     def list_documents(self, project_id: str) -> list[dict]:
-        response, _ = self._request("GET", f"/api/documents/project/{project_id}")
+        response, _ = self._request("GET", f"/api/projects/{project_id}/documents")
         return response.json()
 
     def search(self, project_id: str, query: str, top_k: int) -> tuple[list[dict], float]:

@@ -71,34 +71,3 @@ class ProjectOut(BaseModel):
             embedder_id=doc.get("embedder_id"),
             created_at=doc["created_at"],
         )
-
-
-class DocumentOut(BaseModel):
-    """A document as the API returns it. Built from the Mongo row with `from_mongo`."""
-
-    id: str
-    project_id: str
-    filename: str
-    url: str | None = None
-    title: str | None = None
-    status: str
-    progress: dict[str, int] = Field(default_factory=lambda: {"done": 0, "total": 0})
-    error_message: str | None = None
-    chunk_count: int = 0
-    created_at: datetime
-
-    @classmethod
-    def from_mongo(cls, doc: dict) -> "DocumentOut":
-        error = doc.get("error") or {}
-        return cls(
-            id=str(doc["_id"]),
-            project_id=doc["project_id"],
-            filename=doc.get("filename") or doc.get("uri", ""),
-            url=doc.get("uri") if doc.get("kind") == "url" else None,
-            title=doc.get("title"),
-            status=doc["status"],
-            progress=doc.get("progress") or {"done": 0, "total": 0},
-            error_message=error.get("message"),
-            chunk_count=doc.get("chunk_count") or 0,
-            created_at=doc["created_at"],
-        )

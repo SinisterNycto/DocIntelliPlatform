@@ -18,12 +18,12 @@ from pymongo.database import Database
 
 from app.container import Services
 from app.core.config import settings
-from app.core.files import is_within
+from app.core.files import CONTENT_TYPE_BY_EXT, is_within
 from app.core.net import UnsafeURLError
 from app.ingest import state
 from app.ingest.chunking import make_chunks
 from app.ingest.deletion import purge_version
-from app.ingest.extract import UnsupportedContent, extract
+from app.ingest.extract import UnsupportedContent, extract, text_hash
 from app.ports import FetchError, VectorRecord
 
 logger = logging.getLogger(__name__)
@@ -44,8 +44,9 @@ class _Failed(Exception):
         self.code, self.message = code, message
 
 
-def upload_path(upload_dir: str, document_id: str, version: int) -> Path:
-    return Path(upload_dir) / f"{document_id}-v{version}.pdf"
+def upload_path(upload_dir: str, document_id: str, version: int, ext: str) -> Path:
+    """Where a version's uploaded (or synced) file is stored: `{document_id}-v{version}.{ext}`."""
+    return Path(upload_dir) / f"{document_id}-v{version}.{ext}"
 
 
 def _load(doc: dict, services: Services, upload_dir: str) -> tuple[bytes, str]:
@@ -58,11 +59,15 @@ def _load(doc: dict, services: Services, upload_dir: str) -> tuple[bytes, str]:
         except FetchError as exc:
             raise _Failed(exc.code, exc.message) from exc
         return result.content, result.content_type
-    path = upload_path(upload_dir, str(doc["_id"]), doc["version"])
-    # Only ever read files the API wrote into the upload directory.
+    ext = doc.get("upload_ext") or "pdf"  # rows from before Markdown uploads have none
+    content_type = CONTENT_TYPE_BY_EXT.get(ext)
+    if content_type is None:
+        raise _Failed("invalid_upload", "uploaded file has an unsupported type")
+    path = upload_path(upload_dir, str(doc["_id"]), doc["version"], ext)
+    # Only ever read files the API (or a source sync) wrote into the upload directory.
     if not is_within(path, upload_dir) or not path.is_file():
         raise _Failed("invalid_upload", "uploaded file is missing")
-    return path.read_bytes(), "application/pdf"
+    return path.read_bytes(), content_type
 
 
 def run_ingestion(
@@ -87,8 +92,8 @@ def run_ingestion(
         return stop()
     try:
         raw, content_type = _load(doc, services, upload_dir)
-        content_hash = hashlib.sha256(raw).hexdigest()
-        if previous is not None and doc.get("content_hash") == content_hash:
+        raw_hash = hashlib.sha256(raw).hexdigest()
+        if previous is not None and doc.get("raw_hash") == raw_hash:
             if not state.mark_skipped(db, document_id, version):
                 return stop()
             return IngestOutcome("skipped")
@@ -99,6 +104,12 @@ def run_ingestion(
             extracted = extract(raw, content_type, doc["uri"])
         except UnsupportedContent as exc:
             raise _Failed("unsupported_type", str(exc)) from exc
+        # Markup that changed without changing the text (a nonce, a timestamp) is not an edit.
+        content_hash = text_hash(extracted)
+        if previous is not None and doc.get("content_hash") == content_hash:
+            if not state.mark_skipped(db, document_id, version, raw_hash=raw_hash):
+                return stop()
+            return IngestOutcome("skipped")
         drafts = make_chunks(
             extracted,
             services.embedder.count_tokens,
@@ -167,6 +178,7 @@ def run_ingestion(
         version,
         chunk_count=len(drafts),
         content_hash=content_hash,
+        raw_hash=raw_hash,
         size_bytes=len(raw),
         title=extracted.title,
     )

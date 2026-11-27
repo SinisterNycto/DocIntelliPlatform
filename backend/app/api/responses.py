@@ -44,6 +44,13 @@ class IngestAccepted(BaseModel):
     version: int
 
 
+class UploadAccepted(BaseModel):
+    """An uploaded file queued for ingestion (`version` is the document's new version)."""
+
+    document_id: str
+    version: int
+
+
 class SourceRef(BaseModel):
     label: str
     url: str | None = None
@@ -103,6 +110,54 @@ class FeedbackOut(BaseModel):
 class MessageError(BaseModel):
     code: str
     message: str
+
+
+DocumentStatus = Literal[
+    "queued", "fetching", "parsing", "embedding", "indexing", "ready", "failed", "deleting"
+]
+
+
+class DocumentProgress(BaseModel):
+    done: int = 0
+    total: int = 0
+
+
+class DocumentOut(BaseModel):
+    """A document as the API returns it. Built from the Mongo row with `from_mongo`."""
+
+    id: str
+    project_id: str
+    source_id: str | None = None
+    kind: Literal["url", "upload", "git"]
+    filename: str
+    url: str | None = None  # the page URL, or the repository page of a Git file
+    title: str | None = None
+    status: DocumentStatus
+    progress: DocumentProgress
+    error: MessageError | None = None
+    chunk_count: int = 0
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def from_mongo(cls, doc: dict) -> "DocumentOut":
+        kind = doc["kind"]
+        url = {"url": doc.get("uri"), "git": doc.get("display_url")}.get(kind)
+        return cls(
+            id=str(doc["_id"]),
+            project_id=doc["project_id"],
+            source_id=doc.get("source_id"),
+            kind=kind,
+            filename=doc.get("filename") or doc.get("uri", ""),
+            url=url,
+            title=doc.get("title"),
+            status=doc["status"],
+            progress=DocumentProgress(**(doc.get("progress") or {})),
+            error=MessageError(**doc["error"]) if doc.get("error") else None,
+            chunk_count=doc.get("chunk_count") or 0,
+            created_at=doc["created_at"],
+            updated_at=doc.get("updated_at") or doc["created_at"],
+        )
 
 
 class MessageOut(BaseModel):

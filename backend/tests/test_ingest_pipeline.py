@@ -9,7 +9,8 @@ from bson import ObjectId
 
 from app.core.config import settings
 from app.ingest.deletion import purge_version
-from app.ingest.pipeline import IngestOutcome, run_ingestion
+from app.ingest.extract import ExtractedDoc, ExtractedPage, extract
+from app.ingest.pipeline import IngestOutcome, run_ingestion, text_hash
 from app.ports import FetchResult, TransientError
 from tests.fakes.embedder import HashEmbedder
 from tests.fakes.vectors import InMemoryVectorIndex
@@ -32,6 +33,7 @@ def _new_doc(sync_db, uri=PAGE_URL, kind="url", project_id="p1", **extra) -> str
         "filename": uri.removeprefix("upload:"),
         "title": None,
         "content_hash": None,
+        "raw_hash": None,
         "version": 1,
         "active_version": None,
         "status": "queued",
@@ -77,7 +79,9 @@ def test_url_ingestion_end_to_end(sync_db, services):
     assert outcome == IngestOutcome("ready", None)
     doc = _doc(sync_db, doc_id)
     assert (doc["status"], doc["active_version"], doc["title"]) == ("ready", 1, "Transports")
-    assert doc["content_hash"] == hashlib.sha256(PAGE).hexdigest()
+    assert doc["raw_hash"] == hashlib.sha256(PAGE).hexdigest()
+    assert doc["content_hash"] == text_hash(extract(PAGE, "text/markdown", PAGE_URL))
+    assert doc["content_hash"] != doc["raw_hash"]
     assert doc["bytes"] == len(PAGE)
     chunks = list(sync_db.chunks.find({"document_id": doc_id}).sort("ordinal", 1))
     assert len(chunks) == doc["chunk_count"] > 2
@@ -143,6 +147,176 @@ def test_unchanged_content_is_skipped(sync_db, services):
     assert (doc["status"], doc["active_version"], doc["version"]) == ("ready", 1, 2)
     assert sync_db.chunks.count_documents({}) == first_chunks
     assert services.vectors.list_ids("p1", f"{doc_id}:2:") == []
+
+
+ARTICLE = (
+    "<html><head><title>Transports</title>{head}</head><body><article><h1>Transports</h1>"
+    "<p>The transport retries failed connections. Each retry waits a little longer than the "
+    "one before it, and the number of retries is configurable on the transport.</p>"
+    "<p>A proxy can sit between the client and the server. The transport honours the proxy "
+    "settings from the environment and falls back to a direct connection when none are set.</p>"
+    "<p>Timeouts apply to connecting, to each read and to the whole request, and each of them "
+    "can be changed separately for every call that the transport makes on its own.</p>"
+    "</article>{tail}</body></html>"
+)
+
+
+def _article(nonce: str) -> bytes:
+    return ARTICLE.format(head="", tail=f"<script>window.nonce='{nonce}'</script>").encode()
+
+
+def test_skip_when_text_unchanged_but_markup_changed(sync_db, services):
+    _serve(services, _article("aaa111"), "text/html")
+    doc_id = _new_doc(sync_db)
+    assert _run(sync_db, services, doc_id).status == "ready"
+    first = _doc(sync_db, doc_id)
+    first_chunks = list(sync_db.chunks.find({"document_id": doc_id}).sort("ordinal"))
+    _serve(services, _article("bbb222"), "text/html")  # only the script nonce differs
+
+    outcome = _run(sync_db, services, doc_id, _bump(sync_db, doc_id))
+
+    assert outcome == IngestOutcome("skipped", None)
+    doc = _doc(sync_db, doc_id)
+    assert (doc["status"], doc["active_version"], doc["version"]) == ("ready", 1, 2)
+    assert doc["content_hash"] == first["content_hash"]
+    assert doc["raw_hash"] == hashlib.sha256(_article("bbb222")).hexdigest()  # remembered
+    assert list(sync_db.chunks.find({"document_id": doc_id}).sort("ordinal")) == first_chunks
+    assert services.vectors.list_ids("p1", f"{doc_id}:2:") == []
+
+
+def test_changed_text_is_reindexed(sync_db, services):
+    _serve(services, _article("aaa111"), "text/html")
+    doc_id = _new_doc(sync_db)
+    _run(sync_db, services, doc_id)
+    changed = _article("aaa111").replace(b"retries failed", b"gives up on failed")
+    _serve(services, changed, "text/html")
+
+    outcome = _run(sync_db, services, doc_id, _bump(sync_db, doc_id))
+
+    assert outcome.status == "ready" and outcome.previous_version == 1
+    assert _doc(sync_db, doc_id)["active_version"] == 2
+
+
+def test_skip_when_raw_unchanged_does_not_extract(sync_db, services, monkeypatch):
+    from app.ingest import pipeline
+
+    calls = []
+    real = pipeline.extract
+
+    def counting(*args):
+        calls.append(args[1])
+        return real(*args)
+
+    monkeypatch.setattr(pipeline, "extract", counting)
+    _serve(services)
+    doc_id = _new_doc(sync_db)
+    _run(sync_db, services, doc_id)
+    assert len(calls) == 1
+
+    outcome = _run(sync_db, services, doc_id, _bump(sync_db, doc_id))
+
+    assert outcome.status == "skipped"
+    assert len(calls) == 1  # the second run never extracted
+
+
+def test_a_document_without_an_active_version_is_never_skipped(sync_db, services):
+    _serve(services)
+    raw_hash = hashlib.sha256(PAGE).hexdigest()
+    doc_id = _new_doc(sync_db, raw_hash=raw_hash, content_hash="whatever")  # e.g. failed before
+
+    assert _run(sync_db, services, doc_id).status == "ready"
+
+
+def test_a_legacy_raw_content_hash_is_reindexed_once(sync_db, services):
+    """Phase 3 rows hold a raw hash in `content_hash` and no `raw_hash`."""
+    _serve(services)
+    doc_id = _new_doc(sync_db)
+    _run(sync_db, services, doc_id)
+    sync_db.documents.update_one(
+        {"_id": ObjectId(doc_id)},
+        {"$set": {"content_hash": hashlib.sha256(PAGE).hexdigest()}, "$unset": {"raw_hash": ""}},
+    )
+
+    first = _run(sync_db, services, doc_id, _bump(sync_db, doc_id))
+    second = _run(sync_db, services, doc_id, _bump(sync_db, doc_id))
+
+    assert first.status == "ready" and second.status == "skipped"
+
+
+def test_text_hash_ignores_trailing_whitespace_and_blank_runs_but_not_words():
+    def doc(markdown, title="T"):
+        return ExtractedDoc(title, [ExtractedPage(None, markdown)])
+
+    base = text_hash(doc("# T\n\nOne line.\n\nTwo lines."))
+
+    assert text_hash(doc("# T  \n\n\n\nOne line.   \n\n\n\n\nTwo lines.\n\n")) == base
+    assert text_hash(doc("# T\n\nOne line.\n\nTwo lines!")) != base
+    assert text_hash(doc("# T\n\nOne line.\n\nTwo lines.", title="Other")) != base
+    assert text_hash(doc("# T\n\nOne line.\n\nTwo lines.", title=None)) != base
+
+
+def test_git_kind_reads_stored_file_and_labels_with_display_url(sync_db, services, tmp_path):
+    from app.rag.retrieval import source_for
+
+    doc_id = _new_doc(
+        sync_db,
+        uri="git:s1:docs/guide.md",
+        kind="git",
+        source_id="s1",
+        display_url="https://github.com/o/r/blob/main/docs/guide.md",
+        upload_ext="md",
+        filename="o/r/docs/guide.md",
+    )
+    (tmp_path / f"{doc_id}-v1.md").write_bytes(PAGE)
+
+    outcome = _run(sync_db, services, doc_id, upload_dir=str(tmp_path))
+
+    assert outcome.status == "ready"
+    assert services.fetcher.requested == []  # nothing fetched: the sync wrote the file
+    doc = _doc(sync_db, doc_id)
+    assert doc["title"] == "Transports" and doc["chunk_count"] > 2
+    assert source_for(doc, None) == {
+        "label": "o/r/docs/guide.md",
+        "url": "https://github.com/o/r/blob/main/docs/guide.md",
+        "page": None,
+    }
+
+
+@pytest.mark.parametrize(
+    ("ext", "content_type"),
+    [("md", "text/markdown"), ("rst", "text/x-rst"), ("txt", "text/plain")],
+)
+def test_stored_files_are_read_with_the_content_type_of_their_extension(
+    sync_db, services, tmp_path, monkeypatch, ext, content_type
+):
+    from app.ingest import pipeline
+
+    seen = []
+    real = pipeline.extract
+    monkeypatch.setattr(pipeline, "extract", lambda *a: (seen.append(a[1]), real(*a))[1])
+    doc_id = _new_doc(sync_db, uri=f"upload:guide.{ext}", kind="upload", upload_ext=ext)
+    (tmp_path / f"{doc_id}-v1.{ext}").write_bytes(PAGE)
+
+    assert _run(sync_db, services, doc_id, upload_dir=str(tmp_path)).status == "ready"
+    assert seen == [content_type]
+
+
+def test_an_upload_row_without_upload_ext_is_a_pdf(sync_db, services, tmp_path):
+    """Rows written before phase 5 have no `upload_ext`."""
+    doc_id = _new_doc(sync_db, uri="upload:guide.pdf", kind="upload")  # no stored file
+
+    _run(sync_db, services, doc_id, upload_dir=str(tmp_path))
+
+    assert _doc(sync_db, doc_id)["error"]["code"] == "invalid_upload"
+
+
+def test_an_unknown_upload_ext_is_refused(sync_db, services, tmp_path):
+    doc_id = _new_doc(sync_db, uri="upload:x.sh", kind="upload", upload_ext="sh")
+    (tmp_path / f"{doc_id}-v1.sh").write_bytes(b"echo hi")
+
+    _run(sync_db, services, doc_id, upload_dir=str(tmp_path))
+
+    assert _doc(sync_db, doc_id)["error"]["code"] == "invalid_upload"
 
 
 class MeddlingEmbedder(HashEmbedder):

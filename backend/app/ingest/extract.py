@@ -1,5 +1,6 @@
 """Raw bytes → Markdown: trafilatura for HTML, docling for PDFs, passthrough for Markdown/text."""
 
+import hashlib
 import io
 import re
 import threading
@@ -35,6 +36,17 @@ class ExtractedDoc:
     @property
     def markdown(self) -> str:
         return "\n\n".join(page.markdown for page in self.pages)
+
+
+def text_hash(extracted: ExtractedDoc) -> str:
+    """Hash of what a document says (D28): its title and Markdown, minus whitespace noise.
+
+    Trailing whitespace on each line and runs of blank lines don't count, so a page whose markup
+    changed but whose text did not hashes the same.
+    """
+    lines = (line.rstrip() for line in extracted.markdown.splitlines())
+    body = re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+    return hashlib.sha256(f"{extracted.title or ''}\n\n{body}".encode()).hexdigest()
 
 
 def extract(raw: bytes, content_type: str, uri: str) -> ExtractedDoc:

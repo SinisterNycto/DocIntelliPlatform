@@ -183,3 +183,19 @@ def test_run_marker_cleared_when_a_transient_error_schedules_a_retry(
 
     assert seen == [True, True]  # each run saw its own marker, not a crash
     assert _doc(sync_db, doc_id).get("crashes", 0) == 0
+
+
+def test_markdown_upload_file_removed_when_skipped(worker, sync_db):
+    doc_id = _new_doc(sync_db, uri="upload:guide.md", kind="upload", upload_ext="md")
+    upload = worker.upload_dir / f"{doc_id}-v1.md"
+    upload.write_bytes(PAGE)
+
+    assert ingestion.ingest_document.apply(args=(doc_id, 1)).result == "ready"
+    assert not upload.exists()
+
+    version = _bump(sync_db, doc_id)
+    again = worker.upload_dir / f"{doc_id}-v{version}.md"
+    again.write_bytes(PAGE)  # identical content: the run is skipped
+
+    assert ingestion.ingest_document.apply(args=(doc_id, version)).result == "skipped"
+    assert not again.exists()

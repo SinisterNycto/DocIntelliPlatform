@@ -52,7 +52,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(threads.router, prefix="/api", tags=["threads"])
     app.include_router(messages.router, prefix="/api", tags=["messages"])
     app.include_router(chunks.router, prefix="/api/chunks", tags=["chunks"])
-    app.include_router(documents.router, prefix="/api/documents", tags=["documents"])
+    app.include_router(documents.router, prefix="/api", tags=["documents"])
     app.include_router(webhooks.router, prefix="/api/webhooks", tags=["webhooks"])
 
     @app.get("/", include_in_schema=False)

@@ -70,7 +70,12 @@ FILENAMES = ["https://x.dev/a.md", "b.pdf"]
 
 def docs(*statuses, error=None):
     return [
-        {"_id": f"d{n}", "filename": name, "status": status, "error_message": error}
+        {
+            "id": f"d{n}",
+            "filename": name,
+            "status": status,
+            "error": {"code": "x", "message": error} if error else None,
+        }
         for n, (name, status) in enumerate(zip(FILENAMES, statuses, strict=True))
     ]
 
@@ -92,8 +97,8 @@ def ingest_api(document_states, search_states):
         FakeApi()
         .route("POST", r"/api/projects/", (200, {"id": "p1"}))
         .route("POST", r"/api/documents/url", (200, {"document_id": "d0"}))
-        .route("POST", r"/api/documents/upload", (200, {"document_id": "d1"}))
-        .route("GET", r"/api/documents/project/p1", list_documents)
+        .route("POST", r"/api/projects/p1/uploads", (202, {"document_id": "d1", "version": 1}))
+        .route("GET", r"/api/projects/p1/documents", list_documents)
         .route("POST", r"/api/projects/p1/search", search)
         .route("DELETE", r"/api/projects/p1", (200, {"status": "success"}))
     )
@@ -134,7 +139,7 @@ def test_setup_ingests_and_waits(tmp_path, corpora_dir):
     assert api.calls("POST", r"/api/documents/url") == [
         {"project_id": "p1", "url": "https://x.dev/a.md"}
     ]
-    assert len(api.calls("POST", r"/api/documents/upload")) == 1
+    assert len(api.calls("POST", r"/api/projects/p1/uploads")) == 1
     assert api.calls("POST", r"/api/projects/p1/search")[0] == {
         "query": "probe question?",
         "top_k": 1,

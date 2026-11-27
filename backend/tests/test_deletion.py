@@ -1,7 +1,7 @@
 import pytest
 from bson import ObjectId
 
-from app.ingest.deletion import delete_document_data, delete_project_data
+from app.ingest.deletion import delete_document_data, delete_project_data, remove_uploads
 from app.ingest.pipeline import run_ingestion
 from app.ports import FetchResult
 from tests.test_ingest_pipeline import PAGE, PAGE_URL, _bump, _new_doc
@@ -110,3 +110,45 @@ def test_delete_project_removes_uploaded_files(sync_db, services, tmp_path):
     delete_project_data(sync_db, services.vectors, pid, upload_dir=str(tmp_path))
 
     assert list(tmp_path.iterdir()) == []
+
+
+def test_remove_uploads_only_touches_known_extensions(tmp_path):
+    for name in (
+        "d1-v1.pdf",
+        "d1-v2.md",
+        "d1-v3.rst",
+        "d1-v4.txt",
+        "d1-v1.sh",
+        "d1-v1",
+        "d2-v1.md",
+    ):
+        (tmp_path / name).write_bytes(b"x")
+
+    remove_uploads(str(tmp_path), "d1")
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["d1-v1", "d1-v1.sh", "d2-v1.md"]
+
+
+def test_remove_uploads_of_one_version_leaves_the_others(tmp_path):
+    for name in ("d1-v1.md", "d1-v2.md", "d1-v10.md", "d1-v2.sh"):
+        (tmp_path / name).write_bytes(b"x")
+
+    remove_uploads(str(tmp_path), "d1", version=2)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["d1-v1.md", "d1-v10.md", "d1-v2.sh"]
+
+
+def test_remove_uploads_does_not_follow_a_symlink_out_of_the_directory(tmp_path):
+    outside = tmp_path / "outside.md"
+    outside.write_bytes(b"keep")
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    (uploads / "d1-v1.md").symlink_to(outside)
+
+    remove_uploads(str(uploads), "d1")
+
+    assert outside.read_bytes() == b"keep"
+
+
+def test_remove_uploads_in_a_missing_directory_is_harmless(tmp_path):
+    remove_uploads(str(tmp_path / "nope"), "d1")

@@ -57,13 +57,18 @@ async def foreign(db):
 ENDPOINTS = {
     "get_project": lambda c, f: c.get(f"/api/projects/{f['pid']}"),
     "delete_project": lambda c, f: c.delete(f"/api/projects/{f['pid']}"),
-    "list_documents": lambda c, f: c.get(f"/api/documents/project/{f['pid']}"),
+    "list_documents": lambda c, f: c.get(f"/api/projects/{f['pid']}/documents"),
+    "get_document": lambda c, f: c.get(f"/api/documents/{f['did']}"),
     "ingest_url": lambda c, f: c.post(
         "/api/documents/url", json={"project_id": f["pid"], "url": "https://93.184.216.34/"}
     ),
-    "upload": lambda c, f: c.post(
-        f"/api/documents/upload?project_id={f['pid']}",
+    "upload_file": lambda c, f: c.post(
+        f"/api/projects/{f['pid']}/uploads",
         files={"file": ("x.pdf", PDF_BYTES, "application/pdf")},
+    ),
+    "upload_markdown": lambda c, f: c.post(
+        f"/api/projects/{f['pid']}/uploads",
+        files={"file": ("x.md", b"# x\n", "text/markdown")},
     ),
     "delete_document": lambda c, f: c.delete(f"/api/documents/{f['did']}"),
     "send_message": lambda c, f: c.post(
@@ -112,14 +117,26 @@ async def test_missing_and_foreign_project_identical(client, login, foreign):
     assert foreign_response.content == missing_response.content
 
 
-async def test_missing_and_foreign_document_identical(client, login, foreign):
+@pytest.mark.parametrize("call", ["get", "delete"])
+async def test_missing_malformed_and_foreign_document_identical(client, login, foreign, call):
     login("user_b")
+    send = getattr(client, call)
 
-    foreign_response = await client.delete(f"/api/documents/{foreign['did']}")
-    missing_response = await client.delete(f"/api/documents/{ObjectId()}")
+    foreign_response = await send(f"/api/documents/{foreign['did']}")
+    missing_response = await send(f"/api/documents/{ObjectId()}")
+    malformed_response = await send("/api/documents/not-an-id")
 
     assert foreign_response.status_code == missing_response.status_code == 404
-    assert foreign_response.content == missing_response.content
+    assert foreign_response.content == missing_response.content == malformed_response.content
+
+
+async def test_document_of_a_project_being_deleted_is_404(client, db, login, foreign):
+    await db.projects.update_one({}, {"$set": {"status": "deleting"}})
+    login("user_a")
+
+    response = await client.get(f"/api/documents/{foreign['did']}")
+
+    assert response.status_code == 404
 
 
 async def test_missing_and_foreign_message_identical(client, db, login, foreign):

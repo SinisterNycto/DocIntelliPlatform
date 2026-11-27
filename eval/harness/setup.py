@@ -82,7 +82,7 @@ def _ingest_corpus(
         latest[:] = client.list_documents(project_id)
         for document in latest:
             if document.get("status") == TERMINAL_FAILED:
-                reason = document.get("error_message") or "unknown error"
+                reason = (document.get("error") or {}).get("message") or "unknown error"
                 raise SetupError(f"{document.get('filename')}: {reason}")
         return len(latest) == len(corpus.docs) and all(
             d.get("status") in TERMINAL_OK for d in latest

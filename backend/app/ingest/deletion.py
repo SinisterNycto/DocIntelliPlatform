@@ -6,7 +6,7 @@ from pathlib import Path
 from bson import ObjectId
 from pymongo.database import Database
 
-from app.core.files import is_within
+from app.core.files import UPLOAD_EXTS, is_within
 from app.ports import VectorIndex
 
 
@@ -29,10 +29,14 @@ def purge_version(
     db.chunks.delete_many({"document_id": document_id, "version": version})
 
 
-def remove_uploads(upload_dir: str, document_id: str) -> None:
-    """Delete every stored upload of a document (`{id}-v{n}.pdf`). Safe to repeat."""
-    for path in Path(upload_dir).glob(f"{document_id}-v*.pdf"):
-        if is_within(path, upload_dir):
+def remove_uploads(upload_dir: str, document_id: str, version: int | None = None) -> None:
+    """Delete a document's stored uploads (`{id}-v{n}.{ext}`), one version or all. Safe to repeat.
+
+    Only files with an extension the API writes, inside `upload_dir`, are removed.
+    """
+    pattern = f"{document_id}-v*.*" if version is None else f"{document_id}-v{version}.*"
+    for path in Path(upload_dir).glob(pattern):
+        if path.suffix.removeprefix(".") in UPLOAD_EXTS and is_within(path, upload_dir):
             path.unlink(missing_ok=True)
 
 

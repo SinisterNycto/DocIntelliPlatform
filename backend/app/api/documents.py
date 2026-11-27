@@ -1,20 +1,27 @@
 import asyncio
+import codecs
 import uuid
 from datetime import UTC, datetime
 
 import anyio
 from bson import ObjectId
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
 from app.api.auth import get_current_user
 from app.api.deps import ensure_index_matches, get_owned_project, load_owned_project
-from app.api.responses import AcceptedResponse, IngestAccepted, errors
+from app.api.responses import (
+    AcceptedResponse,
+    DocumentOut,
+    DocumentStatus,
+    IngestAccepted,
+    UploadAccepted,
+    errors,
+)
 from app.api.schemas import UrlIngestRequest
 from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.files import sanitize_filename
-from app.core.models import DocumentOut
+from app.core.files import sanitize_filename, upload_ext_for
 from app.core.net import UnsafeURLError, assert_public_http_url
 from app.core.ratelimit import rate_limit
 from app.ingest.pipeline import upload_path
@@ -42,14 +49,54 @@ async def _check_document_quota(db, project_id: str, uri: str) -> None:
         raise HTTPException(status_code=403, detail="document limit reached")
 
 
-@router.get("/project/{project_id}", response_model=list[DocumentOut], responses=errors(401, 404))
-async def list_documents(project: dict = Depends(get_owned_project), db=Depends(get_db)):
-    cursor = db.documents.find({"project_id": str(project["_id"])}).sort("created_at", -1)
+@router.get(
+    "/projects/{project_id}/documents",
+    response_model=list[DocumentOut],
+    responses=errors(401, 404),
+)
+async def list_documents(
+    source_id: str | None = None,
+    status: DocumentStatus | None = Query(default=None),
+    project: dict = Depends(get_owned_project),
+    db=Depends(get_db),
+):
+    """The project's documents, newest first (at most the per-project document limit)."""
+    query: dict = {"project_id": str(project["_id"])}
+    if source_id is not None:
+        query["source_id"] = source_id
+    if status is not None:
+        query["status"] = status
+    cursor = (
+        db.documents.find(query).sort("created_at", -1).limit(settings.MAX_DOCUMENTS_PER_PROJECT)
+    )
     return [DocumentOut.from_mongo(doc) async for doc in cursor]
 
 
+async def _load_owned_document(db, document_id: str, user_id: str) -> dict:
+    """The document if `user_id` owns its project. Missing, malformed and foreign IDs get the
+    same 404."""
+    if not ObjectId.is_valid(document_id):
+        raise HTTPException(status_code=404, detail=DOCUMENT_NOT_FOUND)
+    doc = await db.documents.find_one({"_id": ObjectId(document_id)})
+    if not doc:
+        raise HTTPException(status_code=404, detail=DOCUMENT_NOT_FOUND)
+    try:
+        await load_owned_project(db, doc["project_id"], user_id)
+    except HTTPException as exc:
+        # Someone else's document looks exactly like a missing one.
+        raise HTTPException(status_code=404, detail=DOCUMENT_NOT_FOUND) from exc
+    return doc
+
+
+@router.get("/documents/{document_id}", response_model=DocumentOut, responses=errors(401, 404))
+async def get_document(
+    document_id: str, user_id: str = Depends(get_current_user), db=Depends(get_db)
+):
+    return DocumentOut.from_mongo(await _load_owned_document(db, document_id, user_id))
+
+
 @router.post(
-    "/url",
+    "/documents/url",
     response_model=IngestAccepted,
     responses=errors(400, 401, 403, 404, 409, 429),
     dependencies=[ingest_limit],
@@ -78,34 +125,42 @@ async def ingest_url(
 
 
 @router.post(
-    "/upload",
-    response_model=IngestAccepted,
+    "/projects/{project_id}/uploads",
+    status_code=202,
+    response_model=UploadAccepted,
     responses=errors(400, 401, 403, 404, 409, 413, 429),
     dependencies=[ingest_limit],
 )
-async def upload_pdf(
+async def upload_file(
     file: UploadFile = File(...),
     project: dict = Depends(get_owned_project),
     db=Depends(get_db),
     services: Services = Depends(get_services),
 ):
+    """Upload a PDF, or a Markdown, reStructuredText or plain text file, for ingestion."""
     ensure_index_matches(project, services)  # never mix two embedders' vectors in one project
     project_id = str(project["_id"])
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
-        raise HTTPException(status_code=400, detail="Only PDF files are supported")
-    display_name = sanitize_filename(file.filename)
+    ext = upload_ext_for(file.filename or "")
+    if ext is None:
+        raise HTTPException(
+            status_code=400, detail="only pdf and markdown or text files are supported"
+        )
+    display_name = sanitize_filename(file.filename or "")
     uri = f"upload:{display_name}"
     await _check_document_quota(db, project_id, uri)
 
     upload_dir = anyio.Path(settings.UPLOAD_DIR)
     await upload_dir.mkdir(parents=True, exist_ok=True)
     # Never stored under the user's filename: first a random temp name, then
-    # `{document_id}-v{version}.pdf` once the document row exists.
+    # `{document_id}-v{version}.{ext}` once the document row exists.
     partial = upload_dir / f"{uuid.uuid4().hex}.part"
-    await _save_pdf(file, partial, settings.MAX_UPLOAD_MB * 1024 * 1024)
+    max_mb = settings.MAX_UPLOAD_MB if ext == "pdf" else settings.MAX_TEXT_UPLOAD_MB
+    await _save_upload(file, partial, ext, max_mb * 1024 * 1024)
     try:
-        doc_id, version, _ = await upsert_document(db, project_id, "upload", uri, display_name)
-        await partial.rename(upload_path(settings.UPLOAD_DIR, doc_id, version))
+        doc_id, version, _ = await upsert_document(
+            db, project_id, "upload", uri, display_name, upload_ext=ext
+        )
+        await partial.rename(upload_path(settings.UPLOAD_DIR, doc_id, version, ext))
     except DocumentBusy as exc:
         await partial.unlink(missing_ok=True)
         raise HTTPException(status_code=409, detail=DOCUMENT_BUSY) from exc
@@ -115,29 +170,46 @@ async def upload_pdf(
         raise
 
     await enqueue.enqueue_ingest(doc_id, version)
-    return {"message": "PDF ingestion started", "document_id": doc_id, "version": version}
+    return UploadAccepted(document_id=doc_id, version=version)
 
 
-async def _save_pdf(file: UploadFile, dest: anyio.Path, max_bytes: int) -> None:
-    """Stream the upload to `dest`, enforcing the size cap and the PDF magic bytes.
+async def _save_upload(file: UploadFile, dest: anyio.Path, ext: str, max_bytes: int) -> None:
+    """Stream the upload to `dest`, enforcing the size cap and the content check for its type:
+    the `%PDF-` magic bytes for a PDF, strict UTF-8 without NUL bytes for text.
 
     Removes the partial file on any failure.
     """
+    is_pdf = ext == "pdf"
+    bad_file = "file is not a valid pdf" if is_pdf else "file is not valid utf-8 text"
+    decoder = codecs.getincrementaldecoder("utf-8")(errors="strict")
     written = 0
     try:
         async with await anyio.open_file(dest, "wb") as out:
             while chunk := await file.read(_CHUNK_BYTES):
-                if written == 0 and not chunk.startswith(_PDF_MAGIC):
-                    raise HTTPException(status_code=400, detail="file is not a valid pdf")
+                if is_pdf:
+                    if written == 0 and not chunk.startswith(_PDF_MAGIC):
+                        raise HTTPException(status_code=400, detail=bad_file)
+                elif b"\x00" in chunk:
+                    raise HTTPException(status_code=400, detail=bad_file)
                 written += len(chunk)
                 if written > max_bytes:
                     raise HTTPException(
                         status_code=413,
                         detail=f"file is larger than {max_bytes // (1024 * 1024)} MB",
                     )
+                if not is_pdf:
+                    try:
+                        decoder.decode(chunk)
+                    except UnicodeDecodeError as exc:
+                        raise HTTPException(status_code=400, detail=bad_file) from exc
                 await out.write(chunk)
-        if written == 0:
-            raise HTTPException(status_code=400, detail="file is not a valid pdf")
+        if is_pdf and written == 0:
+            raise HTTPException(status_code=400, detail=bad_file)
+        if not is_pdf:
+            try:
+                decoder.decode(b"", final=True)  # a multi-byte character cut off at the end
+            except UnicodeDecodeError as exc:
+                raise HTTPException(status_code=400, detail=bad_file) from exc
     except BaseException:
         with anyio.CancelScope(shield=True):  # clean up even if the request was cancelled
             await dest.unlink(missing_ok=True)
@@ -145,7 +217,7 @@ async def _save_pdf(file: UploadFile, dest: anyio.Path, max_bytes: int) -> None:
 
 
 @router.delete(
-    "/{document_id}",
+    "/documents/{document_id}",
     status_code=202,
     response_model=AcceptedResponse,
     responses=errors(401, 404),
@@ -153,16 +225,7 @@ async def _save_pdf(file: UploadFile, dest: anyio.Path, max_bytes: int) -> None:
 async def delete_document(
     document_id: str, user_id: str = Depends(get_current_user), db=Depends(get_db)
 ):
-    if not ObjectId.is_valid(document_id):
-        raise HTTPException(status_code=404, detail=DOCUMENT_NOT_FOUND)
-    doc = await db.documents.find_one({"_id": ObjectId(document_id)})
-    if not doc:
-        raise HTTPException(status_code=404, detail=DOCUMENT_NOT_FOUND)
-    try:
-        await load_owned_project(db, doc["project_id"], user_id)
-    except HTTPException as exc:
-        # Someone else's document looks exactly like a missing one.
-        raise HTTPException(status_code=404, detail=DOCUMENT_NOT_FOUND) from exc
+    doc = await _load_owned_document(db, document_id, user_id)
 
     # Hidden from answers and search at once; the worker removes vectors and chunks.
     now = datetime.now(UTC)

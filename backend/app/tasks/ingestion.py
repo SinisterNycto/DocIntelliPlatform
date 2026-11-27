@@ -8,10 +8,9 @@ from bson import ObjectId
 
 from app import container
 from app.core.config import settings
-from app.core.files import is_within
 from app.ingest import state
-from app.ingest.deletion import purge_version
-from app.ingest.pipeline import run_ingestion, upload_path
+from app.ingest.deletion import purge_version, remove_uploads
+from app.ingest.pipeline import run_ingestion
 from app.ports import TransientError
 from app.tasks.celery_app import celery_app
 
@@ -29,9 +28,7 @@ def get_services():
 
 
 def _remove_upload(document_id: str, version: int) -> None:
-    path = upload_path(settings.UPLOAD_DIR, document_id, version)
-    if is_within(path, settings.UPLOAD_DIR):
-        path.unlink(missing_ok=True)
+    remove_uploads(settings.UPLOAD_DIR, document_id, version)
 
 
 @celery_app.task(bind=True, max_retries=settings.INGEST_MAX_ATTEMPTS)

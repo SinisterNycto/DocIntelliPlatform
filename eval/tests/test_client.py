@@ -89,15 +89,35 @@ def test_upload_pdf_sends_file(tmp_path):
     captured = []
 
     def upload(request):
-        captured.append((request.url.params["project_id"], request.content))
-        return 200, {"document_id": "d2"}
+        captured.append((request.url.query, request.content))
+        return 202, {"document_id": "d2", "version": 1}
 
-    api = FakeApi().route("POST", r"/api/documents/upload", upload)
+    api = FakeApi().route("POST", r"/api/projects/p9/uploads", upload)
 
     assert make_client(api, []).upload_pdf("p9", pdf, "handbook.pdf") == "d2"
-    assert captured[0][0] == "p9"
+    assert captured[0][0] == b""  # the project is in the path, not the query
     assert b'filename="handbook.pdf"' in captured[0][1]
     assert b"%PDF-1.4 test" in captured[0][1]
+
+
+def test_upload_and_list_use_project_paths(tmp_path):
+    pdf = tmp_path / "x.pdf"
+    pdf.write_bytes(b"%PDF-1.4 test")
+    api = (
+        FakeApi()
+        .route("POST", r"/api/projects/p9/uploads", (202, {"document_id": "d2", "version": 1}))
+        .route("GET", r"/api/projects/p9/documents", (200, [{"id": "d2", "status": "ready"}]))
+    )
+    client = make_client(api, [])
+
+    client.upload_pdf("p9", pdf, "handbook.pdf")
+    documents = client.list_documents("p9")
+
+    assert documents == [{"id": "d2", "status": "ready"}]
+    assert [(m, p) for m, p, _ in api.log] == [
+        ("POST", "/api/projects/p9/uploads"),
+        ("GET", "/api/projects/p9/documents"),
+    ]
 
 
 def test_create_project_reads_id():

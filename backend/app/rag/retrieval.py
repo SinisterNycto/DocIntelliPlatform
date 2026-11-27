@@ -83,9 +83,12 @@ def rerank_text(chunk: RetrievedChunk) -> str:
 
 
 def source_for(doc: dict, page: int | None) -> Source:
-    """v1's labels: the URL for web pages, `filename` or `filename (page N)` for uploads."""
+    """v1's labels: the URL for web pages, `filename` or `filename (page N)` for uploads, the
+    repository path linked to its page for Git files."""
     if doc.get("kind") == "url":
         return Source(label=doc["uri"], url=doc["uri"], page=None)
+    if doc.get("kind") == "git":
+        return Source(label=doc["filename"], url=doc.get("display_url"), page=None)
     name = doc.get("filename") or "Unknown"
     return Source(label=f"{name} (page {page})" if page else name, url=None, page=page)
 

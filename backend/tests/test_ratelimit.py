@@ -74,7 +74,7 @@ async def test_url_and_upload_share_ingest_limit(client, db, login, monkeypatch,
         assert response.status_code == 200
 
     response = await client.post(
-        f"/api/documents/upload?project_id={pid}", files={"file": ("a.pdf", PDF, "application/pdf")}
+        f"/api/projects/{pid}/uploads", files={"file": ("a.pdf", PDF, "application/pdf")}
     )
 
     assert response.status_code == 429
@@ -104,7 +104,7 @@ async def test_document_quota_403(client, db, login, monkeypatch, tmp_path, cele
         "/api/documents/url", json={"project_id": pid, "url": "https://93.184.216.34/"}
     )
     by_upload = await client.post(
-        f"/api/documents/upload?project_id={pid}", files={"file": ("a.pdf", PDF, "application/pdf")}
+        f"/api/projects/{pid}/uploads", files={"file": ("a.pdf", PDF, "application/pdf")}
     )
 
     assert by_url.status_code == by_upload.status_code == 403
