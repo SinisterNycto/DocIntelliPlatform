@@ -106,6 +106,19 @@ def test_declared_errors_use_error_response():
     assert checked
 
 
+def test_422_is_fastapi_validation_only():
+    schema = _app().openapi()
+    checked = 0
+    for path, path_item in schema["paths"].items():
+        for method, op in path_item.items():
+            response = op.get("responses", {}).get("422")
+            if response:
+                checked += 1
+                ref = response["content"]["application/json"]["schema"]["$ref"]
+                assert ref == "#/components/schemas/HTTPValidationError", f"{method} {path}"
+    assert checked
+
+
 def test_no_underscore_id_in_responses():
     schema = _app().openapi()
     for name, model in schema["components"]["schemas"].items():

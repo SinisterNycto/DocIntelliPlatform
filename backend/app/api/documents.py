@@ -51,7 +51,7 @@ async def list_documents(project: dict = Depends(get_owned_project), db=Depends(
 @router.post(
     "/url",
     response_model=IngestAccepted,
-    responses=errors(401, 403, 404, 409, 422, 429),
+    responses=errors(400, 401, 403, 404, 409, 429),
     dependencies=[ingest_limit],
 )
 async def ingest_url(
@@ -67,7 +67,7 @@ async def ingest_url(
     try:
         await asyncio.to_thread(assert_public_http_url, url)
     except UnsafeURLError as exc:
-        raise HTTPException(status_code=422, detail="url must be a public http(s) address") from exc
+        raise HTTPException(status_code=400, detail="url must be a public http(s) address") from exc
 
     try:
         doc_id, version, _ = await upsert_document(db, body.project_id, "url", url, url)
