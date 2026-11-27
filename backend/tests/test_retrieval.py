@@ -7,7 +7,8 @@ from bson import ObjectId
 from app.core.config import settings
 from app.ports import LexicalMatch, VectorMatch
 from app.rag import retrieval
-from app.rag.retrieval import expand_with_neighbours, plan_windows, retrieve
+from app.rag.retrieval import RetrievalTrace, expand_with_neighbours, plan_windows, retrieve
+from tests.fakes.reranker import IdentityReranker
 from tests.seed import add_chunks, seed_document
 
 P = "p1"
@@ -430,9 +431,6 @@ async def test_a_passage_whose_chunks_vanished_is_dropped(db, services):
 
 
 async def test_retrieve_records_trace_hybrid(db, services, hybrid):
-    from app.rag.retrieval import RetrievalTrace
-    from tests.fakes.reranker import IdentityReranker
-
     ids = await _six_chunks(db, services)
     other = await seed_document(
         db, services, P, ["another document entirely"], uri="https://x.dev/other"
@@ -460,8 +458,6 @@ async def test_retrieve_records_trace_hybrid(db, services, hybrid):
 
 
 async def test_retrieve_trace_dense_mode_has_no_lexical_side(db, services):
-    from app.rag.retrieval import RetrievalTrace
-
     ids = await _six_chunks(db, services)
     services.vectors = _RankedVectors(ids)
     trace = RetrievalTrace()
@@ -477,8 +473,6 @@ async def test_retrieve_trace_dense_mode_has_no_lexical_side(db, services):
 
 
 async def test_retrieve_trace_skips_dropped_versions(db, services, hybrid):
-    from app.rag.retrieval import RetrievalTrace
-
     doc_id = await seed_document(db, services, P, ["new text"], version=2, active_version=2)
     await add_chunks(db, services, P, doc_id, 1, ["old text"])
     new, old = f"{doc_id}:2:0", f"{doc_id}:1:0"
@@ -493,8 +487,6 @@ async def test_retrieve_trace_skips_dropped_versions(db, services, hybrid):
 
 
 async def test_retrieve_trace_marks_a_failed_rerank(db, services):
-    from app.rag.retrieval import RetrievalTrace
-
     ids = await _chunks_with_a_needle(db, services)
     services.vectors = _RankedVectors(ids)
     services.reranker = _KeywordReranker(error=RuntimeError("model failed"))
@@ -508,8 +500,6 @@ async def test_retrieve_trace_marks_a_failed_rerank(db, services):
 
 
 async def test_retrieve_without_trace_unchanged(db, services, hybrid):
-    from app.rag.retrieval import RetrievalTrace
-
     ids = await _chunks_with_a_needle(db, services)
     services.vectors = _RankedVectors(ids)
     services.reranker = _KeywordReranker()

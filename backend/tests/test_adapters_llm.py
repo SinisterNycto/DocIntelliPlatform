@@ -132,7 +132,7 @@ async def test_stream_without_usage_leaves_dict_empty():
 
 
 class _UsageChatModel(BaseChatModel):
-    """Streams two chunks; the second carries the usage metadata, as Gemini's last chunk does."""
+    """Streams two chunks that each carry a usage delta, as langchain-google-genai does."""
 
     @property
     def _llm_type(self) -> str:
@@ -142,12 +142,13 @@ class _UsageChatModel(BaseChatModel):
         raise NotImplementedError
 
     async def _astream(self, *args, **kwargs):
-        yield ChatGenerationChunk(message=AIMessageChunk(content="po"))
-        usage = {"input_tokens": 11, "output_tokens": 3, "total_tokens": 14}
-        yield ChatGenerationChunk(message=AIMessageChunk(content="ng", usage_metadata=usage))
+        first = {"input_tokens": 8, "output_tokens": 2, "total_tokens": 10}
+        second = {"input_tokens": 3, "output_tokens": 1, "total_tokens": 4}
+        yield ChatGenerationChunk(message=AIMessageChunk(content="po", usage_metadata=first))
+        yield ChatGenerationChunk(message=AIMessageChunk(content="ng", usage_metadata=second))
 
 
-async def test_gemini_stream_reports_usage():
+async def test_gemini_stream_sums_usage_deltas():
     provider = GeminiProvider(
         "key", "gemma-4-26b-a4b-it", timeout_s=5, chat_model=_UsageChatModel()
     )
@@ -157,6 +158,27 @@ async def test_gemini_stream_reports_usage():
 
     assert "".join(pieces) == "pong"
     assert reported == {"in": 11, "out": 3}
+
+
+class _NegativeCorrectionChatModel(_UsageChatModel):
+    """The last chunk corrects the input count downwards, past zero."""
+
+    async def _astream(self, *args, **kwargs):
+        first = {"input_tokens": 2, "output_tokens": 2, "total_tokens": 4}
+        fix = {"input_tokens": -5, "output_tokens": 1, "total_tokens": -4}
+        yield ChatGenerationChunk(message=AIMessageChunk(content="po", usage_metadata=first))
+        yield ChatGenerationChunk(message=AIMessageChunk(content="ng", usage_metadata=fix))
+
+
+async def test_stream_usage_never_goes_negative():
+    provider = GeminiProvider(
+        "key", "gemma-4-26b-a4b-it", timeout_s=5, chat_model=_NegativeCorrectionChatModel()
+    )
+
+    reported: dict = {}
+    [p async for p in provider.stream(MESSAGES, usage=reported)]
+
+    assert reported == {"in": 0, "out": 3}
 
 
 @pytest.mark.parametrize("status", [429, 503])

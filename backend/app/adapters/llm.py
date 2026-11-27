@@ -75,16 +75,20 @@ class _ChatModelProvider:
         temperature: float = 0.2,
         usage: dict | None = None,
     ) -> AsyncIterator[str]:
+        tokens_in = tokens_out = 0
         try:
             async for chunk in self._chat.astream(
                 _to_langchain(messages), **self._options(max_tokens, temperature)
             ):
                 reported = getattr(chunk, "usage_metadata", None)
                 if usage is not None and reported:
-                    # Providers send the totals once (OpenAI, last chunk) or cumulatively
-                    # (Gemini): the latest report is the answer either way.
-                    usage["in"] = reported.get("input_tokens", 0)
-                    usage["out"] = reported.get("output_tokens", 0)
+                    # Each chunk carries a delta (langchain-google-genai, which may correct
+                    # downwards) or the whole count once (OpenAI, last chunk): the sum is right
+                    # for both. The dict stays current, so a cut-off stream keeps what arrived.
+                    tokens_in += reported.get("input_tokens", 0)
+                    tokens_out += reported.get("output_tokens", 0)
+                    usage["in"] = max(tokens_in, 0)
+                    usage["out"] = max(tokens_out, 0)
                 yield _text(chunk.content)
         except Exception as exc:
             if _is_transient(exc):
