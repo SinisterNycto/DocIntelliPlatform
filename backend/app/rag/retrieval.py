@@ -6,8 +6,9 @@ the document's `active_version`. That makes re-ingestion and deletion invisible 
 
 import asyncio
 import logging
+import time
 from collections.abc import Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TypedDict
 
 from bson import ObjectId
@@ -42,6 +43,38 @@ class RetrievedChunk:
     ordinal: int = 0
 
 
+@dataclass
+class TraceCandidate:
+    """One chunk of the candidate window. Ranks are 1-based positions in each side's own list;
+    `fused_score` is the RRF score (hybrid) or the dense score (dense mode)."""
+
+    chunk_id: str
+    document_id: str
+    dense_rank: int | None
+    lexical_rank: int | None
+    fused_score: float | None
+    rerank_score: float | None
+    final_rank: int | None
+
+
+@dataclass
+class RetrievalTrace:
+    """What one retrieval did, for the trace API. Pass one to `retrieve` to have it filled in.
+
+    `timings` are milliseconds (`embed`, `dense`, `lexical`, `fuse`, `fetch`, `rerank`; the
+    sides of a hybrid search overlap). `candidates` are the chunks that survived the version and
+    deleting filter (at most the rerank window): the returned ones in final order, then the rest.
+    """
+
+    timings: dict[str, float] = field(default_factory=dict)
+    candidates: list[TraceCandidate] = field(default_factory=list)
+    mode: str = "dense"
+
+
+def _ms(start: float) -> float:
+    return (time.perf_counter() - start) * 1000
+
+
 def rerank_text(chunk: RetrievedChunk) -> str:
     """What the cross-encoder reads: the text under its heading path."""
     if chunk.heading_path:
@@ -58,11 +91,21 @@ def source_for(doc: dict, page: int | None) -> Source:
 
 
 async def retrieve(
-    db: AsyncDatabase, services: Services, project_id: str, query: str, top_k: int
+    db: AsyncDatabase,
+    services: Services,
+    project_id: str,
+    query: str,
+    top_k: int,
+    trace: RetrievalTrace | None = None,
 ) -> list[RetrievedChunk]:
-    """Best chunks for `query`, best first. Raises TimeoutError if the vector store is slow."""
+    """Best chunks for `query`, best first. Raises TimeoutError if the vector store is slow.
+
+    With a `trace`, records timings and the candidate window; without one nothing is recorded."""
 
     hybrid = settings.RETRIEVAL_MODE == "hybrid"
+    timings = trace.timings if trace is not None else {}
+    if trace is not None:
+        trace.mode = "hybrid" if hybrid else "dense"
     # Over-fetch: some candidates may belong to replaced versions and get dropped below.
     window = max(settings.RERANK_CANDIDATES, top_k) if services.reranker else top_k
     candidates = min(window * 2, MAX_CANDIDATES)
@@ -70,11 +113,17 @@ async def retrieve(
         candidates = max(settings.RETRIEVAL_CANDIDATES, candidates)
 
     async def dense_search():
+        start = time.perf_counter()
         vector = await asyncio.to_thread(services.embedder.embed_query, query)
-        return await asyncio.to_thread(services.vectors.query, project_id, vector, candidates)
+        timings["embed"] = _ms(start)
+        start = time.perf_counter()
+        matches = await asyncio.to_thread(services.vectors.query, project_id, vector, candidates)
+        timings["dense"] = _ms(start)
+        return matches
 
     async def lexical_search() -> list[str]:
         """Lexical hits are a bonus: if mongot fails, answer from the dense side alone."""
+        start = time.perf_counter()
         try:
             hits = await asyncio.wait_for(
                 services.lexical(db).search(project_id, query, candidates), timeout=SEARCH_TIMEOUT_S
@@ -84,18 +133,24 @@ async def retrieve(
                 "lexical search failed, using dense results only: %s", type(exc).__name__
             )
             return []
+        finally:
+            timings["lexical"] = _ms(start)
         return [h.chunk_id for h in hits]
 
     dense_task = asyncio.wait_for(dense_search(), timeout=SEARCH_TIMEOUT_S)
+    lexical_ids: list[str] = []
     if hybrid:
         dense, lexical_ids = await asyncio.gather(dense_task, lexical_search())
+        start = time.perf_counter()
         ranked = rrf_fuse([[m.id for m in dense], lexical_ids])
+        timings["fuse"] = _ms(start)
     else:
         dense = await dense_task
         ranked = [(m.id, m.score) for m in dense]
     if not ranked:
         return []
 
+    start = time.perf_counter()
     chunks = {
         c["_id"]: c
         async for c in db.chunks.find(
@@ -104,6 +159,7 @@ async def retrieve(
     }
     doc_ids = {ObjectId(c["document_id"]) for c in chunks.values()}
     docs = {str(d["_id"]): d async for d in db.documents.find({"_id": {"$in": list(doc_ids)}})}
+    timings["fetch"] = _ms(start)
 
     results: list[RetrievedChunk] = []
     for chunk_id, score in ranked:
@@ -127,16 +183,39 @@ async def retrieve(
         )
         if len(results) == window:
             break
+    if trace is not None:
+        dense_ranks = {m.id: n for n, m in enumerate(dense, start=1)}
+        lexical_ranks = {chunk_id: n for n, chunk_id in enumerate(lexical_ids, start=1)}
+        trace.candidates = [
+            TraceCandidate(
+                chunk_id=c.chunk_id,
+                document_id=c.document_id,
+                dense_rank=dense_ranks.get(c.chunk_id),
+                lexical_rank=lexical_ranks.get(c.chunk_id),
+                fused_score=c.score,
+                rerank_score=None,
+                final_rank=None,
+            )
+            for c in results
+        ]
     if services.reranker is None:
+        if trace is not None:
+            for rank, candidate in enumerate(trace.candidates, start=1):
+                candidate.final_rank = rank
         return results
-    return await _rerank(services, query, results, top_k)
+    return await _rerank(services, query, results, top_k, trace)
 
 
 async def _rerank(
-    services: Services, query: str, candidates: list[RetrievedChunk], top_k: int
+    services: Services,
+    query: str,
+    candidates: list[RetrievedChunk],
+    top_k: int,
+    trace: RetrievalTrace | None = None,
 ) -> list[RetrievedChunk]:
     """Reorder by cross-encoder score (ties keep the retrieval order). A failing model must not
     take search down: keep the retrieval order."""
+    start = time.perf_counter()
     try:
         scores = await asyncio.wait_for(
             asyncio.to_thread(
@@ -146,9 +225,30 @@ async def _rerank(
         )
     except Exception as exc:
         logger.warning("reranking failed, keeping retrieval order: %s", type(exc).__name__)
+        if trace is not None:
+            trace.timings["rerank"] = _ms(start)
+            _trace_order(trace, list(range(len(candidates))), top_k, None)
         return candidates[:top_k]
     order = sorted(range(len(candidates)), key=lambda i: -scores[i])  # sorted() is stable
+    if trace is not None:
+        trace.timings["rerank"] = _ms(start)
+        _trace_order(trace, order, top_k, scores)
     return [replace(candidates[i], score=scores[i]) for i in order[:top_k]]
+
+
+def _trace_order(
+    trace: RetrievalTrace, order: list[int], top_k: int, scores: Sequence[float] | None
+) -> None:
+    """Candidates (still in retrieval order) rearranged: the returned ones in final order first,
+    then the rest in retrieval order."""
+    returned = set(order[:top_k])
+    for rank, index in enumerate(order[:top_k], start=1):
+        trace.candidates[index].final_rank = rank
+    if scores is not None:
+        for index, candidate in enumerate(trace.candidates):
+            candidate.rerank_score = scores[index]
+    rest = [i for i in range(len(trace.candidates)) if i not in returned]
+    trace.candidates = [trace.candidates[i] for i in order[:top_k] + rest]
 
 
 @dataclass

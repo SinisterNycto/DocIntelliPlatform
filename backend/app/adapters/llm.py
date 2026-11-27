@@ -69,12 +69,22 @@ class _ChatModelProvider:
         return _text(reply.content)
 
     async def stream(
-        self, messages: list[ChatMessage], max_tokens: int = 2048, temperature: float = 0.2
+        self,
+        messages: list[ChatMessage],
+        max_tokens: int = 2048,
+        temperature: float = 0.2,
+        usage: dict | None = None,
     ) -> AsyncIterator[str]:
         try:
             async for chunk in self._chat.astream(
                 _to_langchain(messages), **self._options(max_tokens, temperature)
             ):
+                reported = getattr(chunk, "usage_metadata", None)
+                if usage is not None and reported:
+                    # Providers send the totals once (OpenAI, last chunk) or cumulatively
+                    # (Gemini): the latest report is the answer either way.
+                    usage["in"] = reported.get("input_tokens", 0)
+                    usage["out"] = reported.get("output_tokens", 0)
                 yield _text(chunk.content)
         except Exception as exc:
             if _is_transient(exc):
@@ -101,6 +111,7 @@ class OpenAICompatibleProvider(_ChatModelProvider):
             timeout=timeout_s,
             max_retries=0,  # callers decide: Celery retries, the API answers with an error
             http_async_client=http_async_client,
+            stream_usage=True,  # token counts arrive in the last streamed chunk
         )
 
 

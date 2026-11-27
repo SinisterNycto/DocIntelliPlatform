@@ -85,8 +85,15 @@ class LLMProvider(Protocol):
     ) -> str: ...
 
     def stream(
-        self, messages: list[ChatMessage], max_tokens: int = 2048, temperature: float = 0.2
-    ) -> AsyncIterator[str]: ...
+        self,
+        messages: list[ChatMessage],
+        max_tokens: int = 2048,
+        temperature: float = 0.2,
+        usage: dict | None = None,
+    ) -> AsyncIterator[str]:
+        """Text pieces as they arrive. A `usage` dict passed in gets `in` and `out` (token
+        counts) when the provider reports them, and stays empty otherwise."""
+        ...
 
 
 @dataclass(frozen=True)

@@ -7,15 +7,30 @@ import asyncio
 import html
 import logging
 import re
+import time
+from collections.abc import Sequence
+from dataclasses import dataclass
 
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app.container import Services
 from app.core.config import settings
 from app.ports import ChatMessage
-from app.rag.citations import NOT_FOUND, is_refusal, strip_markers, validate_citations
+from app.rag.citations import (
+    NOT_FOUND,
+    Citation,
+    is_refusal,
+    strip_markers,
+    validate_citations,
+)
 from app.rag.condense import condense
-from app.rag.retrieval import RetrievedChunk, Source, expand_with_neighbours, retrieve
+from app.rag.retrieval import (
+    RetrievalTrace,
+    RetrievedChunk,
+    Source,
+    expand_with_neighbours,
+    retrieve,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +81,94 @@ def _reply(answer: str, sources=(), contexts=(), citations=(), grounded=False) -
     }
 
 
+@dataclass
+class PreparedTurn:
+    """A turn ready for the LLM: the retrieval query, the passages and the prompt."""
+
+    query: str
+    chunks: list[RetrievedChunk]
+    messages: list[ChatMessage]  # empty when `chunks` is
+    trace: RetrievalTrace
+
+
+@dataclass(frozen=True)
+class AnswerResult:
+    content: str
+    citations: list[Citation]
+    sources: list[Source]
+    grounded: bool
+    refused: bool
+
+
+async def prepare_turn(
+    db: AsyncDatabase,
+    services: Services,
+    project_id: str,
+    question: str,
+    history: list[dict],
+    top_k: int | None = None,
+) -> PreparedTurn:
+    """Condense the question, retrieve with a trace and build the prompt.
+
+    Raises TimeoutError when retrieval times out. `chunks` is empty when nothing is ready to
+    read, and then no prompt is built."""
+    # Earlier answers carry `[n]` markers that number other documents: the model must not see them.
+    history = [
+        {**m, "content": strip_markers(m.get("content", ""))} if m.get("role") == "assistant" else m
+        for m in history
+    ]
+    trace = RetrievalTrace()
+    start = time.perf_counter()
+    search_query = await condense(
+        services, question, history, settings.CONDENSE_STRATEGY, CONDENSE_TIMEOUT_S
+    )
+    trace.timings["condense"] = (time.perf_counter() - start) * 1000
+    chunks = await retrieve(
+        db, services, project_id, search_query, top_k or settings.CONTEXT_CHUNKS, trace
+    )
+    chunks = await expand_with_neighbours(db, chunks, settings.NEIGHBOUR_RADIUS)
+    if not chunks:
+        return PreparedTurn(search_query, [], [], trace)
+
+    messages = [ChatMessage("system", SYSTEM_PROMPT.replace("{context}", build_context(chunks)))]
+    for message in history:
+        if message.get("role") in ("user", "assistant"):
+            messages.append(ChatMessage(message["role"], message.get("content", "")))
+    messages.append(ChatMessage("user", question))
+    return PreparedTurn(search_query, chunks, messages, trace)
+
+
+def finish_answer(answer: str, chunks: Sequence[RetrievedChunk]) -> AnswerResult:
+    """Validate the model's citations against the passages it was given. A refusal has no
+    citations and is not grounded; any other answer is grounded if it cites a passage."""
+    if is_refusal(answer):
+        return AnswerResult(answer, [], [], grounded=False, refused=True)
+    answer, citations = validate_citations(answer, chunks)
+    sources: list[Source] = []
+    for citation in citations:
+        source = Source(label=citation.label, url=citation.url, page=citation.page)
+        if source not in sources:
+            sources.append(source)
+    return AnswerResult(answer, citations, sources, grounded=bool(citations), refused=False)
+
+
+def passages(chunks: Sequence[RetrievedChunk]) -> list[dict]:
+    """The prompt's documents as the API shows them, numbered from 1 like the prompt."""
+    return [
+        {
+            "n": n,
+            "chunk_id": chunk.chunk_id,
+            "document_id": chunk.document_id,
+            "label": chunk.source["label"],
+            "url": chunk.source["url"],
+            "page": chunk.source["page"],
+            "heading_path": list(chunk.heading_path),
+            "text": chunk.text,
+        }
+        for n, chunk in enumerate(chunks, start=1)
+    ]
+
+
 async def answer_question(
     db: AsyncDatabase,
     services: Services,
@@ -80,34 +183,17 @@ async def answer_question(
     answer; `sources` those citations by label; `grounded` is true for an answer that is not
     the refusal and cites at least one passage.
     """
-    # Earlier answers carry `[n]` markers that number other documents: the model must not see them.
-    chat_history = [
-        {**m, "content": strip_markers(m.get("content", ""))} if m.get("role") == "assistant" else m
-        for m in chat_history
-    ]
-    search_query = await condense(
-        services, question, chat_history, settings.CONDENSE_STRATEGY, CONDENSE_TIMEOUT_S
-    )
     try:
-        chunks = await retrieve(
-            db, services, project_id, search_query, top_k or settings.CONTEXT_CHUNKS
-        )
-        chunks = await expand_with_neighbours(db, chunks, settings.NEIGHBOUR_RADIUS)
+        turn = await prepare_turn(db, services, project_id, question, chat_history, top_k)
     except TimeoutError:
         logger.error("retrieval timed out")
         return _reply(SEARCH_TIMED_OUT)
-    if not chunks:
+    if not turn.chunks:
         return _reply(NO_DOCUMENTS)
-
-    messages = [ChatMessage("system", SYSTEM_PROMPT.replace("{context}", build_context(chunks)))]
-    for message in chat_history:
-        if message.get("role") in ("user", "assistant"):
-            messages.append(ChatMessage(message["role"], message.get("content", "")))
-    messages.append(ChatMessage("user", question))
 
     try:
         answer = await asyncio.wait_for(
-            services.llm.complete(messages), timeout=settings.LLM_TIMEOUT_S
+            services.llm.complete(turn.messages), timeout=settings.LLM_TIMEOUT_S
         )
     except TimeoutError:
         logger.error("LLM call timed out")
@@ -116,19 +202,12 @@ async def answer_question(
         logger.exception("LLM call failed")
         return _reply(LLM_FAILED)
 
-    contexts = [{"text": c.text, "source": c.source} for c in chunks]
-    if is_refusal(answer):
-        return _reply(answer, contexts=contexts)
-    answer, citations = validate_citations(answer, chunks)
-    sources: list[Source] = []
-    for citation in citations:
-        source = Source(label=citation.label, url=citation.url, page=citation.page)
-        if source not in sources:
-            sources.append(source)
+    contexts = [{"text": c.text, "source": c.source} for c in turn.chunks]
+    result = finish_answer(answer, turn.chunks)
     return _reply(
-        answer,
-        sources,
+        result.content,
+        result.sources,
         contexts,
-        [c.as_dict() for c in citations],
-        grounded=bool(citations),
+        [c.as_dict() for c in result.citations],
+        grounded=result.grounded,
     )

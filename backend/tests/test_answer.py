@@ -298,3 +298,85 @@ def test_prompt_asks_for_citations_and_context_names_the_section():
     context = build_context([chunk])
 
     assert 'section="Timeouts &gt; Pool &quot;limits&quot;"' in context
+
+
+# --- shared turn pipeline ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "reply",
+    ["Use cluster.fork() [1]. Bogus [9].", "Use cluster.fork().", f'"{answer.NOT_FOUND}" [1]'],
+    ids=["cited", "uncited", "refusal"],
+)
+async def test_finish_answer_matches_answer_question(db, services, docs, reply):
+    _llm(services, reply)
+    expected = await answer_question(db, services, P, QUESTION, [])
+    turn = await answer.prepare_turn(db, services, P, QUESTION, [])
+
+    result = answer.finish_answer(reply, turn.chunks)
+
+    assert result.content == expected["answer"]
+    assert [c.as_dict() for c in result.citations] == expected["citations"]
+    assert result.sources == expected["sources"]
+    assert result.grounded is expected["grounded"]
+    assert result.refused is answer.is_refusal(reply)
+
+
+async def test_prepare_turn_strips_history_markers_and_times_condense(db, services, docs):
+    llm = _llm(services, "standalone question")
+    history = [
+        {"role": "user", "content": "what is a worker?"},
+        {"role": "assistant", "content": "A process [2]. Started with cluster.fork() [1]."},
+    ]
+
+    turn = await answer.prepare_turn(db, services, P, QUESTION, history)
+
+    assert turn.query == "standalone question"
+    assert "condense" in turn.trace.timings and turn.trace.timings["condense"] >= 0
+    assert {"embed", "dense", "fetch"} <= set(turn.trace.timings)
+    assert "[2]" not in llm.calls[0][0].content
+    assert [m.role for m in turn.messages] == ["system", "user", "assistant", "user"]
+    assert turn.messages[2].content == "A process. Started with cluster.fork()."
+    assert turn.messages[-1].content == QUESTION
+    assert turn.chunks and all(c.text in turn.messages[0].content for c in turn.chunks)
+
+
+async def test_prepare_turn_without_documents_has_no_chunks(db, services):
+    turn = await answer.prepare_turn(db, services, P, QUESTION, [])
+
+    assert turn.chunks == [] and turn.messages == []
+
+
+async def test_prepare_turn_raises_when_retrieval_times_out(db, services, docs, monkeypatch):
+    async def slow(*args, **kwargs):
+        raise TimeoutError
+
+    monkeypatch.setattr(answer, "retrieve", slow)
+
+    with pytest.raises(TimeoutError):
+        await answer.prepare_turn(db, services, P, QUESTION, [])
+
+
+async def test_passages_number_the_prompt_documents(db, services, docs):
+    turn = await answer.prepare_turn(db, services, P, QUESTION, [])
+
+    listed = answer.passages(turn.chunks)
+
+    assert [p["n"] for p in listed] == list(range(1, len(turn.chunks) + 1))
+    first, chunk = listed[0], turn.chunks[0]
+    assert set(first) == {
+        "n",
+        "chunk_id",
+        "document_id",
+        "label",
+        "url",
+        "page",
+        "heading_path",
+        "text",
+    }
+    assert (first["chunk_id"], first["text"], first["label"]) == (
+        chunk.chunk_id,
+        chunk.text,
+        chunk.source["label"],
+    )
+    assert isinstance(first["heading_path"], list)

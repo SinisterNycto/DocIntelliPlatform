@@ -47,6 +47,17 @@ async def test_scripted_llm_streams_its_reply():
     assert "".join(pieces) == "streamed reply"
 
 
+async def test_scripted_llm_reports_usage():
+    llm = ScriptedLLM(["streamed reply"])
+    usage: dict = {}
+    messages = [ChatMessage("system", "a" * 40), ChatMessage("user", "b" * 20)]
+
+    pieces = [piece async for piece in llm.stream(messages, usage=usage)]
+
+    assert "".join(pieces) == "streamed reply"
+    assert usage == {"in": 15, "out": len("streamed reply") // 4}
+
+
 def test_in_memory_index_fails_next_upserts():
     index = InMemoryVectorIndex(fail_next_upserts=1)
     record = VectorRecord("a:1:0", [1.0, 0.0], {"document_id": "a", "version": 1, "ordinal": 0})

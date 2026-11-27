@@ -3,8 +3,10 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from langchain_core.language_models import BaseChatModel
 from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage
+from langchain_core.outputs import ChatGenerationChunk
 
 from app.adapters.llm import GeminiProvider, OpenAICompatibleProvider, build_llm
 from app.ports import ChatMessage, TransientError
@@ -32,7 +34,7 @@ def _completion(content: str) -> dict:
     }
 
 
-def _sse(*deltas: str) -> bytes:
+def _sse(*deltas: str, usage: dict | None = None) -> bytes:
     lines = []
     for delta in deltas:
         chunk = {
@@ -43,6 +45,16 @@ def _sse(*deltas: str) -> bytes:
             "choices": [{"index": 0, "delta": {"content": delta}, "finish_reason": None}],
         }
         lines.append(f"data: {json.dumps(chunk)}\n\n")
+    if usage:  # OpenAI sends the totals in a last chunk with no choices
+        final = {
+            "id": "c1",
+            "object": "chat.completion.chunk",
+            "created": 0,
+            "model": "llama3.1:8b",
+            "choices": [],
+            "usage": usage,
+        }
+        lines.append(f"data: {json.dumps(final)}\n\n")
     lines.append("data: [DONE]\n\n")
     return "".join(lines).encode()
 
@@ -88,6 +100,63 @@ async def test_openai_stream_yields_deltas():
     pieces = [p async for p in _openai(handler).stream(MESSAGES)]
 
     assert [p for p in pieces if p] == ["Hel", "lo", "!"]
+
+
+async def test_openai_stream_reports_usage():
+    seen = {}
+    usage = {"prompt_tokens": 42, "completion_tokens": 7, "total_tokens": 49}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        headers = {"content-type": "text/event-stream"}
+        return httpx.Response(200, content=_sse("Hel", "lo", usage=usage), headers=headers)
+
+    reported: dict = {}
+    pieces = [p async for p in _openai(handler).stream(MESSAGES, usage=reported)]
+
+    assert "".join(pieces) == "Hello"
+    assert seen["body"]["stream_options"] == {"include_usage": True}
+    assert reported == {"in": 42, "out": 7}
+
+
+async def test_stream_without_usage_leaves_dict_empty():
+    def handler(request: httpx.Request) -> httpx.Response:
+        headers = {"content-type": "text/event-stream"}
+        return httpx.Response(200, content=_sse("Hel", "lo"), headers=headers)
+
+    reported: dict = {}
+    pieces = [p async for p in _openai(handler).stream(MESSAGES, usage=reported)]
+
+    assert "".join(pieces) == "Hello"
+    assert reported == {}
+
+
+class _UsageChatModel(BaseChatModel):
+    """Streams two chunks; the second carries the usage metadata, as Gemini's last chunk does."""
+
+    @property
+    def _llm_type(self) -> str:
+        return "usage-fake"
+
+    def _generate(self, *args, **kwargs):
+        raise NotImplementedError
+
+    async def _astream(self, *args, **kwargs):
+        yield ChatGenerationChunk(message=AIMessageChunk(content="po"))
+        usage = {"input_tokens": 11, "output_tokens": 3, "total_tokens": 14}
+        yield ChatGenerationChunk(message=AIMessageChunk(content="ng", usage_metadata=usage))
+
+
+async def test_gemini_stream_reports_usage():
+    provider = GeminiProvider(
+        "key", "gemma-4-26b-a4b-it", timeout_s=5, chat_model=_UsageChatModel()
+    )
+
+    reported: dict = {}
+    pieces = [p async for p in provider.stream(MESSAGES, usage=reported)]
+
+    assert "".join(pieces) == "pong"
+    assert reported == {"in": 11, "out": 3}
 
 
 @pytest.mark.parametrize("status", [429, 503])

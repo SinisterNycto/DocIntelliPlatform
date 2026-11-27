@@ -424,3 +424,97 @@ async def test_a_passage_whose_chunks_vanished_is_dropped(db, services):
     await db.chunks.delete_many({"document_id": doc_id})
 
     assert await expand_with_neighbours(db, hits, radius=1) == []
+
+
+# --- retrieval trace -------------------------------------------------------------------------
+
+
+async def test_retrieve_records_trace_hybrid(db, services, hybrid):
+    from app.rag.retrieval import RetrievalTrace
+    from tests.fakes.reranker import IdentityReranker
+
+    ids = await _six_chunks(db, services)
+    other = await seed_document(
+        db, services, P, ["another document entirely"], uri="https://x.dev/other"
+    )
+    services.vectors = _RankedVectors(ids + [f"{other}:1:0"])
+    services.lexical = lambda _db: _RankedLexical([ids[5], f"{other}:1:0"])
+    services.reranker = IdentityReranker()
+    trace = RetrievalTrace()
+
+    hits = await retrieve(db, services, P, "anything", top_k=3, trace=trace)
+
+    assert trace.mode == "hybrid"
+    assert set(trace.timings) == {"embed", "dense", "lexical", "fuse", "fetch", "rerank"}
+    assert all(ms >= 0 for ms in trace.timings.values())
+    assert all(c.dense_rank or c.lexical_rank for c in trace.candidates)
+    assert all(c.fused_score is not None and c.rerank_score is not None for c in trace.candidates)
+    final = [c for c in trace.candidates if c.final_rank is not None]
+    assert [c.final_rank for c in final] == [1, 2, 3]
+    assert [c.chunk_id for c in final] == [h.chunk_id for h in hits]
+    assert trace.candidates[:3] == final  # the returned chunks come first, the rest after
+    assert len(trace.candidates) == 7
+    top = trace.candidates[0]
+    assert (top.chunk_id, top.dense_rank, top.lexical_rank) == (ids[5], 6, 1)
+    assert all(c.document_id for c in trace.candidates)
+
+
+async def test_retrieve_trace_dense_mode_has_no_lexical_side(db, services):
+    from app.rag.retrieval import RetrievalTrace
+
+    ids = await _six_chunks(db, services)
+    services.vectors = _RankedVectors(ids)
+    trace = RetrievalTrace()
+
+    await retrieve(db, services, P, "anything", top_k=3, trace=trace)
+
+    assert trace.mode == "dense"
+    assert set(trace.timings) == {"embed", "dense", "fetch"}
+    assert all(c.lexical_rank is None for c in trace.candidates)
+    assert [c.dense_rank for c in trace.candidates] == [1, 2, 3]
+    assert [c.fused_score for c in trace.candidates] == [1.0, 0.99, 0.98]  # the dense score
+    assert all(c.rerank_score is None for c in trace.candidates)
+
+
+async def test_retrieve_trace_skips_dropped_versions(db, services, hybrid):
+    from app.rag.retrieval import RetrievalTrace
+
+    doc_id = await seed_document(db, services, P, ["new text"], version=2, active_version=2)
+    await add_chunks(db, services, P, doc_id, 1, ["old text"])
+    new, old = f"{doc_id}:2:0", f"{doc_id}:1:0"
+    services.vectors = _RankedVectors([old, new])
+    services.lexical = lambda _db: _RankedLexical([old])
+    trace = RetrievalTrace()
+
+    await retrieve(db, services, P, "text", top_k=5, trace=trace)
+
+    assert [c.chunk_id for c in trace.candidates] == [new]
+    assert trace.candidates[0].dense_rank == 2  # ranks are positions in each side's own list
+
+
+async def test_retrieve_trace_marks_a_failed_rerank(db, services):
+    from app.rag.retrieval import RetrievalTrace
+
+    ids = await _chunks_with_a_needle(db, services)
+    services.vectors = _RankedVectors(ids)
+    services.reranker = _KeywordReranker(error=RuntimeError("model failed"))
+    trace = RetrievalTrace()
+
+    hits = await retrieve(db, services, P, "anything", top_k=3, trace=trace)
+
+    assert [h.chunk_id for h in hits] == ids[:3]
+    assert all(c.rerank_score is None for c in trace.candidates)
+    assert [c.final_rank for c in trace.candidates if c.final_rank] == [1, 2, 3]
+
+
+async def test_retrieve_without_trace_unchanged(db, services, hybrid):
+    from app.rag.retrieval import RetrievalTrace
+
+    ids = await _chunks_with_a_needle(db, services)
+    services.vectors = _RankedVectors(ids)
+    services.reranker = _KeywordReranker()
+
+    plain = await retrieve(db, services, P, "anything", top_k=3)
+    traced = await retrieve(db, services, P, "anything", top_k=3, trace=RetrievalTrace())
+
+    assert plain == traced
