@@ -9,6 +9,7 @@ from app.container import Services
 from app.core.database import get_db
 
 PROJECT_NOT_FOUND = "project not found"
+THREAD_NOT_FOUND = "thread not found"
 
 
 async def load_owned_project(db: AsyncDatabase, project_id: str, user_id: str) -> dict:
@@ -50,3 +51,28 @@ def ensure_index_matches(project: dict, services: Services) -> None:
                 f"to use {services.embedder.id}"
             ),
         )
+
+
+async def load_owned_thread(db: AsyncDatabase, thread_id: str, user_id: str) -> dict:
+    """Return the thread if `user_id` owns it and still owns its (not being deleted) project.
+
+    Missing, malformed, foreign and orphaned threads all get the same 404.
+    """
+    if not ObjectId.is_valid(thread_id):
+        raise HTTPException(status_code=404, detail=THREAD_NOT_FOUND)
+    thread = await db.threads.find_one({"_id": ObjectId(thread_id), "user_id": user_id})
+    if thread is None:
+        raise HTTPException(status_code=404, detail=THREAD_NOT_FOUND)
+    try:
+        await load_owned_project(db, thread["project_id"], user_id)
+    except HTTPException as exc:
+        raise HTTPException(status_code=404, detail=THREAD_NOT_FOUND) from exc
+    return thread
+
+
+async def get_owned_thread(
+    thread_id: str,
+    user_id: str = Depends(get_current_user),
+    db: AsyncDatabase = Depends(get_db),
+) -> dict:
+    return await load_owned_thread(db, thread_id, user_id)

@@ -1,5 +1,6 @@
 """Response models shared by the routes: the error shape, 202 payloads and search results."""
 
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -46,3 +47,81 @@ class SearchHit(BaseModel):
 
 class SearchResponse(BaseModel):
     results: list[SearchHit]
+
+
+class ThreadOut(BaseModel):
+    id: str
+    project_id: str
+    title: str
+    created_at: datetime
+    updated_at: datetime
+
+    @classmethod
+    def from_mongo(cls, doc: dict) -> "ThreadOut":
+        return cls(
+            id=str(doc["_id"]),
+            project_id=doc["project_id"],
+            title=doc["title"],
+            created_at=doc["created_at"],
+            updated_at=doc["updated_at"],
+        )
+
+
+class ThreadPage(BaseModel):
+    items: list[ThreadOut]
+    next_cursor: str | None = None
+
+
+class CitationOut(BaseModel):
+    n: int
+    chunk_id: str
+    document_id: str
+    label: str
+    url: str | None = None
+    page: int | None = None
+
+
+class FeedbackOut(BaseModel):
+    rating: Literal["up", "down"]
+    comment: str | None = None
+    at: datetime
+
+
+class MessageError(BaseModel):
+    code: str
+    message: str
+
+
+class MessageOut(BaseModel):
+    id: str
+    thread_id: str
+    role: Literal["user", "assistant"]
+    content: str
+    citations: list[CitationOut]
+    grounded: bool | None = None
+    status: Literal["complete", "error", "incomplete"]
+    error: MessageError | None = None
+    feedback: FeedbackOut | None = None
+    has_trace: bool
+    created_at: datetime
+
+    @classmethod
+    def from_mongo(cls, doc: dict) -> "MessageOut":
+        return cls(
+            id=str(doc["_id"]),
+            thread_id=doc["thread_id"],
+            role=doc["role"],
+            content=doc.get("content") or "",
+            citations=[CitationOut(**c) for c in doc.get("citations") or []],
+            grounded=doc.get("grounded"),
+            status=doc.get("status") or "complete",
+            error=doc.get("error"),
+            feedback=doc.get("feedback"),
+            has_trace=doc.get("trace_id") is not None,
+            created_at=doc["created_at"],
+        )
+
+
+class MessagePage(BaseModel):
+    items: list[MessageOut]
+    next_cursor: str | None = None

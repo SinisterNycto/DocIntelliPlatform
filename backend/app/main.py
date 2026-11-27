@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chat, documents, projects, webhooks
+from app.api import chat, documents, projects, threads, webhooks
 from app.api.openapi import install_openapi, operation_id
 from app.core.config import Settings
 from app.core.config import settings as default_settings
@@ -47,6 +47,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(Exception, unhandled_exception_handler)
 
     app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
+    app.include_router(threads.router, prefix="/api", tags=["threads"])
     app.include_router(documents.router, prefix="/api/documents", tags=["documents"])
     app.include_router(chat.router, prefix="/api/chat", tags=["chat"])
     app.include_router(webhooks.router, prefix="/api/webhooks", tags=["webhooks"])
