@@ -42,6 +42,13 @@ async def init_db(db: AsyncDatabase) -> None:
     await db.chunks.create_index([("project_id", ASCENDING)])
     await db.messages.create_index([("project_id", ASCENDING), ("created_at", ASCENDING)])
     # Phase 5: threads, traces, sources.
+    # At most one migrated-v1 thread per project (app/core/migrations.py); ordinary threads have
+    # no `migrated_from`.
+    await db.threads.create_index(
+        [("project_id", ASCENDING), ("migrated_from", ASCENDING)],
+        unique=True,
+        partialFilterExpression={"migrated_from": {"$type": "string"}},
+    )
     await db.threads.create_index(
         [
             ("project_id", ASCENDING),
@@ -60,9 +67,7 @@ async def init_db(db: AsyncDatabase) -> None:
     await db.query_traces.create_index([("message_id", ASCENDING)], unique=True)
     await db.query_traces.create_index([("project_id", ASCENDING), ("created_at", DESCENDING)])
     # A TTL index must be single-field, hence a second index on created_at alone.
-    await db.query_traces.create_index(
-        [("created_at", ASCENDING)], expireAfterSeconds=settings.TRACE_TTL_DAYS * 86400
-    )
+    await _ensure_trace_ttl(db)
     await db.sources.create_index([("project_id", ASCENDING), ("created_at", DESCENDING)])
     await db.sources.create_index([("project_id", ASCENDING), ("key", ASCENDING)], unique=True)
     await db.sources.create_index([("sync.status", ASCENDING), ("sync.next_sync_at", ASCENDING)])
@@ -71,6 +76,22 @@ async def init_db(db: AsyncDatabase) -> None:
     )
     if settings.MONGOT_ENABLED:
         await _ensure_search_index(db)
+
+
+async def _ensure_trace_ttl(db: AsyncDatabase) -> None:
+    """Create the trace TTL index, or change its lifetime in place when TRACE_TTL_DAYS changed
+    (create_index would fail with an options conflict and stop the API starting)."""
+    seconds = settings.TRACE_TTL_DAYS * 86400
+    try:
+        await db.query_traces.create_index([("created_at", ASCENDING)], expireAfterSeconds=seconds)
+    except OperationFailure as exc:
+        if exc.code not in (85, 86):  # IndexOptionsConflict, IndexKeySpecsConflict
+            raise
+        await db.command(
+            "collMod",
+            "query_traces",
+            index={"keyPattern": {"created_at": 1}, "expireAfterSeconds": seconds},
+        )
 
 
 async def _ensure_search_index(db: AsyncDatabase) -> None:

@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 from bson import ObjectId
 from bson.errors import InvalidId
 from pymongo.asynchronous.database import AsyncDatabase
+from pymongo.errors import DuplicateKeyError
 
 logger = logging.getLogger(__name__)
 
@@ -20,7 +21,8 @@ async def migrate_v1_messages(db: AsyncDatabase) -> int:
     owner; its messages get that `thread_id`, the owner's `user_id` and `status: "complete"`.
     Messages of a project that no longer exists are deleted. Returns the number of threads
     created. A crash between creating a thread and updating its messages is repaired by the next
-    run, which finds the thread by its `migrated_from` marker instead of creating a second one.
+    run, which finds the thread by its `migrated_from` marker (unique per project) instead of
+    creating a second one.
     """
     groups = await db.messages.aggregate(
         [
@@ -46,22 +48,28 @@ async def migrate_v1_messages(db: AsyncDatabase) -> int:
             logger.info("dropped %d v1 messages of a missing project", result.deleted_count)
             continue
         user_id = project["user_id"]
-        thread = await db.threads.find_one(
-            {"project_id": project_id, "migrated_from": V1_MARKER}, {"_id": 1}
-        )
-        if thread is None:
-            now = datetime.now(UTC)
-            thread = {
-                "project_id": project_id,
-                "user_id": user_id,
-                "title": V1_THREAD_TITLE,
-                "title_set": True,
-                "migrated_from": V1_MARKER,
-                "created_at": group["first"] or now,
-                "updated_at": group["last"] or now,
-            }
-            thread["_id"] = (await db.threads.insert_one(thread)).inserted_id
-            created += 1
+        # Race-free across API replicas: the partial unique index on (project_id, migrated_from)
+        # lets exactly one upsert insert the thread; the others find it.
+        now = datetime.now(UTC)
+        key = {"project_id": project_id, "migrated_from": V1_MARKER}
+        try:
+            result = await db.threads.update_one(
+                key,
+                {
+                    "$setOnInsert": {
+                        "user_id": user_id,
+                        "title": V1_THREAD_TITLE,
+                        "title_set": True,
+                        "created_at": group["first"] or now,
+                        "updated_at": group["last"] or now,
+                    }
+                },
+                upsert=True,
+            )
+            created += 1 if result.upserted_id is not None else 0
+        except DuplicateKeyError:
+            pass  # another process inserted it between our upsert's find and insert
+        thread = await db.threads.find_one(key, {"_id": 1})
         await db.messages.update_many(
             {"project_id": project_id, "thread_id": {"$exists": False}},
             {"$set": {"thread_id": str(thread["_id"]), "user_id": user_id, "status": "complete"}},

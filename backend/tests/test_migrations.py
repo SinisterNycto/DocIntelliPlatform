@@ -1,5 +1,6 @@
 from datetime import UTC, datetime, timedelta
 
+import pytest
 from bson import ObjectId
 
 from app.core.migrations import migrate_v1_messages
@@ -86,3 +87,13 @@ async def test_migrate_reuses_the_thread_after_an_interrupted_run(db):
     assert await db.threads.count_documents({}) == 1
     thread = await db.threads.find_one()
     assert await db.messages.count_documents({"thread_id": str(thread["_id"])}) == 2
+
+
+async def test_migration_thread_is_unique_per_project(db):
+    from pymongo.errors import DuplicateKeyError
+
+    doc = {"project_id": "p", "migrated_from": "v1_messages"}
+    await db.threads.insert_one(dict(doc))
+    with pytest.raises(DuplicateKeyError):
+        await db.threads.insert_one(dict(doc))
+    await db.threads.insert_many([{"project_id": "p"}, {"project_id": "p"}])  # ordinary threads

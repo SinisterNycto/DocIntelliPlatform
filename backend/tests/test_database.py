@@ -64,6 +64,9 @@ def _by_key(indexes, key):
 async def test_init_db_creates_phase5_indexes(db):
     threads = await _keys(db.threads)
     assert _by_key(threads, [("project_id", 1), ("user_id", 1), ("updated_at", -1), ("_id", -1)])
+    migrated = _by_key(threads, [("project_id", 1), ("migrated_from", 1)])
+    assert migrated["unique"] is True
+    assert migrated["partialFilterExpression"] == {"migrated_from": {"$type": "string"}}
 
     messages = await _keys(db.messages)
     assert _by_key(messages, [("thread_id", 1), ("created_at", -1), ("_id", -1)])
@@ -97,3 +100,13 @@ async def test_init_db_is_idempotent(db):
 
     after = {c: set(await _keys(db[c])) for c in before}
     assert before == after
+
+
+async def test_changing_trace_ttl_updates_the_index_in_place(db, monkeypatch):
+    await database.init_db(db)
+    monkeypatch.setattr(settings, "TRACE_TTL_DAYS", 7)
+
+    await database.init_db(db)  # used to raise IndexOptionsConflict and stop the API starting
+
+    ttl = _by_key(await _keys(db.query_traces), [("created_at", 1)])
+    assert ttl["expireAfterSeconds"] == 7 * 86400
