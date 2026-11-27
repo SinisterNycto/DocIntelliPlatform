@@ -126,6 +126,13 @@ def test_our_own_user_agent_rules_apply():
     [
         (b"User-agent: *\nCrawl-delay: 60\n", 10.0),
         (b"User-agent: *\nCrawl-delay: 5\n", 5.0),
+        (b"User-agent: *\nCrawl-delay: 5.5\n", 5.5),
+        (b"User-agent: *\nCrawl-delay: 0.5\n", 1.0),  # below our own floor
+        (b"User-agent: *\nCrawl-delay: 99.5\n", 10.0),
+        (b"User-agent: *\nCrawl-delay: soon\n", 1.0),
+        (b"User-agent: *\nCrawl-delay: 2\n\nUser-agent: DocIntelliBot\nCrawl-delay: 7.5\n", 7.5),
+        (b"User-agent: OtherBot\nCrawl-delay: 9\n\nUser-agent: *\nCrawl-delay: 3.5\n", 3.5),
+        (b"User-agent: OtherBot\nUser-agent: DocIntelliBot\nCrawl-delay: 4.5 # polite\n", 4.5),
         (b"User-agent: *\nCrawl-delay: 0\n", 1.0),
         (b"User-agent: *\nDisallow: /x\n", 1.0),
         (None, 1.0),
@@ -482,6 +489,48 @@ def test_off_host_child_sitemap_is_not_fetched():
     assert uris(discovery) == [page(1)]
     assert "https://evil.example.org/s.xml" not in fetcher.requested
     assert discovery.errors
+
+
+@pytest.mark.parametrize(
+    "child",
+    [
+        "https://docs.example.com:8443/x.xml",  # another port on the same host
+        "http://docs.example.com/x.xml",  # another scheme
+        "https://user:pw@docs.example.com/x.xml",
+    ],
+)
+def test_child_sitemap_on_another_origin_is_not_fetched(child):
+    fetcher = site({SITEMAP: index(child, f"{ORIGIN}/a.xml")})
+    fetcher.pages[f"{ORIGIN}/a.xml"] = ok(f"{ORIGIN}/a.xml", urlset(page(1)))
+
+    discovery, _ = run(fetcher)
+
+    assert uris(discovery) == [page(1)]
+    assert child not in fetcher.requested
+    assert discovery.errors
+
+
+def test_robots_sitemap_lines_must_match_the_origin():
+    robots = (
+        "User-agent: *\n"
+        f"Sitemap: {ORIGIN}:8443/other.xml\n"
+        f"Sitemap: http://docs.example.com/plain.xml\n"
+        f"Sitemap: {ORIGIN}/ok.xml\n"
+    )
+    fetcher = site({f"{ORIGIN}/ok.xml": urlset(page(1))}, robots=robots.encode())
+
+    discovery, _ = run(fetcher, url=f"{ORIGIN}/docs/")
+
+    assert uris(discovery) == [page(1)]
+    assert fetcher.requested[1:] == [f"{ORIGIN}/ok.xml"]  # robots.txt, then only the match
+
+
+def test_robots_sitemaps_all_on_other_origins_fall_back_to_default():
+    robots = f"User-agent: *\nSitemap: {ORIGIN}:8443/other.xml\n"
+    fetcher = site({SITEMAP: urlset(page(1))}, robots=robots.encode())
+
+    assert uris(run(fetcher, url=f"{ORIGIN}/docs/")[0]) == [page(1)]
+    assert fetcher.requested[1:] == [SITEMAP]
 
 
 # --- SSRF: the real fetcher with a guard that refuses one host ---

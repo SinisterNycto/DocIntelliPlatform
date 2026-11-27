@@ -3,6 +3,7 @@
 import asyncio
 import uuid
 from datetime import UTC, datetime
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException
 from pymongo import ReturnDocument
@@ -96,6 +97,8 @@ async def create_source(
     project_id = str(project["_id"])
     config = clamp_caps(body.model_dump(mode="json", exclude={"schedule"}))
     key = _source_key(config)
+    if urlsplit(config["url"]).username is not None or urlsplit(config["url"]).password is not None:
+        raise HTTPException(status_code=400, detail="url must not contain credentials")
     try:
         await asyncio.to_thread(assert_public_http_url, config["url"])
     except UnsafeURLError as exc:

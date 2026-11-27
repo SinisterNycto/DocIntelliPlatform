@@ -444,6 +444,25 @@ def test_off_site_redirect_fails_document(sync_db, services):
     assert sync_db.chunks.count_documents({}) == 0
 
 
+@pytest.mark.parametrize(
+    "final", ["https://docs.example.com:8443/x.md", "http://docs.example.com/x.md"]
+)
+def test_redirect_to_another_port_or_scheme_fails_crawled_page(sync_db, services, final):
+    services.fetcher.pages[PAGE_URL] = FetchResult(final, PAGE, "text/markdown")
+    doc_id = _new_doc(sync_db, crawl_delay_s=1.0)
+
+    assert _run(sync_db, services, doc_id).status == "failed"
+    assert _doc(sync_db, doc_id)["error"]["code"] == "off_site_redirect"
+
+
+def test_http_to_https_upgrade_is_fine_for_crawled_pages(sync_db, services):
+    uri = "http://docs.example.com/transports.md"
+    services.fetcher.pages[uri] = FetchResult(PAGE_URL, PAGE, "text/markdown")
+    doc_id = _new_doc(sync_db, uri=uri, crawl_delay_s=1.0)
+
+    assert _run(sync_db, services, doc_id).status == "ready"
+
+
 def test_same_host_redirect_is_fine_for_crawled_pages(sync_db, services):
     services.fetcher.pages[PAGE_URL] = FetchResult(
         "https://DOCS.example.com/moved.md", PAGE, "text/markdown"

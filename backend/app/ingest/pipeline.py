@@ -50,27 +50,39 @@ def upload_path(upload_dir: str, document_id: str, version: int, ext: str) -> Pa
     return Path(upload_dir) / f"{document_id}-v{version}.{ext}"
 
 
-def _host(url: str) -> str | None:
+def _origin(url: str) -> tuple[str, str, int] | None:
+    """(scheme, host, effective port) of a URL, or None when it has no host."""
     try:
-        return (urlsplit(url).hostname or "").lower() or None
+        parts = urlsplit(url)
+        host = (parts.hostname or "").lower()
+        return (parts.scheme, host, parts.port or (443 if parts.scheme == "https" else 80))
     except ValueError:
         return None
+
+
+def _stays_on_site(start: tuple[str, str, int] | None, end: tuple[str, str, int] | None) -> bool:
+    """The same scheme, host and port, or a plain http to https upgrade on the same host."""
+    if start is None or end is None:
+        return False
+    return start == end or (
+        start[0] == "http" and start[2] == 80 and end == ("https", start[1], 443)
+    )
 
 
 def _load(doc: dict, services: Services, upload_dir: str) -> tuple[bytes, str]:
     """The raw bytes and content type of this version's source."""
     if doc["kind"] == "url":
         # A crawled page (its source set a delay) takes its turn on the host and must stay on it.
-        delay, host = doc.get("crawl_delay_s"), _host(doc["uri"])
-        if delay and services.throttle is not None and host:
-            services.throttle.wait(host, delay)
+        delay, origin = doc.get("crawl_delay_s"), _origin(doc["uri"])
+        if delay and services.throttle is not None and origin and origin[1]:
+            services.throttle.wait(origin[1], delay)
         try:
             result = services.fetcher.fetch(doc["uri"])
         except UnsafeURLError as exc:
             raise _Failed("unsafe_url", "url must be a public http(s) address") from exc
         except FetchError as exc:
             raise _Failed(exc.code, exc.message) from exc
-        if delay is not None and _host(result.url) != host:
+        if delay is not None and not _stays_on_site(origin, _origin(result.url)):
             raise _Failed("off_site_redirect", "the page redirected to another site")
         return result.content, result.content_type
     ext = doc.get("upload_ext") or "pdf"  # rows from before Markdown uploads have none

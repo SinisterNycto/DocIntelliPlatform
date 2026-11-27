@@ -57,13 +57,40 @@ def load_robots(fetcher: Fetcher, origin: str) -> Robots:
             return Robots(None, _clamped_delay(None))
         raise SyncError("robots_unavailable", f"robots.txt could not be read ({exc.code})") from exc
     parser = RobotFileParser()
-    parser.parse(result.content.decode("utf-8", errors="replace").splitlines())
-    delay = parser.crawl_delay(USER_AGENT)
-    return Robots(
-        parser,
-        _clamped_delay(float(delay) if delay is not None else None),
-        [*(parser.site_maps() or [])],
-    )
+    lines = result.content.decode("utf-8", errors="replace").splitlines()
+    parser.parse(lines)
+    delay = _crawl_delay(lines)
+    return Robots(parser, _clamped_delay(delay), [*(parser.site_maps() or [])])
+
+
+def _crawl_delay(lines: list[str]) -> float | None:
+    """The Crawl-delay of the robots.txt group that applies to us, decimals included (the
+    standard library's parser only reads whole numbers). Our own group beats the `*` group."""
+    ours: float | None = None
+    anyone: float | None = None
+    agents: list[str] = []
+    in_rules = False  # a rule line ends the group's user-agent list
+    for raw in lines:
+        field, _, value = raw.split("#", 1)[0].partition(":")
+        field, value = field.strip().lower(), value.strip()
+        if field == "user-agent":
+            if in_rules:
+                agents, in_rules = [], False
+            agents.append(value.lower())
+        elif field in ("allow", "disallow", "crawl-delay", "request-rate"):
+            in_rules = True
+            if field == "crawl-delay":
+                try:
+                    delay = float(value)
+                except ValueError:
+                    continue
+                if delay < 0 or delay != delay:
+                    continue
+                if "*" in agents and anyone is None:
+                    anyone = delay
+                if any(a != "*" and a in USER_AGENT.lower() for a in agents) and ours is None:
+                    ours = delay
+    return ours if ours is not None else anyone
 
 
 def _gunzip(data: bytes, cap: int) -> bytes:
@@ -147,11 +174,13 @@ def _keep(url: str, root: tuple[str, str, int], prefix: str | None, robots: Robo
     return url if robots.can_fetch(url) else None
 
 
-def _host(url: str) -> str | None:
+def _same_origin(url: str, root: tuple[str, str, int]) -> bool:
+    """Whether `url` is on the root's scheme, host and port (a malformed URL is not)."""
     try:
-        return (urlsplit(url).hostname or "").lower() or None
+        parts = urlsplit(url)
+        return _origin(parts) == root and not (parts.username or parts.password)
     except ValueError:
-        return None
+        return False
 
 
 def discover(
@@ -184,7 +213,7 @@ def discover(
     if path.endswith((".xml", ".xml.gz")):
         starts = [config.url]
     else:
-        starts = [u for u in robots.sitemaps if _host(u) == host] or [f"{origin}/sitemap.xml"]
+        starts = [u for u in robots.sitemaps if _same_origin(u, root)] or [f"{origin}/sitemap.xml"]
 
     frontier = [(url, 1) for url in dict.fromkeys(starts)]
     seen = set(starts)
@@ -235,8 +264,10 @@ def discover(
                 if child in seen:
                     continue
                 seen.add(child)
-                if _host(child) != host:
-                    errors.append(f"sitemap {child} is on another host and was skipped")
+                if not _same_origin(child, root):
+                    errors.append(
+                        f"sitemap {child} is not on the site's own origin and was skipped"
+                    )
                     continue
                 frontier.append((child, depth + 1))
             continue

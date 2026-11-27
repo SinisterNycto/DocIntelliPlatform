@@ -182,6 +182,18 @@ async def test_private_url_source_is_400(client, db, project_id, celery_tasks):
     assert celery_tasks.calls == []
 
 
+@pytest.mark.parametrize("body", [{"type": "url"}, {"type": "sitemap"}])
+async def test_url_with_credentials_is_400(client, db, project_id, celery_tasks, body):
+    response = await client.post(
+        f"/api/projects/{project_id}/sources",
+        json={**body, "url": "https://user:secret@93.184.216.34/sitemap.xml"},
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": "url must not contain credentials"}
+    assert await db.sources.count_documents({}) == 0 and celery_tasks.calls == []
+
+
 async def test_non_http_url_is_validation_422(client, db, project_id, celery_tasks):
     response = await create(client, project_id, url="file:///etc/passwd")
 
