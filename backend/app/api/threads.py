@@ -1,17 +1,39 @@
 """Chat threads and their message history."""
 
+from collections.abc import AsyncIterator
+from contextlib import aclosing
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from app.api.auth import get_current_user
-from app.api.deps import get_owned_project, get_owned_thread
+from app.api.deps import (
+    ensure_index_matches,
+    get_owned_project,
+    get_owned_thread,
+    load_owned_project,
+)
 from app.api.pagination import before, encode_cursor
-from app.api.responses import MessageOut, MessagePage, ThreadOut, ThreadPage, errors
-from app.api.schemas import ThreadCreate, ThreadUpdate
+from app.api.responses import (
+    MessageOut,
+    MessagePage,
+    ThreadOut,
+    ThreadPage,
+    errors,
+    json_errors,
+)
+from app.api.schemas import MessageCreate, ThreadCreate, ThreadUpdate
+from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.ratelimit import rate_limit
+from app.services.chat import (
+    acquire_reply_lock,
+    release_reply_lock,
+    stream_turn,
+)
 
 router = APIRouter()
 
@@ -94,17 +116,19 @@ async def rename_thread(
     return ThreadOut.from_mongo({**thread, **changes})
 
 
-@router.delete("/threads/{thread_id}", status_code=204, responses=errors(401, 404))
+@router.delete("/threads/{thread_id}", status_code=204, responses=errors(401, 404, 409))
 async def delete_thread(thread: dict = Depends(get_owned_thread), db=Depends(get_db)):
-    """Delete the thread, its messages and their query traces."""
+    """Delete the thread, its messages and their query traces. 409 while a reply is streaming."""
+    # Take the reply lock first: a stream that started meanwhile would leave orphan messages.
+    # The lock goes with the thread, so it is not released.
+    await acquire_reply_lock(db, thread)
     thread_id = str(thread["_id"])
     message_ids = [
         row["_id"] async for row in db.messages.find({"thread_id": thread_id}, {"_id": 1})
     ]
     for start in range(0, len(message_ids), _TRACE_DELETE_BATCH):
         batch = message_ids[start : start + _TRACE_DELETE_BATCH]
-        # `message_id` is stored as the message's string id; cover an ObjectId too.
-        await db.query_traces.delete_many({"message_id": {"$in": [*map(str, batch), *batch]}})
+        await db.query_traces.delete_many({"message_id": {"$in": batch}})
     await db.messages.delete_many({"thread_id": thread_id})
     await db.threads.delete_one({"_id": thread["_id"]})
     return Response(status_code=204)
@@ -136,3 +160,61 @@ async def list_messages(
     return MessagePage(
         items=[MessageOut.from_mongo(row) for row in reversed(page)], next_cursor=next_cursor
     )
+
+
+@dataclass
+class ReplySlot:
+    """A thread this request may write a reply in: it holds the thread's reply lock."""
+
+    thread: dict
+    lock: datetime
+
+
+async def reserve_reply(
+    thread: dict = Depends(get_owned_thread),
+    user_id: str = Depends(get_current_user),
+    db=Depends(get_db),
+    services: Services = Depends(get_services),
+) -> AsyncIterator[ReplySlot]:
+    """Everything that can fail with a plain JSON error before the stream starts: the project's
+    embedder, then the thread's lock. The lock is released when the request ends, should the
+    stream not have released it (it never started, or the request failed validation)."""
+    project = await load_owned_project(db, thread["project_id"], user_id)
+    ensure_index_matches(project, services)
+    lock = await acquire_reply_lock(db, thread)
+    try:
+        yield ReplySlot(thread, lock)
+    finally:
+        await release_reply_lock(db, thread["_id"], lock)
+
+
+SEND_MESSAGE_EVENTS = (
+    "Server-sent events: `retrieval` (passages), `token` (answer text), `citations` (the final "
+    "text and its validated citations), then `done`; or `error` instead of `citations` and "
+    "`done` when the answer failed."
+)
+
+
+@router.post(
+    "/threads/{thread_id}/messages",
+    response_class=EventSourceResponse,
+    responses={
+        **json_errors(401, 404, 409, 429),
+        200: {"description": SEND_MESSAGE_EVENTS},
+    },
+    dependencies=[Depends(rate_limit("chat", limit=20, window_s=60))],
+)
+async def send_message(
+    body: MessageCreate,
+    slot: ReplySlot = Depends(reserve_reply, scope="request"),
+    user_id: str = Depends(get_current_user),
+    db=Depends(get_db),
+    services: Services = Depends(get_services),
+) -> AsyncIterator[ServerSentEvent]:
+    """Ask a question in the thread and stream the answer. The question and the answer are
+    stored whether or not the client stays connected."""
+    async with aclosing(
+        stream_turn(db, services, slot.thread, body.content, user_id, lock=slot.lock)
+    ) as events:
+        async for event in events:
+            yield event

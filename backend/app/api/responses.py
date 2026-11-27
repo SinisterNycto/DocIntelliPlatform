@@ -18,6 +18,19 @@ def errors(*codes: int) -> dict[int | str, dict]:
     return {code: {"model": ErrorResponse} for code in codes}
 
 
+def json_errors(*codes: int) -> dict[int | str, dict]:
+    """Like `errors`, for a route whose response class is not JSON (an event stream): the
+    declared errors are still JSON bodies."""
+    return {
+        code: {
+            "content": {
+                "application/json": {"schema": {"$ref": "#/components/schemas/ErrorResponse"}}
+            }
+        }
+        for code in codes
+    }
+
+
 class AcceptedResponse(BaseModel):
     status: Literal["accepted"] = "accepted"
     message: str

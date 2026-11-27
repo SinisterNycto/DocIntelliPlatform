@@ -70,8 +70,8 @@ async def test_create_list_rename_delete_thread(client, db, login):
     assert (await db.threads.find_one({"_id": ObjectId(thread["id"])}))["title_set"] is True
 
     message_ids = await _messages(db, thread["id"], pid, 2)
-    await db.query_traces.insert_one({"message_id": message_ids[1], "project_id": pid})
-    await db.query_traces.insert_one({"message_id": "other", "project_id": pid})
+    await db.query_traces.insert_one({"message_id": ObjectId(message_ids[1]), "project_id": pid})
+    await db.query_traces.insert_one({"message_id": ObjectId(), "project_id": pid})
     other_thread = await _thread(db, pid)
     await _messages(db, other_thread, pid, 1)
 
@@ -80,7 +80,8 @@ async def test_create_list_rename_delete_thread(client, db, login):
     assert (await client.get(f"/api/threads/{thread['id']}")).status_code == 404
     assert await db.messages.count_documents({"thread_id": thread["id"]}) == 0
     assert await db.messages.count_documents({"thread_id": other_thread}) == 1
-    assert [t["message_id"] async for t in db.query_traces.find()] == ["other"]
+    assert await db.query_traces.count_documents({}) == 1
+    assert await db.query_traces.count_documents({"message_id": ObjectId(message_ids[1])}) == 0
 
 
 async def test_thread_validation(client, db, login):

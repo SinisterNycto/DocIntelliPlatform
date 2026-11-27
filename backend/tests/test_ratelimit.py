@@ -1,6 +1,6 @@
 import logging
+from datetime import UTC, datetime
 
-import pytest
 from bson import ObjectId
 from redis.asyncio import Redis
 
@@ -10,24 +10,32 @@ from app.core.ratelimit import get_redis
 PDF = b"%PDF-1.4\n"
 
 
-@pytest.fixture(autouse=True)
-def fake_rag(monkeypatch):
-    from app.api import chat
-
-    async def answer_question(db, services, project_id, question, chat_history):
-        return {"answer": "ok", "sources": [], "contexts": [], "citations": [], "grounded": False}
-
-    monkeypatch.setattr(chat, "answer_question", answer_question)
+THREADS: dict[str, str] = {}
 
 
 async def make_project(db, user_id: str) -> str:
+    """A project (no documents, so a chat answer is the short no-documents stream) and a thread."""
     oid = ObjectId()
     await db.projects.insert_one({"_id": oid, "user_id": user_id, "name": "p"})
+    now = datetime.now(UTC)
+    thread = await db.threads.insert_one(
+        {
+            "project_id": str(oid),
+            "user_id": user_id,
+            "title": "t",
+            "title_set": True,
+            "created_at": now,
+            "updated_at": now,
+        }
+    )
+    THREADS[str(oid)] = str(thread.inserted_id)
     return str(oid)
 
 
 async def chat(client, project_id):
-    return await client.post("/api/chat/", json={"project_id": project_id, "content": "hello"})
+    return await client.post(
+        f"/api/threads/{THREADS[project_id]}/messages", json={"content": "hello"}
+    )
 
 
 async def test_chat_21st_request_429_with_retry_after(client, db, login):

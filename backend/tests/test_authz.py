@@ -42,8 +42,11 @@ ENDPOINTS = {
     ),
     "delete_document": lambda c, f: c.delete(f"/api/documents/{f['did']}"),
     "chat_history": lambda c, f: c.get(f"/api/chat/project/{f['pid']}"),
-    "send_message": lambda c, f: c.post(
+    "send_message_v1": lambda c, f: c.post(
         "/api/chat/", json={"project_id": f["pid"], "content": "hi"}
+    ),
+    "send_message": lambda c, f: c.post(
+        f"/api/threads/{f['tid']}/messages", json={"content": "hi"}
     ),
     "list_threads": lambda c, f: c.get(f"/api/projects/{f['pid']}/threads"),
     "create_thread": lambda c, f: c.post(f"/api/projects/{f['pid']}/threads", json={}),

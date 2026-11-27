@@ -84,6 +84,28 @@
         "title": "CitationOut",
         "type": "object"
       },
+      "CitationsEvent": {
+        "description": "`content` is the final answer (invalid `[n]` markers removed): replace the streamed text.",
+        "properties": {
+          "citations": {
+            "items": {
+              "$ref": "#/components/schemas/CitationOut"
+            },
+            "title": "Citations",
+            "type": "array"
+          },
+          "content": {
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "citations"
+        ],
+        "title": "CitationsEvent",
+        "type": "object"
+      },
       "DocumentOut": {
         "description": "A document as the API returns it. Built from the Mongo row with `from_mongo`.",
         "properties": {
@@ -162,6 +184,67 @@
           "created_at"
         ],
         "title": "DocumentOut",
+        "type": "object"
+      },
+      "DoneEvent": {
+        "description": "Last event of a stored answer.",
+        "properties": {
+          "grounded": {
+            "title": "Grounded",
+            "type": "boolean"
+          },
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "refused": {
+            "title": "Refused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message_id",
+          "grounded",
+          "refused"
+        ],
+        "title": "DoneEvent",
+        "type": "object"
+      },
+      "ErrorEvent": {
+        "description": "Last event of a failed answer. Text streamed so far is kept as an `error` message.",
+        "properties": {
+          "code": {
+            "enum": [
+              "retrieval_timeout",
+              "llm_timeout",
+              "llm_error",
+              "internal"
+            ],
+            "title": "Code",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "message_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Message Id"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorEvent",
         "type": "object"
       },
       "ErrorResponse": {
@@ -258,6 +341,22 @@
           "version"
         ],
         "title": "IngestAccepted",
+        "type": "object"
+      },
+      "MessageCreate": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "maxLength": 4000,
+            "minLength": 1,
+            "title": "Content",
+            "type": "string"
+          }
+        },
+        "required": [
+          "content"
+        ],
+        "title": "MessageCreate",
         "type": "object"
       },
       "MessageError": {
@@ -397,6 +496,72 @@
         "title": "MessagePage",
         "type": "object"
       },
+      "PassageOut": {
+        "description": "One document of the prompt, numbered from 1 like the `[n]` markers of the answer.",
+        "properties": {
+          "chunk_id": {
+            "title": "Chunk Id",
+            "type": "string"
+          },
+          "document_id": {
+            "title": "Document Id",
+            "type": "string"
+          },
+          "heading_path": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Heading Path",
+            "type": "array"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "n": {
+            "title": "N",
+            "type": "integer"
+          },
+          "page": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Page"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          },
+          "url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Url"
+          }
+        },
+        "required": [
+          "n",
+          "chunk_id",
+          "document_id",
+          "label",
+          "heading_path",
+          "text"
+        ],
+        "title": "PassageOut",
+        "type": "object"
+      },
       "ProjectCreate": {
         "additionalProperties": false,
         "properties": {
@@ -467,6 +632,43 @@
           "created_at"
         ],
         "title": "ProjectOut",
+        "type": "object"
+      },
+      "RetrievalEvent": {
+        "description": "First event: what was retrieved. `passages` may be empty (nothing ready to read).",
+        "properties": {
+          "message_id": {
+            "title": "Message Id",
+            "type": "string"
+          },
+          "passages": {
+            "items": {
+              "$ref": "#/components/schemas/PassageOut"
+            },
+            "title": "Passages",
+            "type": "array"
+          },
+          "query": {
+            "title": "Query",
+            "type": "string"
+          },
+          "thread_id": {
+            "title": "Thread Id",
+            "type": "string"
+          },
+          "user_message_id": {
+            "title": "User Message Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "thread_id",
+          "user_message_id",
+          "message_id",
+          "query",
+          "passages"
+        ],
+        "title": "RetrievalEvent",
         "type": "object"
       },
       "SearchHit": {
@@ -671,6 +873,20 @@
           "title"
         ],
         "title": "ThreadUpdate",
+        "type": "object"
+      },
+      "TokenEvent": {
+        "description": "A piece of the answer text, as the model wrote it (markers not yet validated).",
+        "properties": {
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "TokenEvent",
         "type": "object"
       },
       "UrlIngestRequest": {
@@ -1678,7 +1894,7 @@
     },
     "/api/threads/{thread_id}": {
       "delete": {
-        "description": "Delete the thread, its messages and their query traces.",
+        "description": "Delete the thread, its messages and their query traces. 409 while a reply is streaming.",
         "operationId": "delete_thread",
         "parameters": [
           {
@@ -1714,6 +1930,16 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -1988,6 +2214,117 @@
           }
         ],
         "summary": "List Messages",
+        "tags": [
+          "threads"
+        ]
+      },
+      "post": {
+        "description": "Ask a question in the thread and stream the answer. The question and the answer are\nstored whether or not the client stays connected.",
+        "operationId": "send_message",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "thread_id",
+            "required": true,
+            "schema": {
+              "title": "Thread Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MessageCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "itemSchema": {
+                  "properties": {
+                    "data": {
+                      "type": "string"
+                    },
+                    "event": {
+                      "type": "string"
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "retry": {
+                      "minimum": 0,
+                      "type": "integer"
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Server-sent events: `retrieval` (passages), `token` (answer text), `citations` (the final text and its validated citations), then `done`; or `error` instead of `citations` and `done` when the answer failed."
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "summary": "Send Message",
         "tags": [
           "threads"
         ]

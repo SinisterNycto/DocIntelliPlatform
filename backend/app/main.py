@@ -4,7 +4,9 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api import chat, documents, projects, threads, webhooks
+from app.api.events import EVENT_MODELS
 from app.api.openapi import install_openapi, operation_id
+from app.api.responses import ErrorResponse
 from app.core.config import Settings
 from app.core.config import settings as default_settings
 from app.core.database import get_db, init_db
@@ -56,7 +58,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def read_root():
         return {"message": "Welcome to the Documentation Intelligence Platform API"}
 
-    install_openapi(app, extra_models=())
+    install_openapi(app, extra_models=(*EVENT_MODELS, ErrorResponse))
     return app
 
 
