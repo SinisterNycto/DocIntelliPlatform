@@ -634,3 +634,118 @@ def test_unwritable_upload_dir_fails_the_item(sync_db, services, tmp_path, disco
     doc = sync_db.documents.find_one({"source_id": source_id})
     assert (doc["status"], doc["error"]["code"]) == ("failed", "internal")
     assert rec.calls == [] and stats.failed == 1
+
+
+# --- sitemap sources, through the real discoverer and the fake fetcher ---
+
+SITE = "https://docs.example.com"
+
+
+def sitemap_xml(*paths: str) -> bytes:
+    body = "".join(f"<url><loc>{SITE}{p}</loc></url>" for p in paths)
+    return f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{body}</urlset>'.encode()
+
+
+def serve_site(services, *paths: str):
+    from app.ports import FetchError, FetchResult
+
+    services.fetcher.pages = {
+        f"{SITE}/robots.txt": FetchError("http_404", "server answered 404"),
+        f"{SITE}/sitemap.xml": FetchResult(f"{SITE}/sitemap.xml", sitemap_xml(*paths), "text/xml"),
+    }
+
+
+def sitemap_source(sync_db, **sync_fields):
+    config = {"type": "sitemap", "url": f"{SITE}/sitemap.xml", "max_pages": 50, "path_prefix": None}
+    return make_source(sync_db, type="sitemap", schedule="weekly", config=config, **sync_fields)
+
+
+def test_sitemap_source_end_to_end(sync_db, services, tmp_path):
+    serve_site(services, "/a", "/b", "/c")
+    source_id = sitemap_source(sync_db)
+
+    stats, enqueue = sync_once(sync_db, services, source_id, tmp_path)
+
+    docs = docs_of(sync_db, source_id)
+    assert sorted(docs) == [f"{SITE}/a", f"{SITE}/b", f"{SITE}/c"]
+    assert {d["crawl_delay_s"] for d in docs.values()} == {settings.CRAWL_DELAY_S}
+    assert {d["kind"] for d in docs.values()} == {"url"}
+    assert len(enqueue.kinds("ingest")) == 3
+    assert (stats.found, stats.queued, stats.removed) == (3, 3, 0)
+    assert source(sync_db, source_id)["sync"]["status"] == "idle"
+
+    # a second sync, with one page gone from the sitemap, removes just that document
+    sync_db.sources.update_one({"_id": ObjectId(source_id)}, {"$set": {"sync.status": "queued"}})
+    serve_site(services, "/a", "/b")
+
+    stats, enqueue = sync_once(sync_db, services, source_id, tmp_path)
+
+    assert stats.removed == 1 and len(enqueue.kinds("delete_document")) == 1
+    docs = docs_of(sync_db, source_id)
+    assert docs[f"{SITE}/c"]["status"] == "deleting"
+    assert docs[f"{SITE}/a"]["status"] != "deleting" and docs[f"{SITE}/b"]["status"] != "deleting"
+    assert source(sync_db, source_id)["sync"]["error"] is None
+
+
+def test_sitemap_page_cap_follows_max_pages(sync_db, services, tmp_path):
+    serve_site(services, *(f"/p{n}" for n in range(10)))
+    config = {"type": "sitemap", "url": f"{SITE}/sitemap.xml", "max_pages": 4, "path_prefix": None}
+    source_id = make_source(sync_db, type="sitemap", config=config)
+
+    stats, _ = sync_once(sync_db, services, source_id, tmp_path)
+
+    assert stats.found == 4 and len(docs_of(sync_db, source_id)) == 4
+
+
+def test_sitemap_that_cannot_be_read_fails_the_run_and_removes_nothing(sync_db, services, tmp_path):
+    from app.ports import FetchError
+
+    source_id = sitemap_source(sync_db)
+    add_doc(sync_db, source_id, f"{SITE}/a")
+    serve_site(services)
+    services.fetcher.pages[f"{SITE}/sitemap.xml"] = FetchError("http_404", "server answered 404")
+
+    stats, enqueue = sync_once(sync_db, services, source_id, tmp_path)
+
+    row = source(sync_db, source_id)
+    assert row["sync"]["status"] == "failed" and row["sync"]["error"]["code"] == "sitemap_not_found"
+    assert enqueue.calls == [] and docs_of(sync_db, source_id)[f"{SITE}/a"]["status"] == "ready"
+
+
+def test_sitemap_on_a_private_address_fails_the_run_and_upserts_nothing(
+    sync_db, services, tmp_path
+):
+    from urllib.parse import urlsplit
+
+    import httpx
+
+    from app.adapters.fetcher import HttpFetcher
+    from app.core.net import UnsafeURLError
+
+    def guard(url):
+        if urlsplit(url).hostname == "internal.corp":
+            raise UnsafeURLError("host resolves to a non-public address")
+
+    requests = []
+
+    def handler(request):
+        requests.append(str(request.url))
+        return httpx.Response(200, content=sitemap_xml("/a"))
+
+    services.fetcher = HttpFetcher(
+        max_bytes=1000, timeout_s=5, transport=httpx.MockTransport(handler), check_url=guard
+    )
+    config = {
+        "type": "sitemap",
+        "url": "https://internal.corp/sitemap.xml",
+        "max_pages": 10,
+        "path_prefix": None,
+    }
+    source_id = make_source(sync_db, type="sitemap", config=config)
+
+    _, enqueue = sync_once(sync_db, services, source_id, tmp_path)
+
+    row = source(sync_db, source_id)
+    assert row["sync"]["status"] == "failed" and row["sync"]["error"]["code"] == "unsafe_url"
+    assert requests == [] and enqueue.calls == []
+    assert sync_db.documents.count_documents({}) == 0

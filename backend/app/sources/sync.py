@@ -101,7 +101,20 @@ def _discover_url(config: dict, services: Services, max_items: int, source_id: s
     return Discovery([Planned(uri=url, filename=url, kind="url")])
 
 
-DISCOVERERS: dict[str, Discoverer] = {"url": _discover_url}
+def _discover_sitemap(
+    config: dict, services: Services, max_items: int, source_id: str
+) -> Discovery:
+    from app.api.responses import SitemapSourceConfig  # not at module level: sitemap imports us
+    from app.sources import sitemap
+
+    if services.throttle is None:
+        raise RuntimeError("no host throttle is configured")
+    return sitemap.discover(
+        services.fetcher, services.throttle, SitemapSourceConfig.model_validate(config), max_items
+    )
+
+
+DISCOVERERS: dict[str, Discoverer] = {"url": _discover_url, "sitemap": _discover_sitemap}
 
 
 def _claim(source_id: str, now: datetime) -> tuple[dict, dict, str]:

@@ -128,6 +128,7 @@ def services(monkeypatch):
     from tests.fakes.fetcher import DictFetcher
     from tests.fakes.lexical import InMemoryBM25
     from tests.fakes.llm import ScriptedLLM
+    from tests.fakes.throttle import RecordingThrottle
     from tests.fakes.vectors import InMemoryVectorIndex
 
     fakes = container.Services(
@@ -136,6 +137,7 @@ def services(monkeypatch):
         llm=ScriptedLLM(lambda messages: "scripted answer"),
         fetcher=DictFetcher(),
         lexical=InMemoryBM25,
+        throttle=RecordingThrottle(),
     )
     monkeypatch.setattr(container, "get_services", lambda: fakes)
     return fakes

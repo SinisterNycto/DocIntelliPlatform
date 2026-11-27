@@ -396,6 +396,72 @@ def test_unsafe_url_fails(sync_db, services):
     assert _doc(sync_db, doc_id)["error"]["code"] == "unsafe_url"
 
 
+def test_crawled_page_waits_for_throttle(sync_db, services):
+    _serve(services)
+    doc_id = _new_doc(sync_db, crawl_delay_s=2.5)
+
+    outcome = _run(sync_db, services, doc_id)
+
+    assert outcome.status == "ready"
+    assert services.throttle.waits == [("docs.example.com", 2.5)]
+
+
+def test_plain_url_document_is_not_throttled(sync_db, services):
+    _serve(services)
+    doc_id = _new_doc(sync_db)
+
+    _run(sync_db, services, doc_id)
+
+    assert services.throttle.waits == []
+
+
+def test_throttle_that_gives_up_is_transient_and_keeps_the_document_working(sync_db, services):
+    class Busy:
+        def wait(self, host, interval_s):
+            raise TransientError("waited too long")
+
+    services.throttle = Busy()
+    _serve(services)
+    doc_id = _new_doc(sync_db, crawl_delay_s=1.0)
+
+    with pytest.raises(TransientError):
+        _run(sync_db, services, doc_id)
+
+    assert services.fetcher.requested == []  # never fetched
+    assert _doc(sync_db, doc_id)["status"] == "fetching"  # a Celery retry can resume it
+
+
+def test_off_site_redirect_fails_document(sync_db, services):
+    services.fetcher.pages[PAGE_URL] = FetchResult(
+        "https://elsewhere.example.org/x", PAGE, "text/markdown"
+    )
+    doc_id = _new_doc(sync_db, crawl_delay_s=1.0)
+
+    outcome = _run(sync_db, services, doc_id)
+
+    assert outcome.status == "failed"
+    assert _doc(sync_db, doc_id)["error"]["code"] == "off_site_redirect"
+    assert sync_db.chunks.count_documents({}) == 0
+
+
+def test_same_host_redirect_is_fine_for_crawled_pages(sync_db, services):
+    services.fetcher.pages[PAGE_URL] = FetchResult(
+        "https://DOCS.example.com/moved.md", PAGE, "text/markdown"
+    )
+    doc_id = _new_doc(sync_db, crawl_delay_s=1.0)
+
+    assert _run(sync_db, services, doc_id).status == "ready"
+
+
+def test_single_url_document_may_redirect_anywhere_public(sync_db, services):
+    services.fetcher.pages[PAGE_URL] = FetchResult(
+        "https://elsewhere.example.org/x", PAGE, "text/markdown"
+    )
+    doc_id = _new_doc(sync_db)
+
+    assert _run(sync_db, services, doc_id).status == "ready"
+
+
 def test_fetch_error_code_is_kept(sync_db, services):
     from app.ports import FetchError
 

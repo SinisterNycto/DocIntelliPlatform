@@ -158,3 +158,17 @@ def test_container_builds_fetcher_from_settings(monkeypatch):
 
     assert isinstance(fetcher, HttpFetcher)
     assert fetcher.max_bytes == 3 * 1024 * 1024
+
+
+def test_max_bytes_argument_replaces_the_instance_cap():
+    def handler(request):
+        return httpx.Response(200, content=b"x" * 5000, headers={"content-type": "text/plain"})
+
+    fetcher = _fetcher(handler, max_bytes=1000)
+
+    assert len(fetcher.fetch("https://docs.example.com/big", max_bytes=6000).content) == 5000
+    with pytest.raises(FetchError) as excinfo:
+        fetcher.fetch("https://docs.example.com/big", max_bytes=4999)
+    assert excinfo.value.code == "too_large"
+    with pytest.raises(FetchError):
+        fetcher.fetch("https://docs.example.com/big")  # None keeps the instance cap

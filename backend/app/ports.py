@@ -113,7 +113,16 @@ class FetchError(Exception):
 
 
 class Fetcher(Protocol):
-    def fetch(self, url: str) -> FetchResult: ...
+    def fetch(self, url: str, max_bytes: int | None = None) -> FetchResult:
+        """`max_bytes` replaces the instance's byte cap for this call (`None` keeps it)."""
+        ...
+
+
+class HostThrottle(Protocol):
+    def wait(self, host: str, interval_s: float) -> None:
+        """Block until this caller may fetch from `host`, so that all callers together make at
+        most one request per `interval_s` to it. Raises `TransientError` after waiting too long."""
+        ...
 
 
 @dataclass(frozen=True)

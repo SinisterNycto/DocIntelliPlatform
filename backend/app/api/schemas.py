@@ -25,8 +25,20 @@ class UrlSourceCreate(BaseModel):
     schedule: Schedule = "off"
 
 
-# Sitemap and Git sources join this union (each with its own fields, discriminated on `type`).
-SourceCreate = Annotated[UrlSourceCreate, Field(discriminator="type")]
+class SitemapSourceCreate(BaseModel):
+    """Every page a site lists in its sitemap, crawled politely and kept in sync."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    type: Literal["sitemap"]
+    url: Annotated[AnyHttpUrl, UrlConstraints(max_length=2048)]
+    max_pages: int = Field(200, ge=1, le=1000)
+    path_prefix: str | None = Field(None, pattern=r"^/[^\s?#]*$", max_length=200)
+    schedule: Schedule = "weekly"
+
+
+# Git sources join this union (each type has its own fields, discriminated on `type`).
+SourceCreate = Annotated[UrlSourceCreate | SitemapSourceCreate, Field(discriminator="type")]
 
 
 class SourceUpdate(BaseModel):

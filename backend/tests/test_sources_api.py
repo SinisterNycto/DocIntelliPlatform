@@ -9,6 +9,7 @@ from app.api.sources import clamp_caps
 from app.core.config import settings
 
 URL = "https://93.184.216.34/docs/"  # an IP literal is "public" without a DNS lookup
+SITEMAP = "https://93.184.216.34/sitemap.xml"
 
 
 @pytest.fixture
@@ -85,6 +86,83 @@ async def test_create_url_source_claims_and_enqueues(client, db, project_id, cel
     row = await db.sources.find_one({"_id": ObjectId(body["id"])})
     assert (row["user_id"], row["key"]) == ("user_a", f"url:{URL}")
     assert celery_tasks.calls == [("sync_source", body["id"], row["sync"]["run_id"])]
+
+
+async def test_create_sitemap_source(client, db, project_id, celery_tasks, monkeypatch):
+    monkeypatch.setattr(settings, "SOURCE_MAX_DOCUMENTS", 150)
+
+    response = await client.post(
+        f"/api/projects/{project_id}/sources",
+        json={"type": "sitemap", "url": SITEMAP, "max_pages": 1000, "path_prefix": "/docs/"},
+    )
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["type"] == "sitemap"
+    assert body["config"] == {
+        "type": "sitemap",
+        "url": SITEMAP,
+        "max_pages": 150,  # clamped to SOURCE_MAX_DOCUMENTS
+        "path_prefix": "/docs/",
+    }
+    assert body["sync"]["schedule"] == "weekly" and body["sync"]["status"] == "queued"
+    row = await db.sources.find_one({"_id": ObjectId(body["id"])})
+    assert row["key"] == f"sitemap:{SITEMAP}" and row["config"]["max_pages"] == 150
+    assert celery_tasks.calls == [("sync_source", body["id"], row["sync"]["run_id"])]
+
+
+async def test_sitemap_source_defaults(client, db, project_id):
+    response = await client.post(
+        f"/api/projects/{project_id}/sources", json={"type": "sitemap", "url": SITEMAP}
+    )
+
+    assert response.status_code == 202
+    assert response.json()["config"] == {
+        "type": "sitemap",
+        "url": SITEMAP,
+        "max_pages": 200,
+        "path_prefix": None,
+    }
+
+
+async def test_same_site_as_url_and_as_sitemap_are_different_sources(client, db, project_id):
+    assert (await create(client, project_id, url=SITEMAP)).status_code == 202
+    response = await client.post(
+        f"/api/projects/{project_id}/sources", json={"type": "sitemap", "url": SITEMAP}
+    )
+
+    assert response.status_code == 202
+
+
+async def test_private_sitemap_source_is_400(client, db, project_id, celery_tasks):
+    response = await client.post(
+        f"/api/projects/{project_id}/sources",
+        json={"type": "sitemap", "url": "http://169.254.169.254/sitemap.xml"},
+    )
+
+    assert response.status_code == 400
+    assert await db.sources.count_documents({}) == 0 and celery_tasks.calls == []
+
+
+@pytest.mark.parametrize("prefix", ["docs", "/a b", "/docs?x=1", "/docs#frag", "/" + "a" * 200])
+async def test_sitemap_bad_path_prefix_422(client, db, project_id, celery_tasks, prefix):
+    response = await client.post(
+        f"/api/projects/{project_id}/sources",
+        json={"type": "sitemap", "url": SITEMAP, "path_prefix": prefix},
+    )
+
+    assert response.status_code == 422
+    assert await db.sources.count_documents({}) == 0 and celery_tasks.calls == []
+
+
+@pytest.mark.parametrize("max_pages", [0, 1001, -5])
+async def test_sitemap_max_pages_out_of_range_422(client, project_id, max_pages):
+    response = await client.post(
+        f"/api/projects/{project_id}/sources",
+        json={"type": "sitemap", "url": SITEMAP, "max_pages": max_pages},
+    )
+
+    assert response.status_code == 422
 
 
 async def test_schedule_is_stored(client, db, project_id):

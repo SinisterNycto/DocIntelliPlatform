@@ -998,11 +998,102 @@
         "title": "SearchResponse",
         "type": "object"
       },
+      "SitemapSourceConfig": {
+        "properties": {
+          "max_pages": {
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "path_prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path Prefix"
+          },
+          "type": {
+            "const": "sitemap",
+            "title": "Type",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "url",
+          "max_pages",
+          "path_prefix"
+        ],
+        "title": "SitemapSourceConfig",
+        "type": "object"
+      },
+      "SitemapSourceCreate": {
+        "additionalProperties": false,
+        "description": "Every page a site lists in its sitemap, crawled politely and kept in sync.",
+        "properties": {
+          "max_pages": {
+            "default": 200,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Pages",
+            "type": "integer"
+          },
+          "path_prefix": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "pattern": "^/[^\\s?#]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path Prefix"
+          },
+          "schedule": {
+            "default": "weekly",
+            "enum": [
+              "off",
+              "daily",
+              "weekly"
+            ],
+            "title": "Schedule",
+            "type": "string"
+          },
+          "type": {
+            "const": "sitemap",
+            "title": "Type",
+            "type": "string"
+          },
+          "url": {
+            "format": "uri",
+            "maxLength": 2048,
+            "minLength": 1,
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "url"
+        ],
+        "title": "SitemapSourceCreate",
+        "type": "object"
+      },
       "SourceOut": {
         "properties": {
           "config": {
             "discriminator": {
               "mapping": {
+                "sitemap": "#/components/schemas/SitemapSourceConfig",
                 "url": "#/components/schemas/UrlSourceConfig"
               },
               "propertyName": "type"
@@ -1010,6 +1101,9 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/UrlSourceConfig"
+              },
+              {
+                "$ref": "#/components/schemas/SitemapSourceConfig"
               }
             ],
             "title": "Config"
@@ -1034,7 +1128,10 @@
             "$ref": "#/components/schemas/SyncOut"
           },
           "type": {
-            "const": "url",
+            "enum": [
+              "url",
+              "sitemap"
+            ],
             "title": "Type",
             "type": "string"
           }
@@ -2860,6 +2957,7 @@
               "schema": {
                 "discriminator": {
                   "mapping": {
+                    "sitemap": "#/components/schemas/SitemapSourceCreate",
                     "url": "#/components/schemas/UrlSourceCreate"
                   },
                   "propertyName": "type"
@@ -2867,6 +2965,9 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/UrlSourceCreate"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SitemapSourceCreate"
                   }
                 ],
                 "title": "Body"

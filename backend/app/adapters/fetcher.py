@@ -34,7 +34,8 @@ class HttpFetcher:
             headers={"User-Agent": USER_AGENT},
         )
 
-    def fetch(self, url: str) -> FetchResult:
+    def fetch(self, url: str, max_bytes: int | None = None) -> FetchResult:
+        limit = self.max_bytes if max_bytes is None else max_bytes
         for _ in range(MAX_REDIRECTS + 1):
             self.check_url(url)  # raises UnsafeURLError; DNS may differ per hop
             try:
@@ -43,7 +44,7 @@ class HttpFetcher:
                         url = urljoin(url, response.headers["location"])
                         continue
                     self._raise_for_status(response.status_code)
-                    content = self._read_capped(response)
+                    content = self._read_capped(response, limit)
                     content_type = response.headers.get("content-type", "")
                     return FetchResult(
                         url=url,
@@ -61,11 +62,12 @@ class HttpFetcher:
         if status >= 400:
             raise FetchError(f"http_{status}", f"server answered {status}")
 
-    def _read_capped(self, response: httpx.Response) -> bytes:
+    @staticmethod
+    def _read_capped(response: httpx.Response, limit: int) -> bytes:
         chunks, size = [], 0
         for chunk in response.iter_bytes():
             size += len(chunk)
-            if size > self.max_bytes:
-                raise FetchError("too_large", f"response is larger than {self.max_bytes} bytes")
+            if size > limit:
+                raise FetchError("too_large", f"response is larger than {limit} bytes")
             chunks.append(chunk)
         return b"".join(chunks)

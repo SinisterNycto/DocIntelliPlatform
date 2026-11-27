@@ -12,8 +12,17 @@ from app.adapters.llm import build_llm
 from app.adapters.mongo_search import MongoSearchIndex
 from app.adapters.pinecone_index import PineconeIndex, index_name_for
 from app.adapters.reranker import CrossEncoderReranker
+from app.adapters.throttle import RedisHostThrottle
 from app.core.config import settings
-from app.ports import Embedder, Fetcher, LexicalIndex, LLMProvider, Reranker, VectorIndex
+from app.ports import (
+    Embedder,
+    Fetcher,
+    HostThrottle,
+    LexicalIndex,
+    LLMProvider,
+    Reranker,
+    VectorIndex,
+)
 
 
 @dataclass
@@ -25,6 +34,8 @@ class Services:
     # Lexical search needs the request's database handle, so it is built per call.
     lexical: Callable[[AsyncDatabase], LexicalIndex] = MongoSearchIndex
     reranker: Reranker | None = None
+    # Paces page fetches per host; only the worker uses it (the API never fetches pages).
+    throttle: HostThrottle | None = None
 
 
 def _build_embedder() -> Embedder:
@@ -67,4 +78,5 @@ def get_services() -> Services:
         llm=_build_llm(),
         fetcher=_build_fetcher(),
         reranker=_build_reranker(),
+        throttle=RedisHostThrottle(settings.REDIS_URL),
     )

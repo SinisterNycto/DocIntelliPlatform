@@ -153,8 +153,8 @@ class DocumentOut(BaseModel):
 
 
 SyncStatus = Literal["queued", "running", "idle", "failed"]
-# Sitemap and Git sources add their types here and to `SourceConfig`.
-SourceType = Literal["url"]
+# Git sources add their type here and to `SourceConfig`.
+SourceType = Literal["url", "sitemap"]
 
 
 class UrlSourceConfig(BaseModel):
@@ -162,7 +162,14 @@ class UrlSourceConfig(BaseModel):
     url: str
 
 
-SourceConfig = Annotated[UrlSourceConfig, Field(discriminator="type")]
+class SitemapSourceConfig(BaseModel):
+    type: Literal["sitemap"]
+    url: str
+    max_pages: int
+    path_prefix: str | None
+
+
+SourceConfig = Annotated[UrlSourceConfig | SitemapSourceConfig, Field(discriminator="type")]
 
 
 class SyncStats(BaseModel):
