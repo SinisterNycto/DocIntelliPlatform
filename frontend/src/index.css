@@ -1,50 +1,126 @@
 @import "tailwindcss";
-@plugin "@tailwindcss/typography";
 
+/* "Exhibit File": light only, one blue. These are the only colours; Tailwind's
+   default palette is cleared so nothing else can slip in. */
 @theme {
-  --color-void: var(--theme-void);
-  --color-surface: var(--theme-surface);
-  --color-grid: var(--theme-grid);
-  --color-primary: var(--theme-primary);
-  --color-accent: var(--theme-accent);
-  --color-text-data: var(--theme-text-data);
-  --color-text-muted: var(--theme-text-muted);
-  
-  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
-  --font-serif: "Playfair Display", ui-serif, Georgia, Cambria, "Times New Roman", Times, serif;
+  --color-*: initial;
+  --color-white: #ffffff;
+  --color-ink: #131a2b;
+  --color-muted: #556079;
+  --color-line: #d5dbe6;
+  --color-tint: #eef1f7;
+  --color-blue: #1b4fd8;
+  --color-mark: #dbe6ff;
+  --color-danger: #b42318;
+  --color-warn: #8a5300;
+
+  /* Public Sans for the interface; Source Serif 4 only for quoted source text. */
+  --font-sans: "Public Sans Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Source Serif 4 Variable", ui-serif, Georgia, serif;
 }
 
 @layer base {
   :root {
-    --theme-void: #F9FAFB;
-    --theme-surface: #FFFFFF;
-    --theme-grid: #E5E7EB;
-    --theme-primary: #4A7065;
-    --theme-accent: #8A8071;
-    --theme-text-data: #111827;
-    --theme-text-muted: #4B5563;
+    color-scheme: light;
+    scrollbar-color: color-mix(in srgb, var(--color-muted) 55%, transparent) transparent;
   }
 
-  .dark {
-    --theme-void: #111316;
-    --theme-surface: #1A1C23;
-    --theme-grid: #2D3139;
-    --theme-primary: #6B8E85;
-    --theme-accent: #A89F91;
-    --theme-text-data: #E4E7EB;
-    --theme-text-muted: #8B949E;
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--color-line);
   }
 
   body {
-    @apply text-text-data antialiased;
-    background-color: var(--theme-void);
-    background-image: 
-      linear-gradient(to right, var(--theme-grid) 1px, transparent 1px),
-      linear-gradient(to bottom, var(--theme-grid) 1px, transparent 1px);
-    background-size: 40px 40px;
-    background-position: center;
-    background-attachment: fixed;
-    transition: background-color 0.3s ease, color 0.3s ease, background-image 0.3s ease;
+    background: var(--color-white);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 0.9375rem;
+    line-height: 1.55;
+    accent-color: var(--color-blue);
+    caret-color: var(--color-blue);
+  }
+
+  ::selection {
+    background: var(--color-mark);
+    color: var(--color-ink);
+  }
+
+  ::placeholder {
+    color: var(--color-muted);
+    opacity: 1;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-blue);
+    outline-offset: 2px;
+  }
+
+  a {
+    text-decoration-thickness: 1px;
+    text-underline-offset: 0.2em;
+  }
+
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@layer components {
+  /* Text inputs, selects and textareas; Field adds this to its control. The
+     border is darker than --color-line so the box reaches 3:1. */
+  .control {
+    width: 100%;
+    min-height: 2.5rem;
+    border: 1px solid color-mix(in srgb, var(--color-muted) 75%, white);
+    border-radius: var(--radius-md);
+    background: var(--color-white);
+    padding: 0.5rem 0.75rem;
+    color: var(--color-ink);
+  }
+
+  .control[aria-invalid="true"] {
+    border-color: var(--color-danger);
+  }
+
+  .control:disabled {
+    background: var(--color-tint);
+    color: var(--color-muted);
+    cursor: not-allowed;
+  }
+
+  /* Phones zoom into inputs whose text is under 16px. */
+  @media (pointer: coarse) {
+    .control {
+      min-height: 2.75rem;
+      font-size: 1rem;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
