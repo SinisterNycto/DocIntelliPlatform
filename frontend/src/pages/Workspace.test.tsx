@@ -369,6 +369,38 @@ describe('Workspace: sending', () => {
     expect(screen.getByRole('list', { name: 'Exhibits cited' })).toBeInTheDocument()
   })
 
+  it('does not bring a stored turn back once it leaves the loaded history', async () => {
+    const streams = [fakeStream(), fakeStream()]
+    const [first, second] = streams
+    const { data, user } = setup(
+      '/app/p/p1/t/t1',
+      {},
+      { 'POST /api/threads/t1/messages': (call) => streams.shift()!.respond(call) },
+    )
+    const questions = () =>
+      screen.getAllByRole('heading', { level: 2, name: /\?$/ }).map((h) => h.textContent)
+    await screen.findByRole('heading', { name: 'Ask about these documents' })
+    await ask(user, 'What is a 204?')
+    await first.send('retrieval', retrieval())
+    await first.send('citations', finalAnswer)
+    data.messages.t1 = stored()
+    await first.send('done', done)
+    await first.close()
+    await screen.findByRole('group', { name: 'Helpful?' })
+
+    await ask(user, 'And a 304?')
+    await second.send('retrieval', { ...retrieval(), user_message_id: 'u6', message_id: 'a6' })
+    await second.send('citations', finalAnswer)
+    // The newest page no longer reaches back to the first exchange.
+    data.messages.t1 = [
+      userMessage('u6', 'And a 304?'),
+      answerMessage('a6', finalAnswer.content, { grounded: true, citations: [citation(1)] }),
+    ]
+    await second.send('done', { ...done, message_id: 'a6' })
+    await second.close()
+    await waitFor(() => expect(questions()).toEqual(['And a 304?']))
+  })
+
   it('stays on the thread chosen while the new one was still being made', async () => {
     let create!: (response: Response) => void
     const { user, router, api } = setup(

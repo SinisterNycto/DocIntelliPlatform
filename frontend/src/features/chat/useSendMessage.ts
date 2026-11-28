@@ -103,14 +103,19 @@ export function useSendMessage(threadId: string | null) {
       setFailure(null)
       setRun((r) => {
         const before = r && r.home === threadId ? r : null
-        const earlier = before ? [...before.earlier] : []
+        const finished = before ? [...before.earlier] : []
         // Only an answer with an id can be matched with its stored copy later.
-        if (before?.turn.messageId) earlier.push(liveTurn(before))
+        if (before?.turn.messageId) finished.push(liveTurn(before))
         const seen = known && new Set(known)
-        for (const { turn: t, userMessageId: id } of earlier) {
+        for (const { turn: t, userMessageId: id } of finished) {
           if (t.messageId) seen?.add(t.messageId)
           if (id) seen?.add(id)
         }
+        // Those the history has are its to show now. Kept, they would come back at the end
+        // once newer messages pushed them out of the loaded pages.
+        const earlier = finished.filter(
+          ({ turn: t }) => !(t.messageId && known?.includes(t.messageId)),
+        )
         return {
           turn,
           userMessageId,
