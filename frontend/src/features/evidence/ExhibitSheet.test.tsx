@@ -1,0 +1,155 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { useState } from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { ExhibitSheet, type Exhibit, type ExhibitSheetProps } from './ExhibitSheet'
+
+const exhibit: Exhibit = {
+  n: 1,
+  label: 'rfc9110.pdf (page 151)',
+  url: null,
+  page: 151,
+  headingPath: ['15 Status Codes', '15.3 Successful 2xx'],
+  text: 'The request succeeded. A 204 response is terminated by the end of the header section.',
+  active: true,
+}
+
+function show(props: Partial<ExhibitSheetProps> = {}) {
+  const onSelect = vi.fn()
+  const view = render(
+    <ExhibitSheet
+      numbers={[1, 2, 3]}
+      selected={1}
+      exhibit={exhibit}
+      claim="A 204 response ends with the header section."
+      status="ready"
+      onSelect={onSelect}
+      {...props}
+    />,
+  )
+  return { ...view, onSelect }
+}
+
+describe('ExhibitSheet', () => {
+  it('names the exhibit and shows its heading path and page', () => {
+    show()
+    expect(screen.getByRole('heading', { name: 'Exhibit 1 · rfc9110.pdf' })).toBeInTheDocument()
+    expect(screen.getByText(/15 Status Codes › 15\.3 Successful 2xx/)).toHaveTextContent('p. 151')
+  })
+
+  it('marks the closest matching sentence and says so', () => {
+    const { container } = show()
+    expect(container.querySelector('mark')).toHaveTextContent(
+      'A 204 response is terminated by the end of the header section.',
+    )
+    expect(screen.getByText(/closest matching sentence/)).toBeInTheDocument()
+    expect(container).not.toHaveTextContent('cited sentence')
+  })
+
+  it('says when no sentence stands out', () => {
+    const { container } = show({ claim: 'Redirects are followed by default.' })
+    expect(container.querySelector('mark')).toBeNull()
+    expect(screen.getByText(/No single sentence stands out/)).toBeInTheDocument()
+    expect(screen.queryByText(/closest matching sentence/)).not.toBeInTheDocument()
+  })
+
+  it('says when the source was removed and shows no passage', () => {
+    show({ status: 'gone', exhibit: null })
+    expect(screen.getByText('This source has since been removed')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Exhibit 1' })).toBeInTheDocument()
+    expect(screen.queryByText(/sentence/)).not.toBeInTheDocument()
+  })
+
+  it('shows loading, also for a passage that belongs to another number', () => {
+    show({ selected: 2 })
+    expect(screen.getByRole('status')).toHaveTextContent('Loading the passage')
+    expect(screen.queryByText(/The request succeeded/)).not.toBeInTheDocument()
+  })
+
+  it('says when the source changed since the answer', () => {
+    show({ exhibit: { ...exhibit, active: false } })
+    expect(screen.getByText('This source has changed since the answer')).toBeInTheDocument()
+    expect(screen.getByText(/The request succeeded/)).toBeInTheDocument()
+  })
+
+  it('links to the original only for http(s) urls', () => {
+    const link = () => screen.queryByRole('link', { name: 'Open original' })
+    const first = show({ exhibit: { ...exhibit, url: 'https://example.com/a' } })
+    expect(link()).toHaveAttribute('href', 'https://example.com/a')
+    expect(link()).toHaveAttribute('rel', 'noreferrer noopener')
+    first.unmount()
+    for (const url of [null, 'javascript:alert(1)', '/relative', 'file:///etc/passwd']) {
+      const view = show({ exhibit: { ...exhibit, url } })
+      expect(link()).not.toBeInTheDocument()
+      view.unmount()
+    }
+  })
+
+  it('has a labelled tab per exhibit, one in the tab order, controlling the panel', async () => {
+    const { onSelect } = show()
+    expect(screen.getByRole('tablist', { name: 'Exhibits' })).toHaveAttribute(
+      'aria-orientation',
+      'vertical',
+    )
+    const tabs = screen.getAllByRole('tab')
+    expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual([
+      'Exhibit 1',
+      'Exhibit 2',
+      'Exhibit 3',
+    ])
+    expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1])
+    expect(tabs[0]).toHaveAttribute('aria-selected', 'true')
+    const panel = screen.getByRole('tabpanel', { name: 'Exhibit 1' })
+    expect(tabs[0]).toHaveAttribute('aria-controls', panel.id)
+    await userEvent.click(tabs[2])
+    expect(onSelect).toHaveBeenCalledWith(3)
+  })
+
+  it('moves between tabs with the arrow keys, Home and End', async () => {
+    function Harness() {
+      const [selected, setSelected] = useState(1)
+      return (
+        <ExhibitSheet
+          numbers={[1, 2, 3]}
+          selected={selected}
+          exhibit={null}
+          claim=""
+          status="loading"
+          onSelect={setSelected}
+        />
+      )
+    }
+    render(<Harness />)
+    const tab = (n: number) => screen.getByRole('tab', { name: `Exhibit ${n}` })
+    const expectOn = (n: number) => {
+      expect(tab(n)).toHaveFocus()
+      expect(tab(n)).toHaveAttribute('aria-selected', 'true')
+    }
+    await userEvent.tab()
+    expectOn(1)
+    await userEvent.keyboard('{ArrowDown}')
+    expectOn(2)
+    await userEvent.keyboard('{ArrowRight}')
+    expectOn(3)
+    await userEvent.keyboard('{ArrowDown}')
+    expectOn(1)
+    await userEvent.keyboard('{ArrowUp}')
+    expectOn(3)
+    await userEvent.keyboard('{Home}')
+    expectOn(1)
+    await userEvent.keyboard('{End}')
+    expectOn(3)
+    await userEvent.keyboard('{ArrowLeft}')
+    expectOn(2)
+  })
+
+  it('offers Close only when it can be closed', async () => {
+    const first = show()
+    expect(screen.queryByRole('button', { name: 'Close' })).not.toBeInTheDocument()
+    first.unmount()
+    const onClose = vi.fn()
+    show({ onClose })
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalled()
+  })
+})

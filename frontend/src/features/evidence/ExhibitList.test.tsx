@@ -1,0 +1,37 @@
+import { render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, it, vi } from 'vitest'
+import type { Schema } from '@/api/client'
+import { ExhibitList } from './ExhibitList'
+
+const citations: Schema['CitationOut'][] = [
+  { n: 2, chunk_id: 'c2', document_id: 'd', label: 'rfc9110.pdf (page 151)', page: 151 },
+  { n: 1, chunk_id: 'c1', document_id: 'e', label: 'https://example.com/guide', page: null },
+]
+
+describe('ExhibitList', () => {
+  it('lists each exhibit with its source and page, in the order given', () => {
+    render(<ExhibitList citations={citations} active={null} onOpen={() => {}} />)
+    const rows = screen.getAllByRole('button')
+    expect(rows[0]).toHaveTextContent(/Exhibit 2.*rfc9110\.pdf.*p\. 151/)
+    expect(rows[0]).not.toHaveTextContent('(page 151)')
+    expect(rows[1]).toHaveTextContent(/Exhibit 1.*https:\/\/example\.com\/guide/)
+    expect(rows[1]).not.toHaveTextContent('p.')
+  })
+
+  it('opens an exhibit and shows which is active', async () => {
+    const onOpen = vi.fn()
+    render(<ExhibitList citations={citations} active={1} onOpen={onOpen} />)
+    await userEvent.click(screen.getByRole('button', { name: /Exhibit 2/ }))
+    expect(onOpen).toHaveBeenCalledWith(2)
+    expect(screen.getByRole('button', { name: /Exhibit 1/ })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    )
+  })
+
+  it('renders nothing without citations', () => {
+    const { container } = render(<ExhibitList citations={[]} active={null} onOpen={() => {}} />)
+    expect(container).toBeEmptyDOMElement()
+  })
+})

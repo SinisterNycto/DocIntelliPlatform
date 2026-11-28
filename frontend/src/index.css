@@ -111,6 +111,128 @@
       font-size: 1rem;
     }
   }
+
+  /* Markdown from the API (answers and quoted passages): preflight strips list and
+     heading styles, so they are set here. */
+  .markdown {
+    min-width: 0;
+    overflow-wrap: break-word;
+  }
+
+  .markdown > * + *,
+  .markdown li > * + *,
+  .markdown blockquote > * + * {
+    margin-top: 0.75em;
+  }
+
+  .markdown :is(h3, h4, h5, h6) {
+    font-weight: 600;
+    line-height: 1.35;
+  }
+
+  .markdown > * + :is(h3, h4, h5, h6) {
+    margin-top: 1.5em;
+  }
+
+  .markdown :is(ul, ol) {
+    padding-left: 1.5em;
+  }
+
+  .markdown ul {
+    list-style: disc;
+  }
+
+  .markdown ol {
+    list-style: decimal;
+  }
+
+  .markdown .contains-task-list {
+    list-style: none;
+  }
+
+  .markdown li + li {
+    margin-top: 0.3em;
+  }
+
+  .markdown li::marker {
+    color: var(--color-muted);
+  }
+
+  .markdown blockquote {
+    border-radius: var(--radius-md);
+    background: var(--color-tint);
+    padding: 0.6em 1em;
+  }
+
+  .markdown a {
+    color: var(--color-blue);
+    text-decoration-line: underline;
+    overflow-wrap: anywhere;
+  }
+
+  .markdown strong {
+    font-weight: 700;
+  }
+
+  .markdown hr {
+    border-top-width: 1px;
+  }
+
+  .markdown code {
+    border-radius: var(--radius-sm);
+    background: var(--color-tint);
+    padding: 0.1em 0.3em;
+    font-family: var(--font-mono);
+    font-size: 0.85em;
+  }
+
+  /* Wide code and tables scroll inside their own box. */
+  .markdown pre {
+    overflow-x: auto;
+    border-radius: var(--radius-md);
+    background: var(--color-tint);
+    padding: 0.75rem 1rem;
+    font-size: 0.8125rem;
+    line-height: 1.55;
+  }
+
+  .markdown pre code {
+    background: none;
+    padding: 0;
+    font-size: inherit;
+  }
+
+  .markdown-table {
+    overflow-x: auto;
+  }
+
+  .markdown table {
+    min-width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875em;
+    line-height: 1.45;
+    overflow-wrap: normal;
+  }
+
+  .markdown :is(th, td) {
+    border-bottom: 1px solid var(--color-line);
+    padding: 0.4em 0.75em 0.4em 0;
+    text-align: left;
+    vertical-align: top;
+  }
+
+  .markdown th {
+    font-weight: 600;
+  }
+
+  /* The closest matching sentence. */
+  .markdown mark {
+    background: var(--color-mark);
+    box-shadow: inset 0 -2px var(--color-blue);
+    color: inherit;
+    box-decoration-break: clone;
+  }
+
 }
 
 @media (prefers-reduced-motion: reduce) {
