@@ -33,6 +33,11 @@ describe('Passage', () => {
     expect(marked()).toBe('Write to ops@example.com or see www.example.com/a for limits.')
   })
 
+  it('keeps text that sits between two comments', () => {
+    const { container } = show('<!-- image --> Important warning text. <!-- end -->')
+    expect(container).toHaveTextContent('Important warning text.')
+  })
+
   it('marks nothing when the range crosses a block boundary', () => {
     const { container } = show('First block.\n\nSecond block.', 'block.', 'Second')
     expect(container.querySelector('mark')).toBeNull()

@@ -40,6 +40,10 @@ describe('claimBefore', () => {
     expect(claimBefore('| a | b |\n| - | - |\n| 204 | no body [1] |', 1)).toBe('204 no body')
   })
 
+  it('reads "[1]: ..." as prose, like the rendered answer does', () => {
+    expect(claimBefore('The pool is reused [1].\n\n[1]: x', 1)).toBe('The pool is reused.')
+  })
+
   it('is empty when the answer has no such marker', () => {
     expect(claimBefore('Nothing cited here.', 1)).toBe('')
     expect(claimBefore('', 1)).toBe('')

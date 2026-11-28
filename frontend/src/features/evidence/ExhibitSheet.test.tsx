@@ -53,6 +53,16 @@ describe('ExhibitSheet', () => {
     expect(screen.queryByText(/closest matching sentence/)).not.toBeInTheDocument()
   })
 
+  it('does not claim a mark that was not rendered', () => {
+    // A footnote that nothing refers to is not rendered, so it cannot be marked.
+    const { container } = show({
+      exhibit: { ...exhibit, text: 'Body.\n\n[^1]: A 204 response ends with the header section.' },
+    })
+    expect(container.querySelector('mark')).toBeNull()
+    expect(screen.queryByText(/closest matching sentence/)).not.toBeInTheDocument()
+    expect(screen.getByText(/No single sentence stands out/)).toBeInTheDocument()
+  })
+
   it('says when the source was removed and shows no passage', () => {
     show({ status: 'gone', exhibit: null })
     expect(screen.getByText('This source has since been removed')).toBeInTheDocument()

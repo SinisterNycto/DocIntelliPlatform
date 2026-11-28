@@ -1,4 +1,5 @@
 // Markdown helpers shared by the exhibit markers, the closest sentence and its mark.
+import { decodeNamedCharacterReference } from 'decode-named-character-reference'
 import type { Nodes, Root } from 'mdast'
 import remarkGfm from 'remark-gfm'
 import remarkParse from 'remark-parse'
@@ -10,21 +11,81 @@ const processor = unified().use(remarkParse).use(remarkGfm)
 
 export const parseMarkdown = (source: string): Root => processor.parse(source)
 
-export const isComment = (html: string) => /^\s*<!--[\s\S]*?-->\s*$/.test(html)
+/** True when the HTML is comments and space only: text between two comments is not one. */
+export function isComment(html: string): boolean {
+  let rest = html.trim()
+  if (!rest) return false
+  while (rest.startsWith('<!--')) {
+    // From 2, because "<!-->" is a whole comment.
+    const close = rest.indexOf('-->', 2)
+    if (close === -1) return false
+    rest = rest.slice(close + 3).trimStart()
+  }
+  return rest === ''
+}
 
-/** A run of rendered text; `offsets[i]` is where `text[i]` sits in the markdown source. */
-export type Leaf = { node: Nodes; text: string; offsets: number[] }
+/**
+ * A run of rendered text; `text[i]` comes from `source.slice(offsets[i], ends[i])`, which
+ * is longer than one character for a reference such as `&lt;` or an escape.
+ */
+export type Leaf = { node: Nodes; text: string; offsets: number[]; ends: number[] }
 
-// The parsed value is the source minus escapes, entity names and line prefixes, so
-// each character is looked for after the one before it.
-function align(text: string, source: string, from: number, to: number): number[] {
-  let next = from
-  return Array.from({ length: text.length }, (_, i) => {
-    const found = source.indexOf(text[i], next)
-    if (found === -1 || found >= to) return Math.min(next, to - 1)
-    next = found + 1
-    return found
-  })
+const REFERENCE = /&(?:#(\d{1,7})|#[xX]([\da-fA-F]{1,6})|([\da-zA-Z]{1,31}));/y
+const PUNCTUATION = /^[!-/:-@[-`{-~]$/
+// What markdown drops between the characters of a run: indent, quote marks, backticks.
+const SYNTAX = /[\s\\>`]/
+
+// The escape or character reference that starts at `at`, and what it stands for.
+function decodeAt(source: string, at: number): { value: string; length: number } | null {
+  if (source[at] === '\\' && PUNCTUATION.test(source[at + 1] ?? '')) {
+    return { value: source[at + 1], length: 2 }
+  }
+  REFERENCE.lastIndex = at
+  const match = REFERENCE.exec(source)
+  if (!match) return null
+  const [raw, decimal, hex, name] = match
+  let value: string | false
+  if (name) value = decodeNamedCharacterReference(name)
+  else {
+    const code = decimal ? Number(decimal) : parseInt(hex, 16)
+    value = code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : '\ufffd'
+  }
+  return value === false ? null : { value, length: raw.length }
+}
+
+// Walks the parsed value and its source together, never past `to`. Only syntax is
+// skipped, so one odd character cannot send the rest of the run far ahead.
+function align(
+  text: string,
+  source: string,
+  from: number,
+  to: number,
+  decodes: boolean,
+): Pick<Leaf, 'offsets' | 'ends'> {
+  const offsets: number[] = []
+  const ends: number[] = []
+  let at = from
+  const take = (characters: number, length: number) => {
+    for (let k = 0; k < characters; k++) {
+      offsets.push(at)
+      ends.push(at + length)
+    }
+    at += length
+  }
+  while (offsets.length < text.length && at < to) {
+    const decoded = decodes ? decodeAt(source, at) : null
+    if (decoded && text.startsWith(decoded.value, offsets.length)) {
+      take(decoded.value.length, decoded.length)
+    } else if (source[at] === text[offsets.length]) take(1, 1)
+    else if (SYNTAX.test(source[at])) at++
+    // Shown differently from how it is written (NUL): one character for one.
+    else take(1, 1)
+  }
+  while (offsets.length < text.length) {
+    offsets.push(to - 1)
+    ends.push(to)
+  }
+  return { offsets, ends }
 }
 
 /** The text a block shows, leaf by leaf, in order. Comments are not shown. */
@@ -43,11 +104,17 @@ export function leaves(block: Nodes, source: string): Leaf[] {
     else if (node.type === 'image') text = node.alt ?? ''
     else if (node.type === 'break') text = ' '
     if (!text) return
-    // Some nodes made by GFM autolinks carry no position: carry on from the cursor.
-    const from = node.position?.start.offset ?? cursor
-    const offsets = align(text, source, from, node.position?.end.offset ?? end)
-    cursor = offsets[offsets.length - 1] + 1
-    found.push({ node, text, offsets })
+    // Some nodes made by GFM autolinks carry no position: find them after the last one.
+    let from = node.position?.start.offset
+    if (from === undefined) from = cursor + Math.max(0, source.slice(cursor, end).indexOf(text))
+    const to = node.position?.end.offset ?? end
+    const spans =
+      node.type === 'image'
+        ? // Alt text is never marked: the whole image stands for it.
+          { offsets: Array(text.length).fill(from), ends: Array(text.length).fill(to) }
+        : align(text, source, from, to, node.type === 'text')
+    cursor = spans.ends[spans.ends.length - 1]
+    found.push({ node, text, ...spans })
   }
   walk(block)
   return found
@@ -82,9 +149,12 @@ export function sentenceRanges(text: string): Range[] {
     }
     start = end
   }
-  for (const match of text.matchAll(/[.!?]+["'”’)\]]*(?=\s|$)/g)) {
+  // The lookbehind starts each run of stops once; without it a long run is quadratic.
+  for (const match of text.matchAll(/(?<![.!?])[.!?]+["'”’)\]]*(?=\s|$)/g)) {
     const end = match.index + match[0].length
-    if (match[0] === '.' && endsAbbreviation(text.slice(0, match.index), text.slice(end))) continue
+    // Only the few characters before the stop can be an abbreviation.
+    const before = text.slice(Math.max(0, match.index - 16), match.index)
+    if (match[0] === '.' && endsAbbreviation(before, text.slice(end))) continue
     push(end)
   }
   push(text.length)

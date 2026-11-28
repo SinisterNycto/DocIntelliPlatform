@@ -1,18 +1,21 @@
 // Inline `[n]` markers, read the way backend/app/rag/citations.py reads them: `[n]` or
 // `[n, m]`, not glued to a word, never inside code.
 import type { Nodes, Parent, PhrasingContent, Root } from 'mdast'
-import type { Processor } from 'unified'
-import { leaves, parseMarkdown, sentenceRanges } from './text'
+import remarkGfm from 'remark-gfm'
+import remarkParse from 'remark-parse'
+import { unified, type Processor } from 'unified'
+import { leaves, sentenceRanges } from './text'
 
 const MARKER = /(?<![\p{L}\p{N}_])\[(\d+(?:\s*,\s*\d+)*)\]/gu
 
-type Segment = string | { numbers: number[] }
+// `inner` is what stood between the brackets, as written.
+type Segment = string | { inner: string; numbers: number[] }
 
 function splitMarkers(text: string): Segment[] {
   // split() with one capture group alternates text and the captured numbers.
   return text
     .split(MARKER)
-    .map((part, i) => (i % 2 ? { numbers: part.split(',').map(Number) } : part))
+    .map((part, i) => (i % 2 ? { inner: part, numbers: part.split(',').map(Number) } : part))
 }
 
 // An empty span that the renderer turns into the button.
@@ -29,11 +32,11 @@ const exhibitRef = (n: number): PhrasingContent => ({
 export function remarkExhibitMarkers({ numbers }: { numbers: ReadonlySet<number> }) {
   const replace = (segment: Segment): PhrasingContent[] => {
     if (typeof segment === 'string') return segment ? [{ type: 'text', value: segment }] : []
-    if (!segment.numbers.some((n) => numbers.has(n))) {
-      return [{ type: 'text', value: `[${segment.numbers.join(', ')}]` }]
-    }
-    return segment.numbers.map((n) =>
-      numbers.has(n) ? exhibitRef(n) : { type: 'text', value: `[${n}]` },
+    const written = (value: string): PhrasingContent => ({ type: 'text', value: `[${value}]` })
+    if (!segment.numbers.some((n) => numbers.has(n))) return [written(segment.inner)]
+    const digits = segment.inner.split(',')
+    return segment.numbers.map((n, i) =>
+      numbers.has(n) ? exhibitRef(n) : written(digits[i].trim()),
     )
   }
   const visit = (node: Nodes) => {
@@ -55,6 +58,9 @@ export function remarkNoDefinitions(this: Processor) {
     { disable: { null: ['definition'] } },
   ]
 }
+
+// The same reading of an answer as the one AnswerText renders.
+const answerParser = unified().use(remarkParse).use(remarkGfm).use(remarkNoDefinitions)
 
 type ProseBlock = { text: string; markers: { at: number; numbers: number[] }[] }
 
@@ -90,7 +96,7 @@ const tidy = (text: string) => text.replace(/\s+/g, ' ').trim()
  */
 export function claimBefore(answer: string, n: number): string {
   let previous = ''
-  for (const { text, markers } of proseBlocks(parseMarkdown(answer), answer)) {
+  for (const { text, markers } of proseBlocks(answerParser.parse(answer), answer)) {
     const sentences = sentenceRanges(text)
     const marker = markers.find((m) => m.numbers.includes(n))
     if (marker) {

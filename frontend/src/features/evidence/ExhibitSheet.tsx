@@ -1,5 +1,5 @@
 import { X } from 'lucide-react'
-import { useId, useMemo, type KeyboardEvent } from 'react'
+import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Button } from '@/ui/Button'
 import { cn } from '@/ui/cn'
 import { Notice } from '@/ui/Notice'
@@ -35,6 +35,12 @@ const STEPS: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1
 
 function Quoted({ exhibit, claim }: { exhibit: Exhibit; claim: string }) {
   const range = useMemo(() => closestSentence(claim, exhibit.text), [claim, exhibit.text])
+  // The caption says what was rendered, not what was asked for.
+  const quote = useRef<HTMLDivElement>(null)
+  const [marked, setMarked] = useState(false)
+  useLayoutEffect(() => {
+    setMarked(quote.current?.querySelector('mark') != null)
+  }, [range, exhibit.text])
   const where = [exhibit.headingPath.join(' › '), exhibit.page ? `p. ${exhibit.page}` : '']
     .filter(Boolean)
     .join(' · ')
@@ -48,11 +54,11 @@ function Quoted({ exhibit, claim }: { exhibit: Exhibit; claim: string }) {
           </Notice>
         </div>
       )}
-      <div className="mt-4">
+      <div ref={quote} className="mt-4">
         <Passage text={exhibit.text} range={range} />
       </div>
       <p className="mt-4 text-xs text-muted">
-        {range
+        {marked
           ? 'Marked: closest matching sentence'
           : 'No single sentence stands out. Read the whole passage.'}
       </p>

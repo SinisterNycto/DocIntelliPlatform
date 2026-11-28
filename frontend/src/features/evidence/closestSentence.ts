@@ -24,9 +24,10 @@ function candidates(node: Nodes, source: string): Candidate[] {
     const parts = leaves(node, source)
     const text = parts.map((part) => part.text).join('')
     const offsets = parts.flatMap((part) => part.offsets)
+    const ends = parts.flatMap((part) => part.ends)
     return sentenceRanges(text).map(({ start, end }) => ({
       text: text.slice(start, end),
-      range: { start: offsets[start], end: offsets[end - 1] + 1 },
+      range: { start: offsets[start], end: ends[end - 1] },
     }))
   }
   if (node.type === 'code' || (node.type === 'html' && !isComment(node.value))) {

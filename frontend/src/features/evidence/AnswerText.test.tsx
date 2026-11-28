@@ -39,6 +39,18 @@ describe('AnswerText', () => {
     expect(container).toHaveTextContent('Claim [7].')
   })
 
+  it('keeps an uncited group exactly as written', () => {
+    const { container } = show('See [10,20] and [007] and [3 ,  4].')
+    expect(markers()).toHaveLength(0)
+    expect(container.querySelector('p')?.textContent).toBe('See [10,20] and [007] and [3 ,  4].')
+  })
+
+  it('keeps the uncited numbers of a mixed group as written', () => {
+    const { container } = show('Claim [1,007].')
+    expect(markers()).toHaveLength(1)
+    expect(container).toHaveTextContent('[007]')
+  })
+
   it('has no buttons before the citations arrive', () => {
     const { container } = show('Claim [1].', [])
     expect(markers()).toHaveLength(0)

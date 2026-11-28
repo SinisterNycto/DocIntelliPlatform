@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { closestSentence } from './closestSentence'
+import { isComment, sentenceRanges } from './text'
 
 const marked = (claim: string, passage: string) => {
   const range = closestSentence(claim, passage)
@@ -37,6 +38,51 @@ describe('closestSentence', () => {
     const passage = 'Nothing here. Set max\\_connections &amp; timeouts on the transport.'
     expect(marked('Set max_connections and timeouts on the transport.', passage)).toBe(
       'Set max\\_connections &amp; timeouts on the transport.',
+    )
+  })
+
+  // Each reference stands for a character that also appears literally further on.
+  it.each([
+    ['&lt;', 'Then x < y holds.'],
+    ['&quot;', 'Then say "no" once.'],
+    ['&copy;', 'Then © applies.'],
+    ['&#60;', 'Then x < y holds.'],
+    ['&#x3C;', 'Then x < y holds.'],
+  ])('keeps offsets exact after %s', (reference, tail) => {
+    const sentence = 'Timeouts are enforced strictly.'
+    const passage = `Use a ${reference} b here. ${sentence} ${tail}`
+    expect(marked('Timeouts are enforced strictly.', passage)).toBe(sentence)
+  })
+
+  it('covers a whole reference at either end of a sentence', () => {
+    const sentence = '&quot;Timeouts are enforced strictly&quot;'
+    expect(marked('Timeouts are enforced strictly.', `Nothing here. ${sentence}`)).toBe(sentence)
+  })
+
+  it('leaves an unknown reference and a bare ampersand as they are', () => {
+    const sentence = 'Pools &nope; and sockets & timeouts are reused.'
+    expect(marked('Pools, sockets and timeouts are reused.', `No. ${sentence}`)).toBe(sentence)
+  })
+
+  it('keeps offsets exact after escapes and in later lines', () => {
+    const sentence = 'Timeouts are enforced strictly.'
+    const passage = `- A \\\\ b \\< c here.  \n  ${sentence}\n  Then \\ and < again.`
+    expect(marked('Timeouts are enforced strictly.', passage)).toBe(sentence)
+  })
+
+  it('finds sentences in long runs of dots quickly', () => {
+    const started = performance.now()
+    sentenceRanges(`${'.'.repeat(50_000)}a`)
+    sentenceRanges(`${'b'.repeat(50_000)}.`)
+    sentenceRanges('a. '.repeat(20_000))
+    expect(performance.now() - started).toBeLessThan(1_000)
+  })
+
+  // GFM gives these text nodes no position.
+  it('finds its place around a bracketed bare address', () => {
+    const sentence = 'Limits are [listed at http://a.test/limits] for every client.'
+    expect(marked('Limits are listed for every client.', `**Intro** here. ${sentence}`)).toBe(
+      sentence,
     )
   })
 
@@ -101,5 +147,22 @@ describe('closestSentence', () => {
     expect(marked('httpx reuses them between requests.', passage)).toBe(
       'httpx reuses them between requests.',
     )
+  })
+})
+
+describe('isComment', () => {
+  it('is true only when there is nothing but comments', () => {
+    for (const html of ['<!-- image -->', ' <!-- a -->\n<!-- b --> ', '<!-->', '<!-- a\nb -->']) {
+      expect(isComment(html), html).toBe(true)
+    }
+    for (const html of [
+      '<!-- image --> Important warning text. <!-- end -->',
+      '<!-- a --> tail',
+      '<!-- open',
+      '<br>',
+      '',
+    ]) {
+      expect(isComment(html), html).toBe(false)
+    }
   })
 })
