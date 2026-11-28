@@ -2,10 +2,11 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { useState } from 'react'
 import { Link, Outlet } from 'react-router-dom'
 import { createQueryClient } from '@/api/queries'
-import { AuthProvider, RequireSignIn } from '@/auth/provider'
+import { AuthProvider, RequireSignIn, useUserId } from '@/auth/provider'
 import { Notice } from '@/ui/Notice'
 
-// Mounted only while signed in, so cached data goes when the user leaves.
+// Mounted only while signed in and keyed on the user, so cached data goes when the
+// user leaves or another one takes over (Clerk can switch without signing out).
 function SignedInArea() {
   const [ended, setEnded] = useState(false)
   const [client] = useState(() => createQueryClient(setEnded))
@@ -30,12 +31,17 @@ function SignedInArea() {
   )
 }
 
+function SignedInUser() {
+  const userId = useUserId()
+  return <SignedInArea key={userId} />
+}
+
 /** The route element above every /app page. */
 export default function AuthLayout() {
   return (
     <AuthProvider>
       <RequireSignIn>
-        <SignedInArea />
+        <SignedInUser />
       </RequireSignIn>
     </AuthProvider>
   )

@@ -1,31 +1,48 @@
 // The real provider, with Clerk replaced: tests never call Clerk.
-import { screen, waitFor } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
+import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { useProjects } from '@/api/queries'
 import { renderHookWithClient, renderRoute } from '@/test/render'
-import { useAuthToken } from './provider'
+import AuthLayout from './AuthLayout'
+import { useAuthToken, useUserId } from './provider'
 
 const clerk = vi.hoisted(() => ({
-  auth: { isLoaded: true, isSignedIn: false, getToken: async () => 'clerk-token' },
+  auth: {
+    isLoaded: true,
+    isSignedIn: false,
+    userId: 'user_a',
+    getToken: async () => 'clerk-token',
+  },
+  listeners: new Set<() => void>(),
   provider: [] as Record<string, unknown>[],
   signIn: [] as Record<string, unknown>[],
 }))
 
-vi.mock('@clerk/clerk-react', () => ({
-  ClerkProvider: ({ children, ...props }: { children: ReactNode }) => {
-    clerk.provider.push(props)
-    return children
-  },
-  SignIn: (props: Record<string, unknown>) => {
-    clerk.signIn.push(props)
-    return <p>Clerk sign-in form</p>
-  },
-  UserButton: () => null,
-  useAuth: () => clerk.auth,
-}))
+vi.mock('@clerk/clerk-react', async () => {
+  const { useSyncExternalStore } = await import('react')
+  // Like Clerk, tells the components when the session changes.
+  const subscribe = (listener: () => void) => {
+    clerk.listeners.add(listener)
+    return () => clerk.listeners.delete(listener)
+  }
+  return {
+    ClerkProvider: ({ children, ...props }: { children: ReactNode }) => {
+      clerk.provider.push(props)
+      return children
+    },
+    SignIn: (props: Record<string, unknown>) => {
+      clerk.signIn.push(props)
+      return <p>Clerk sign-in form</p>
+    },
+    UserButton: () => null,
+    useAuth: () => useSyncExternalStore(subscribe, () => clerk.auth),
+  }
+})
 
 beforeEach(() => {
-  clerk.auth = { ...clerk.auth, isLoaded: true, isSignedIn: false }
+  clerk.auth = { ...clerk.auth, isLoaded: true, isSignedIn: false, userId: 'user_a' }
   clerk.provider.length = 0
   clerk.signIn.length = 0
 })
@@ -82,6 +99,41 @@ describe('with a publishable key', () => {
       withSignUp: true,
       fallbackRedirectUrl: '/app',
     })
+  })
+
+  it("drops the cached data when the signed-in user changes", async () => {
+    clerk.auth = { ...clerk.auth, isSignedIn: true }
+    // The second user's request never answers, so anything shown would be from the cache.
+    const fetch = vi
+      .fn<(request: Request) => Promise<Response>>()
+      .mockResolvedValueOnce(Response.json([{ id: 'p1', name: "A's project" }]))
+      .mockReturnValue(new Promise(() => {}))
+    vi.stubGlobal('fetch', fetch)
+    function Probe() {
+      return <p>{useProjects().data?.[0].name ?? 'no data'}</p>
+    }
+    const router = createMemoryRouter(
+      [{ path: '/app', Component: AuthLayout, children: [{ index: true, Component: Probe }] }],
+      { initialEntries: ['/app'] },
+    )
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText("A's project")).toBeInTheDocument()
+
+    // Another session takes over; isSignedIn never goes false.
+    act(() => {
+      clerk.auth = { ...clerk.auth, userId: 'user_b' }
+      clerk.listeners.forEach((listener) => listener())
+    })
+
+    expect(screen.queryByText("A's project")).not.toBeInTheDocument()
+    expect(screen.getByText('no data')).toBeInTheDocument()
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+  })
+
+  it('knows who is signed in', () => {
+    clerk.auth = { ...clerk.auth, isSignedIn: true, userId: 'user_b' }
+    const { result } = renderHookWithClient(() => useUserId())
+    expect(result.current).toBe('user_b')
   })
 
   it('takes the API token from the Clerk session', async () => {

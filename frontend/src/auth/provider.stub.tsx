@@ -18,6 +18,13 @@ export function useAuthToken(): () => Promise<string | null> {
   return getToken
 }
 
+// Carries the marker CI looks for in dist: AuthLayout always bundles this one,
+// while the token above is dropped until a page calls the API.
+// oxlint-disable-next-line react/only-export-components
+export function useUserId(): string | null {
+  return 'e2e-stub-token-user'
+}
+
 export function SignInScreen() {
   return (
     <p>

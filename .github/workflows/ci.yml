@@ -73,5 +73,7 @@ jobs:
       - run: npm test
       - run: npm run lint
       - run: npm run build
+      - name: The test sign-in stub is not in the production build
+        run: test -d dist && ! grep -rq e2e-stub-token dist
       - name: Dependency audit
         run: npm audit --omit=dev

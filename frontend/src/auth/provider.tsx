@@ -64,6 +64,12 @@ export function useAuthToken(): () => Promise<string | null> {
   return useCallback(() => getToken(), [getToken])
 }
 
+/** Who is signed in. Whatever holds one user's data is keyed on this. */
+// oxlint-disable-next-line react/only-export-components
+export function useUserId(): string | null {
+  return useAuth().userId ?? null
+}
+
 export function SignInScreen() {
   return (
     <SignIn
