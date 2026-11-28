@@ -10,9 +10,9 @@ export const json = (body: unknown, status = 200, headers?: Record<string, strin
   Response.json(body, { status, headers })
 
 async function readBody(request: Request): Promise<unknown> {
+  // Multipart bodies are not read: with jsdom's File inside Node's Request that never ends.
   const type = request.headers.get('Content-Type') ?? ''
-  if (type.startsWith('application/json')) return request.clone().json()
-  return null
+  return type.startsWith('application/json') ? request.clone().json() : null
 }
 
 /** Returns the calls made and the (live) routes, so a test can change an answer. */

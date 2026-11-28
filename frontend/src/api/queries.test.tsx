@@ -1,5 +1,5 @@
 import { act, waitFor } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { renderHookWithClient } from '@/test/render'
 import {
   createQueryClient,
@@ -32,11 +32,13 @@ describe('query hooks', () => {
     ['useChunk', () => useChunk('c1'), '/api/chunks/c1', ['chunk', 'c1']],
     ['useTrace', () => useTrace('m1'), '/api/messages/m1/trace', ['trace', 'm1']],
   ])('%s reads its endpoint under its key', async (_name, hook, path, key) => {
-    const calls = stubApi(() => Response.json({ id: 'x' }))
+    // The polled lists are looked through, so they have to be lists.
+    const body = key[0] === 'sources' || key[0] === 'documents' ? [] : { id: 'x' }
+    const calls = stubApi(() => Response.json(body))
     const { result, client } = renderHookWithClient(hook)
     await waitFor(() => expect(result.current.isSuccess).toBe(true))
     expect(calls()).toEqual([path])
-    expect(client.getQueryData(key)).toEqual({ id: 'x' })
+    expect(client.getQueryData(key)).toEqual(body)
   })
 
   it.each<[string, () => { fetchStatus: string }]>([
@@ -113,5 +115,74 @@ describe('createQueryClient', () => {
     status = 200
     await act(() => result.current.refetch())
     expect(onSession).toHaveBeenLastCalledWith(false)
+  })
+})
+
+describe('polling while work is unfinished', () => {
+  const idle = { id: 's1', sync: { status: 'idle', last_synced_at: 'a' }, documents: { working: 0 } }
+
+  function setup() {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    onTestFinished(() => void vi.useRealTimers())
+    const state = { sources: [idle] as unknown[], documents: [] as unknown[] }
+    const calls = stubApi((url) =>
+      Response.json(url.pathname.endsWith('/sources') ? state.sources : state.documents),
+    )
+    const count = (name: string) => calls().filter((path) => path.endsWith(name)).length
+    const view = renderHookWithClient(() => ({
+      sources: useSources('p1'),
+      documents: useDocuments('p1'),
+    }))
+    const loaded = () =>
+      waitFor(() => {
+        expect(view.result.current.sources.data).toBeDefined()
+        expect(view.result.current.documents.data).toBeDefined()
+      })
+    return { ...view, state, count, loaded }
+  }
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms))
+
+  it('does not poll when everything is finished', async () => {
+    const { count, loaded } = setup()
+    await loaded()
+    await pass(7000)
+    expect([count('/sources'), count('/documents')]).toEqual([1, 1])
+  })
+
+  it('polls both every 2 seconds while a document is unfinished, then stops', async () => {
+    const { state, count, loaded } = setup()
+    state.documents = [{ id: 'd1', status: 'embedding' }]
+    await loaded()
+    await pass(1500)
+    expect([count('/sources'), count('/documents')]).toEqual([1, 1])
+    await pass(600)
+    expect([count('/sources'), count('/documents')]).toEqual([2, 2])
+
+    state.documents = [{ id: 'd1', status: 'ready' }]
+    await pass(2100)
+    const settled = [count('/sources'), count('/documents')]
+    await pass(10_000)
+    expect([count('/sources'), count('/documents')]).toEqual(settled)
+  })
+
+  it('reads the documents again when a sync ends, however old the list was', async () => {
+    const { state, count, loaded, result, client } = setup()
+    state.sources = [{ ...idle, sync: { status: 'running', last_synced_at: null } }]
+    await loaded()
+    // The sync finished and made a document that the last documents read did not have.
+    state.sources = [idle]
+    state.documents = [{ id: 'd1', status: 'ready' }]
+    await act(() => client.refetchQueries({ queryKey: ['sources', 'p1'] }))
+    await waitFor(() => expect(result.current.documents.data).toHaveLength(1))
+    expect(count('/documents')).toBeGreaterThanOrEqual(2)
+  })
+
+  it('reads the sources again when a document finishes, so their counts match', async () => {
+    const { state, count, loaded, client } = setup()
+    state.documents = [{ id: 'd1', status: 'indexing' }]
+    await loaded()
+    state.documents = [{ id: 'd1', status: 'ready' }]
+    await act(() => client.refetchQueries({ queryKey: ['documents', 'p1'] }))
+    await waitFor(() => expect(count('/sources')).toBe(2))
   })
 })

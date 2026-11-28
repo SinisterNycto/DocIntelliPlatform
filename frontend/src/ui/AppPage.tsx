@@ -23,9 +23,11 @@ export function AppPage({ crumbs, aside, children }: AppPageProps) {
       </header>
       <main className="grid flex-1 grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_24rem]">
         <div className="min-w-0 px-4 py-6 sm:px-8">{children}</div>
-        <div className="border-t bg-tint px-4 py-6 sm:px-8 lg:border-t-0 lg:border-l lg:px-6">
-          {aside}
-        </div>
+        {aside && (
+          <div className="border-t bg-tint px-4 py-6 sm:px-8 lg:border-t-0 lg:border-l lg:px-6">
+            {aside}
+          </div>
+        )}
       </main>
     </div>
   )

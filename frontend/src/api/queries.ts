@@ -4,8 +4,10 @@ import {
   skipToken,
   useInfiniteQuery,
   useQuery,
+  useQueryClient,
   type InfiniteData,
 } from '@tanstack/react-query'
+import { isWorking } from '@/features/sources/status'
 import { useApi, type Schema } from './client'
 import { ApiError, unwrap } from './errors'
 
@@ -45,31 +47,68 @@ export function useProject(id: string) {
   })
 }
 
+const POLL_MS = 2000
+
+/** Polls the two lists of a project while anything in either is unfinished (D10). */
+function pollWhileWorking(client: QueryClient, projectId: string) {
+  return () =>
+    isWorking(
+      client.getQueryData<Schema['SourceOut'][]>(['sources', projectId]) ?? [],
+      client.getQueryData<Schema['DocumentOut'][]>(['documents', projectId]) ?? [],
+    )
+      ? POLL_MS
+      : false
+}
+
+// A sync makes documents, and a finished document changes its source's counts. The other
+// list may have been read before such a change, and polling can stop on that stale copy, so
+// it is read again whenever one of these changes.
+const syncState = (sources: Schema['SourceOut'][]) =>
+  sources.map(({ id, sync }) => `${id} ${sync.status} ${sync.last_synced_at}`).join()
+const documentState = (documents: Schema['DocumentOut'][]) =>
+  documents.map(({ id, status }) => `${id} ${status}`).join()
+
 export function useSources(projectId: string) {
   const api = useApi()
+  const client = useQueryClient()
   return useQuery({
     queryKey: ['sources', projectId],
-    queryFn: ({ signal }) =>
-      unwrap(
+    queryFn: async ({ signal }) => {
+      const sources = await unwrap(
         api.GET('/api/projects/{project_id}/sources', {
           params: { path: { project_id: projectId } },
           signal,
         }),
-      ),
+      )
+      const before = client.getQueryData<Schema['SourceOut'][]>(['sources', projectId])
+      if (before && syncState(before) !== syncState(sources)) {
+        void client.invalidateQueries({ queryKey: ['documents', projectId] })
+      }
+      return sources
+    },
+    refetchInterval: pollWhileWorking(client, projectId),
   })
 }
 
 export function useDocuments(projectId: string) {
   const api = useApi()
+  const client = useQueryClient()
   return useQuery({
     queryKey: ['documents', projectId],
-    queryFn: ({ signal }) =>
-      unwrap(
+    queryFn: async ({ signal }) => {
+      const documents = await unwrap(
         api.GET('/api/projects/{project_id}/documents', {
           params: { path: { project_id: projectId } },
           signal,
         }),
-      ),
+      )
+      const before = client.getQueryData<Schema['DocumentOut'][]>(['documents', projectId])
+      if (before && documentState(before) !== documentState(documents)) {
+        void client.invalidateQueries({ queryKey: ['sources', projectId] })
+      }
+      return documents
+    },
+    refetchInterval: pollWhileWorking(client, projectId),
   })
 }
 

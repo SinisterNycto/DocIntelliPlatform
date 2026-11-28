@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useApi, type Schema } from '@/api/client'
-import { describeError, unwrap } from '@/api/errors'
+import { unwrap } from '@/api/errors'
 import { useProjects } from '@/api/queries'
 import { Announcement, errorMessage, type Message } from '@/ui/Announcement'
 import { AppPage } from '@/ui/AppPage'
@@ -10,9 +10,8 @@ import { Button } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { EmptyState } from '@/ui/EmptyState'
 import { Field } from '@/ui/Field'
-import { Notice } from '@/ui/Notice'
 import { formatDate } from '@/ui/formatDate'
-import { Skeleton } from '@/ui/Skeleton'
+import { LoadFailure, LoadingRows } from '@/ui/ListState'
 import { useConfirmDelete } from '@/ui/useConfirmDelete'
 
 type Project = Schema['ProjectOut']
@@ -141,8 +140,6 @@ export default function Projects() {
     returnFocus: headingRef,
   })
 
-  const failure = projects.isError && !projects.data ? describeError(projects.error) : null
-
   return (
     <AppPage aside={<NewProject nameRef={nameRef} />}>
       <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold">
@@ -152,31 +149,14 @@ export default function Projects() {
 
       <div className="mt-4">
         {projects.isPending ? (
-          <div role="status" className="space-y-3 border-t-2 border-ink pt-4">
-            <span className="sr-only">Loading projects</span>
-            <Skeleton className="w-1/3" />
-            <Skeleton className="w-2/3" />
-            <Skeleton className="mt-6 w-1/4" />
-            <Skeleton className="w-1/2" />
-          </div>
-        ) : failure ? (
-          <Notice
-            tone="error"
-            title={failure.title}
-            action={
-              <Button
-                type="button"
-                variant="secondary"
-                busy={projects.isFetching}
-                onClick={() => void projects.refetch()}
-              >
-                Try again
-              </Button>
-            }
-          >
-            {failure.detail}
-          </Notice>
-        ) : projects.data?.length ? (
+          <LoadingRows label="Loading projects" />
+        ) : !projects.data ? (
+          <LoadFailure
+            error={projects.error}
+            retrying={projects.isFetching}
+            onRetry={() => void projects.refetch()}
+          />
+        ) : projects.data.length ? (
           <ul aria-label="Your projects" className="border-t-2 border-ink">
             {projects.data.map((project) => (
               <ProjectRow
