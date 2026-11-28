@@ -43,14 +43,19 @@ const components: Components = { span: Span }
 /** An answer's markdown; each cited `[n]` is a button that opens Exhibit n. */
 export function AnswerText({ content, citations, active, onOpen }: AnswerTextProps) {
   const numbers = useMemo(() => new Set(citations.map((c) => c.n)), [citations])
-  return (
-    <Markers value={{ active, onOpen }}>
+  // Parsed only when the answer changes: a streaming reply re-renders the page for every
+  // token, and the earlier answers on it need not be read again. The buttons still follow
+  // `active` and `onOpen` through the context.
+  const body = useMemo(
+    () => (
       <Markdown
         source={content}
         plugins={[remarkNoDefinitions, [remarkExhibitMarkers, { numbers }]]}
         components={components}
         className="max-w-[68ch] text-[1.0625rem] leading-[1.6]"
       />
-    </Markers>
+    ),
+    [content, numbers],
   )
+  return <Markers value={{ active, onOpen }}>{body}</Markers>
 }

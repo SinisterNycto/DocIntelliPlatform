@@ -30,8 +30,8 @@ describe('router', () => {
     ['/sign-in', 'Sign in'],
     ['/sign-in/factor-one', 'Sign in'],
     ['/app', 'Projects'],
-    ['/app/p/p1', 'Workspace'],
-    ['/app/p/p1/t/t1', 'Workspace'],
+    ['/app/p/p1', 'New thread'],
+    ['/app/p/p1/t/t1', 'Thread'],
     ['/app/p/p1/sources', 'Sources'],
   ])('routes %s to the %s page', async (path, heading) => {
     renderAt(path)
