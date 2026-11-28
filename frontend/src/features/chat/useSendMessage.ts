@@ -1,8 +1,8 @@
 // Sends a question and follows its streamed answer, creating the thread first when there is
 // none. The turn belongs to one thread: leaving it aborts the stream and drops the turn.
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { useCallback, useContext, useEffect, useRef, useState } from 'react'
+import { UNSAFE_DataRouterContext as DataRouter, useNavigate, useParams } from 'react-router-dom'
 import { useApi, type Schema } from '@/api/client'
 import { unwrap } from '@/api/errors'
 import { streamAnswer } from '@/api/stream'
@@ -39,6 +39,7 @@ const here = (place: Place, threadId: string | null) =>
 export function useSendMessage(threadId: string | null) {
   const { projectId = '' } = useParams()
   const navigate = useNavigate()
+  const { router } = useContext(DataRouter)!
   const api = useApi()
   const getToken = useAuthToken()
   const client = useQueryClient()
@@ -87,6 +88,10 @@ export function useSendMessage(threadId: string | null) {
       }
       current.current = active
       const n = ++count.current
+      // Where the router is, or is on its way to. It moves before React renders the new
+      // page, so `threadId` and the effect that aborts can be behind the reader.
+      const path = () => (router.state.navigation.location ?? router.state.location).pathname
+      const from = path()
       let turn = startTurn(content)
       let userMessageId: string | null = null
 
@@ -151,7 +156,11 @@ export function useSendMessage(threadId: string | null) {
                   body: {},
                 }),
               )
-              if (controller.signal.aborted) return
+              // The reader may have left: they are not to be pulled to the new thread.
+              if (controller.signal.aborted || path() !== from) {
+                controller.abort()
+                return
+              }
               active.home = thread.id
               active.moving = true
               show()
@@ -199,7 +208,7 @@ export function useSendMessage(threadId: string | null) {
         })
       })
     },
-    [api, client, getToken, navigate, projectId, threadId],
+    [api, client, getToken, navigate, projectId, router, threadId],
   )
 
   const shown = run && here(run, threadId) ? run : null

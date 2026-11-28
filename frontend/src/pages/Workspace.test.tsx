@@ -423,6 +423,27 @@ describe('Workspace: sending', () => {
     expect(screen.queryByRole('heading', { name: 'What is a 204?' })).not.toBeInTheDocument()
   })
 
+  // The router has moved but React has not rendered it yet, so no effect has run: `act`
+  // holds the render back until its callback ends.
+  it('does not pull the reader back to a new thread made just after they left', async () => {
+    let create!: (response: Response) => void
+    const { user, router, api } = setup(
+      '/app/p/p1',
+      {},
+      { 'POST /api/projects/p1/threads': () => new Promise<Response>((r) => (create = r)) },
+    )
+    await ask(user, 'What is a 204?')
+    await waitFor(() => expect(api.made('POST /api/projects/p1/threads')).toHaveLength(1))
+    await act(async () => {
+      await router.navigate('/app/p/p1/t/t2')
+      create(json(thread({ id: 't9' }), 201))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+    })
+    expect(router.state.location.pathname).toBe('/app/p/p1/t/t2')
+    expect(api.made('POST /api/threads/t9/messages')).toHaveLength(0)
+    expect(await box()).toHaveValue('')
+  })
+
   it('stops the stream when the page is left', async () => {
     const { stream, user, router } = setup('/app/p/p1/t/t1')
     await ask(user, 'What is a 204?')
