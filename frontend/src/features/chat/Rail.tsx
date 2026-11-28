@@ -1,10 +1,12 @@
 // The left column of the workspace: project, threads, and what the answers can draw on.
 import type { UseQueryResult } from '@tanstack/react-query'
+import { X } from 'lucide-react'
 import { Link, useNavigate } from 'react-router-dom'
 import type { Schema } from '@/api/client'
 import { useProjects } from '@/api/queries'
 import { AccountButton } from '@/auth/provider'
 import { sourceName, statusText, syncStatusText } from '@/features/sources/status'
+import { Button } from '@/ui/Button'
 import { cn } from '@/ui/cn'
 import { ThreadList } from './ThreadList'
 
@@ -54,6 +56,9 @@ export type RailProps = {
   sources: UseQueryResult<Source[]>
   documents: UseQueryResult<Doc[]>
   className?: string
+  /** In a drawer: a Close button takes the account button's place. Clerk's menu is drawn
+   * outside a modal dialog, where it could not be used. */
+  onClose?: () => void
 }
 
 export function Rail({
@@ -63,6 +68,7 @@ export function Rail({
   sources,
   documents,
   className,
+  onClose,
 }: RailProps) {
   const navigate = useNavigate()
   const projects = useProjects()
@@ -76,7 +82,19 @@ export function Rail({
         <Link to="/app" className="text-lg font-bold text-ink no-underline">
           DocIntelli
         </Link>
-        <AccountButton />
+        {onClose ? (
+          <Button
+            type="button"
+            variant="quiet"
+            aria-label="Close"
+            onClick={onClose}
+            className="-mr-2 w-10 shrink-0 px-0 text-muted pointer-coarse:w-11"
+          >
+            <X aria-hidden="true" className="size-5" />
+          </Button>
+        ) : (
+          <AccountButton />
+        )}
       </div>
       <div className="px-5 pt-3">
         <select

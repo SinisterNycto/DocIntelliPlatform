@@ -11,7 +11,8 @@ HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
   if (this.open) return
   this.setAttribute('open', '')
   const onKeyDown = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape' || !this.isConnected) return
+    // A handler that took the key (preventDefault) keeps the dialog open.
+    if (event.key !== 'Escape' || event.defaultPrevented || !this.isConnected) return
     if (this.dispatchEvent(new Event('cancel', { cancelable: true }))) this.close()
   }
   escapeListeners.set(this, onKeyDown)

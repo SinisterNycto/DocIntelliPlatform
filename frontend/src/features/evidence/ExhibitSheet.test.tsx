@@ -170,3 +170,40 @@ describe('ExhibitSheet', () => {
     expect(onClose).toHaveBeenCalled()
   })
 })
+
+describe('ExhibitSheet with its tabs across the top', () => {
+  it('is a horizontal tab list that the arrow keys still move through', async () => {
+    const { onSelect } = show({ tabs: 'top' })
+    expect(screen.getByRole('tablist')).toHaveAttribute('aria-orientation', 'horizontal')
+    screen.getByRole('tab', { name: 'Exhibit 1' }).focus()
+    await userEvent.keyboard('{ArrowRight}')
+    expect(onSelect).toHaveBeenCalledWith(2)
+  })
+
+  it('reads another exhibit from its top', () => {
+    const props: ExhibitSheetProps = {
+      numbers: [1, 2],
+      selected: 1,
+      exhibit,
+      claim: '',
+      status: 'ready',
+      onSelect: () => {},
+      tabs: 'top',
+    }
+    const view = render(<ExhibitSheet {...props} />)
+    const panel = screen.getByRole('tabpanel')
+    let top = 300
+    Object.defineProperty(panel, 'scrollTop', {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => (top = value),
+    })
+    view.rerender(<ExhibitSheet {...props} selected={2} exhibit={{ ...exhibit, n: 2 }} />)
+    expect(top).toBe(0)
+  })
+
+  it('is vertical beside the sheet by default', () => {
+    show()
+    expect(screen.getByRole('tablist')).toHaveAttribute('aria-orientation', 'vertical')
+  })
+})

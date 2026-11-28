@@ -225,6 +225,22 @@
     font-weight: 600;
   }
 
+  /* The phone's drawer and bottom sheet slide in from their edge. */
+  .drawer-left[open],
+  .drawer-bottom[open] {
+    transition: translate 200ms cubic-bezier(0.22, 1, 0.36, 1);
+
+    @starting-style {
+      translate: -100% 0;
+    }
+  }
+
+  .drawer-bottom[open] {
+    @starting-style {
+      translate: 0 100%;
+    }
+  }
+
   /* The closest matching sentence. */
   .markdown mark {
     background: var(--color-mark);

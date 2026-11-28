@@ -71,7 +71,12 @@ function RenameForm({ thread, onClose }: { thread: Thread; onClose: () => void }
   return (
     <form
       onSubmit={submit}
-      onKeyDown={(event) => event.key === 'Escape' && onClose()}
+      onKeyDown={(event) => {
+        if (event.key !== 'Escape') return
+        // Leaves the rename only, not a drawer the list may be in.
+        event.preventDefault()
+        onClose()
+      }}
       className="py-1"
     >
       <input

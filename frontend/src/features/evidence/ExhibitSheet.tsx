@@ -39,6 +39,8 @@ export type ExhibitSheetProps = {
   failure?: ReactNode
   onSelect: (n: number) => void
   onClose?: () => void
+  /** `top`: the numbers run across, and the sheet scrolls inside a box of limited height. */
+  tabs?: 'side' | 'top'
 }
 
 const STEPS: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
@@ -89,12 +91,20 @@ export function ExhibitSheet({
   failure,
   onSelect,
   onClose,
+  tabs = 'side',
 }: ExhibitSheetProps) {
+  const top = tabs === 'top'
   const id = useId()
   const tabId = (n: number) => `${id}tab-${n}`
   const panelId = `${id}panel`
   const shown = status === 'ready' && exhibit?.n === selected ? exhibit : null
   const url = shown?.url && /^https?:\/\//i.test(shown.url) ? shown.url : null
+
+  // Another exhibit is read from its top, where the panel scrolls by itself.
+  const panel = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0
+  }, [selected])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = numbers.indexOf(selected)
@@ -110,13 +120,23 @@ export function ExhibitSheet({
   }
 
   return (
-    <section aria-label="Evidence" className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-start">
+    <section
+      aria-label="Evidence"
+      className={
+        top ? 'flex min-h-0 flex-col' : 'grid grid-cols-[3.25rem_minmax(0,1fr)] items-start'
+      }
+    >
       <div
         role="tablist"
         aria-label="Exhibits"
-        aria-orientation="vertical"
+        aria-orientation={top ? 'horizontal' : 'vertical'}
         onKeyDown={onKeyDown}
-        className="flex flex-col items-stretch gap-1.5 pt-11"
+        className={
+          top
+            ? // Overlaps the sheet's top border by 1px, so the open number joins the sheet.
+              'relative z-10 -mb-px flex shrink-0 gap-1.5 overflow-x-auto px-4 pt-1'
+            : 'flex flex-col items-stretch gap-1.5 pt-11'
+        }
       >
         {numbers.map((n) => (
           <button
@@ -130,11 +150,19 @@ export function ExhibitSheet({
             tabIndex={n === selected ? 0 : -1}
             onClick={() => onSelect(n)}
             className={cn(
-              'relative h-14 rounded-l-md border border-r-0 font-bold transition-[margin,background-color] duration-150',
-              n === selected
-                ? // Joined to the sheet: it covers the sheet's left border.
-                  'z-10 -mr-px ml-1 bg-white text-blue shadow-[inset_4px_0_var(--color-blue)]'
-                : 'ml-3 border-transparent bg-line text-ink hover:ml-2',
+              'font-bold',
+              top
+                ? 'h-11 w-14 shrink-0 rounded-t-md border focus-visible:-outline-offset-4'
+                : 'relative h-14 rounded-l-md border border-r-0 transition-[margin,background-color] duration-150',
+              top &&
+                (n === selected
+                  ? 'border-b-white bg-white text-blue shadow-[inset_0_4px_var(--color-blue)]'
+                  : 'border-transparent border-b-line bg-line text-ink'),
+              !top &&
+                (n === selected
+                  ? // Joined to the sheet: it covers the sheet's left border.
+                    'z-10 -mr-px ml-1 bg-white text-blue shadow-[inset_4px_0_var(--color-blue)]'
+                  : 'ml-3 border-transparent bg-line text-ink hover:ml-2'),
             )}
           >
             {n}
@@ -142,13 +170,25 @@ export function ExhibitSheet({
         ))}
       </div>
       <div
+        ref={panel}
         role="tabpanel"
         id={panelId}
         aria-labelledby={tabId(selected)}
         tabIndex={0}
-        className="min-h-64 min-w-0 border bg-white px-4 py-5 sm:px-7 sm:py-6"
+        className={cn(
+          'min-w-0 bg-white px-4 sm:px-7',
+          top
+            ? 'min-h-0 overflow-y-auto border-t pb-6 focus-visible:-outline-offset-2'
+            : 'min-h-64 border py-5 sm:py-6',
+        )}
       >
-        <div className="flex items-start gap-3 border-b pb-2.5">
+        <div
+          className={cn(
+            'flex items-start gap-3 border-b pb-2.5',
+            // Close stays in reach however long the passage is.
+            top && 'sticky top-0 z-10 bg-white pt-4',
+          )}
+        >
           <h2 className="min-w-0 flex-1 font-semibold wrap-anywhere">
             Exhibit {selected}
             {shown && ` · ${exhibitTitle(shown.label, shown.page)}`}

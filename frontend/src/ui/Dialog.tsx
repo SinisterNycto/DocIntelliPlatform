@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
-import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { useId, type ReactNode } from 'react'
 import { Button } from './Button'
+import { useModal } from './useModal'
 
 export type DialogProps = {
   /** Keep the Dialog mounted and toggle this, so focus returns to the opener. */
@@ -12,31 +13,13 @@ export type DialogProps = {
 
 /** A modal on the native <dialog>: focus is trapped and Escape asks to close. */
 export function Dialog({ open, title, onClose, children }: DialogProps) {
-  const ref = useRef<HTMLDialogElement>(null)
+  const modal = useModal(open, onClose)
   const titleId = useId()
-
-  useEffect(() => {
-    const dialog = ref.current
-    if (!dialog) return
-    if (open && !dialog.open) dialog.showModal()
-    if (!open && dialog.open) dialog.close()
-  }, [open])
 
   return (
     <dialog
-      ref={ref}
+      {...modal}
       aria-labelledby={titleId}
-      // Escape: the caller decides, through `open`. A file input inside also
-      // fires `cancel`, which bubbles here and must not close the dialog.
-      onCancel={(event) => {
-        if (event.target !== event.currentTarget) return
-        event.preventDefault()
-        onClose()
-      }}
-      // Browsers may close despite preventDefault (a repeated Escape).
-      onClose={(event) => {
-        if (open && event.target === event.currentTarget && !event.currentTarget.open) onClose()
-      }}
       className="m-auto max-h-[calc(100dvh-2rem)] w-[min(30rem,calc(100vw-2rem))] rounded-md border bg-white p-0 text-ink shadow-xl backdrop:bg-ink/40"
     >
       {open && (

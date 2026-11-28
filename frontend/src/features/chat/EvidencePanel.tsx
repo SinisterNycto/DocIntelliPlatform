@@ -16,6 +16,9 @@ export type EvidencePanelProps = {
   passages: Schema['PassageOut'][]
   selected: number
   onSelect: (n: number) => void
+  /** For the phone's bottom sheet. */
+  onClose?: () => void
+  tabs?: 'side' | 'top'
 }
 
 export function EvidencePanel({
@@ -24,6 +27,8 @@ export function EvidencePanel({
   passages,
   selected,
   onSelect,
+  onClose,
+  tabs,
 }: EvidencePanelProps) {
   const citation = citations.find((c) => c.n === selected) ?? citations[0]
   const { n, chunk_id, label, url, page } = citation
@@ -65,6 +70,8 @@ export function EvidencePanel({
           : null
       }
       onSelect={onSelect}
+      onClose={onClose}
+      tabs={tabs}
     />
   )
 }
