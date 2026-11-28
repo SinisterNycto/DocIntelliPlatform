@@ -83,6 +83,18 @@ describe('Answer', () => {
     ).toEqual(['Section 1', 'Section 2', 'Section 3', 'Section 4', 'Section 5'])
   })
 
+  it('announces what was found from a live region that was there before and is not busy', () => {
+    const { rerender, all } = show({ state: 'waiting', content: '', citations: [] })
+    const status = screen.getByRole('status')
+    expect(status).toBeEmptyDOMElement()
+    rerender(<Answer {...all} passagesFound={[passage(1), passage(2)]} />)
+    expect(screen.getByRole('status')).toBe(status)
+    expect(status).toHaveTextContent('Found 2 passages')
+    expect(status.closest('[aria-busy="true"]')).toBeNull()
+    rerender(<Answer {...all} state="streaming" content="A 204" passagesFound={[passage(1)]} />)
+    expect(status).toBeEmptyDOMElement()
+  })
+
   it('says a refusal has no exhibit', () => {
     show({ state: 'refused', content: NOT_FOUND, citations: [] })
     expect(screen.getByText("No exhibit: the documents don't contain this")).toBeInTheDocument()

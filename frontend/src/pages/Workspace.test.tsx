@@ -241,6 +241,11 @@ describe('Workspace: sending', () => {
     expect(await box()).toHaveValue('What is a 204?')
     expect(screen.queryByRole('heading', { name: 'What is a 204?' })).not.toBeInTheDocument()
     expect(sendButton()).toBeEnabled()
+    const link = screen.queryByRole('link', { name: 'Sign in again' })
+    if (status === 401) {
+      expect(link).toHaveAttribute('href', '/sign-in')
+      expect(link?.closest('[role="alert"]')).not.toBeNull()
+    } else expect(link).not.toBeInTheDocument()
   })
 
   it('keeps the question when the new thread is refused its first answer', async () => {
@@ -288,6 +293,82 @@ describe('Workspace: sending', () => {
     expect(sendButton()).toBeEnabled()
   })
 
+  it('has taken the question once the response is open, before anything is retrieved', async () => {
+    const { stream, user } = setup('/app/p/p1/t/t1', {
+      messages: { t2: [userMessage('u2', 'About redirects?'), answerMessage('a2', 'They move.')] },
+    })
+    await ask(user, 'What is a 204?')
+    // No event yet: retrieval is still running.
+    expect(await screen.findByRole('heading', { name: 'What is a 204?' })).toBeInTheDocument()
+    await waitFor(async () => expect(await box()).toHaveValue(''))
+
+    await user.click(screen.getByRole('link', { name: 'Redirects' }))
+    expect(await screen.findByText('They move.')).toBeInTheDocument()
+    expect(stream.signal?.aborted).toBe(true)
+    expect(await box()).toHaveValue('')
+    expect(sendButton()).toBeDisabled()
+  })
+
+  it('keeps a typed draft to its own thread', async () => {
+    const { user, router } = setup('/app/p/p1/t/t1')
+    await user.type(await box(), 'half a thought')
+    await user.click(await screen.findByRole('link', { name: 'Redirects' }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/app/p/p1/t/t2'))
+    await waitFor(async () => expect(await box()).toHaveValue(''))
+  })
+
+  it('shows a turn dropped before retrieval only once', async () => {
+    const { data, stream, user, api } = setup('/app/p/p1/t/t1', { messages: { t1: exchange(1) } })
+    await screen.findByRole('heading', { name: 'Question 1?' })
+    await ask(user, 'What is a 204?')
+    await waitFor(() => expect(api.made('POST /api/threads/t1/messages')).toHaveLength(1))
+    const later = { created_at: '2026-11-30T10:00:00Z' }
+    data.messages.t1 = [
+      ...exchange(1),
+      userMessage('u5', 'What is a 204?', later),
+      answerMessage('a5', '', { ...later, status: 'incomplete' }),
+    ]
+    await stream.close()
+    expect(await screen.findByText('Stopped before finishing')).toBeInTheDocument()
+    expect(screen.getAllByRole('heading', { name: 'What is a 204?' })).toHaveLength(1)
+    expect(
+      screen.queryByText('The connection ended before the answer finished.'),
+    ).not.toBeInTheDocument()
+  })
+
+  it('keeps the previous answer on screen when asking again before it is read back', async () => {
+    const first = fakeStream()
+    const second = fakeStream()
+    const streams = [first, second]
+    let reads = 0
+    const { user } = setup(
+      '/app/p/p1/t/t1',
+      {},
+      {
+        'POST /api/threads/t1/messages': (call) => streams.shift()!.respond(call),
+        // The history is read once; every later read is still on its way.
+        'GET /api/threads/t1/messages': () =>
+          reads++ === 0 ? page([]) : new Promise<Response>(() => {}),
+      },
+    )
+    await screen.findByRole('heading', { name: 'Ask about these documents' })
+    await ask(user, 'What is a 204?')
+    await first.send('retrieval', retrieval())
+    await first.send('citations', finalAnswer)
+    await first.send('done', done)
+    await first.close()
+
+    await ask(user, 'And a 304?')
+    await second.send('retrieval', {
+      ...retrieval(),
+      user_message_id: 'u6',
+      message_id: 'a6',
+    })
+    const questions = screen.getAllByRole('heading', { level: 2, name: /\?$/ })
+    expect(questions.map((h) => h.textContent)).toEqual(['What is a 204?', 'And a 304?'])
+    expect(screen.getByRole('list', { name: 'Exhibits cited' })).toBeInTheDocument()
+  })
+
   it('stays on the thread chosen while the new one was still being made', async () => {
     let create!: (response: Response) => void
     const { user, router, api } = setup(
@@ -303,7 +384,7 @@ describe('Workspace: sending', () => {
     })
     expect(router.state.location.pathname).toBe('/app/p/p1/t/t2')
     expect(api.made('POST /api/threads/t9/messages')).toHaveLength(0)
-    expect(await box()).toHaveValue('What is a 204?')
+    expect(await box()).toHaveValue('')
     expect(screen.queryByRole('heading', { name: 'What is a 204?' })).not.toBeInTheDocument()
   })
 
@@ -413,6 +494,13 @@ describe('Workspace: history and exhibits', () => {
       'GET /api/chunks/c1': () => (fail ? json({ detail: 'slow down' }, 429) : json(chunk(1))),
     })
     expect(await screen.findByText('Too many requests')).toBeInTheDocument()
+    // The numbers stay, so another passage can still be opened.
+    await user.click(within(evidence()).getByRole('tab', { name: 'Exhibit 2' }))
+    await waitFor(() =>
+      expect(within(evidence()).getByRole('tabpanel')).toHaveTextContent('Stored passage 2.'),
+    )
+    await user.click(within(evidence()).getByRole('tab', { name: 'Exhibit 1' }))
+    expect(await screen.findByText('Too many requests')).toBeInTheDocument()
     fail = false
     await user.click(screen.getByRole('button', { name: 'Try again' }))
     await waitFor(() =>
@@ -515,12 +603,22 @@ describe('Workspace: history and exhibits', () => {
   })
 
   it('points to Sources while no document is ready', async () => {
-    setup('/app/p/p1', { documents: [doc({ status: 'failed' })] })
+    setup('/app/p/p1', { documents: [doc({ status: 'failed', chunk_count: 0 })] })
     expect(await screen.findByRole('heading', { name: 'No documents ready yet' })).toBeVisible()
     expect(screen.getByRole('link', { name: 'Go to sources' })).toHaveAttribute(
       'href',
       '/app/p/p1/sources',
     )
+  })
+
+  it('counts a document being re-synced, whose active version still answers', async () => {
+    setup('/app/p/p1', { documents: [doc({ status: 'queued', chunk_count: 12 })] })
+    expect(await screen.findByRole('heading', { name: 'Ask about these documents' })).toBeVisible()
+  })
+
+  it('does not count a document being deleted', async () => {
+    setup('/app/p/p1', { documents: [doc({ status: 'deleting', chunk_count: 12 })] })
+    expect(await screen.findByRole('heading', { name: 'No documents ready yet' })).toBeVisible()
   })
 
   it('invites a question once a document is ready', async () => {

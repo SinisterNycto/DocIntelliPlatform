@@ -34,24 +34,23 @@ export function EvidencePanel({
   // Parses the answer, which the page would otherwise repeat for every streamed token.
   const claim = useMemo(() => claimBefore(content, n), [content, n])
 
-  if (!source && chunk.error && !gone) {
-    return (
-      <div className="pl-4">
-        <LoadFailure
-          error={chunk.error}
-          retrying={chunk.isFetching}
-          onRetry={() => void chunk.refetch()}
-        />
-      </div>
-    )
-  }
-
   return (
     <ExhibitSheet
       numbers={citations.map((c) => c.n)}
       selected={n}
       claim={claim}
       status={gone ? 'gone' : source ? 'ready' : 'loading'}
+      failure={
+        !source &&
+        !gone &&
+        chunk.error && (
+          <LoadFailure
+            error={chunk.error}
+            retrying={chunk.isFetching}
+            onRetry={() => void chunk.refetch()}
+          />
+        )
+      }
       exhibit={
         source
           ? {

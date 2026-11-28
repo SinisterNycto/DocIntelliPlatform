@@ -1,6 +1,7 @@
 // The chat workspace: rail, the thread's questions and answers, and the exhibit sheet.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import type { Schema } from '@/api/client'
 import { ApiError, describeError } from '@/api/errors'
 import { useDocuments, useMessages, useProject, useSources, useThreads } from '@/api/queries'
 import { Answer } from '@/features/chat/Answer'
@@ -51,14 +52,35 @@ function EmptySheet({ children }: { children: string }) {
   )
 }
 
+// A document being synced again keeps its active version, which still answers.
+const answers = (d: Schema['DocumentOut']) =>
+  d.status !== 'deleting' && (d.status === 'ready' || (d.chunk_count ?? 0) > 0)
+
+/** What went wrong with a question that was not taken. */
+function sendFailure(error: unknown) {
+  const message = errorMessage(error)
+  if (!(error instanceof ApiError) || error.status !== 401) return message
+  return {
+    ...message,
+    detail: (
+      <>
+        {message.detail}{' '}
+        <Link to="/sign-in" className="text-blue underline">
+          Sign in again
+        </Link>
+      </>
+    ),
+  }
+}
+
 function NothingYet({
   projectId,
   documents,
 }: {
   projectId: string
-  documents: { status: string }[]
+  documents: Schema['DocumentOut'][]
 }) {
-  if (documents.some((d) => d.status === 'ready')) {
+  if (documents.some(answers)) {
     return (
       <EmptyState title="Ask about these documents">
         Every answer cites the passages it used, or says the documents don't contain it.
@@ -90,14 +112,15 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   // Both are read here, so each poll interval sees changes in either list.
   const sources = useSources(projectId)
   const documents = useDocuments(projectId)
-  const { send, error, live, keys } = useSendMessage(threadId)
+  const { send, error, turns, keys, conversation } = useSendMessage(threadId)
   const [selected, setSelected] = useState<Selection | null>(null)
   const scroll = useStickToBottom(threadId)
   const sheet = useRef<HTMLDivElement>(null)
   const questionBox = useRef<HTMLTextAreaElement>(null)
 
-  const exchanges = buildExchanges(messages.data ?? [], live, keys)
+  const exchanges = buildExchanges(messages.data ?? [], turns, keys)
   const latest = exchanges.at(-1)
+  const live = turns.at(-1)
   const running = live?.turn.state === 'waiting' || live?.turn.state === 'streaming'
   const shown = shownExhibit(exchanges, selected)
   const shownKey = shown ? `${idOf(shown.exchange)} ${shown.n}` : ''
@@ -151,7 +174,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const noThread = threadId !== null && missing(messages) && !live
   const loading = threadId !== null && messages.isPending && !live
   const unread = threadId !== null && !loading && !messages.data && !live
-  const noneReady = documents.data && !documents.data.some((d) => d.status === 'ready')
+  const noneReady = documents.data && !documents.data.some(answers)
 
   const answer = (exchange: Exchange) => {
     if (exchange.state === 'unanswered') {
@@ -277,7 +300,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
         {!noThread && (
           <div className="px-4 pb-4 sm:px-10 sm:pb-6">
-            <Announcement message={error ? errorMessage(error) : null} />
+            <Announcement message={error ? sendFailure(error) : null} />
             {noneReady && exchanges.length > 0 && (
               <p className="mb-2 text-sm text-warn">
                 No documents are ready yet.{' '}
@@ -287,7 +310,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
               </p>
             )}
             <div className="mt-2">
-              <Composer onSend={submit} running={running} inputRef={questionBox} />
+              <Composer
+                // A draft belongs to the thread it was typed in.
+                key={conversation}
+                onSend={submit}
+                running={running}
+                inputRef={questionBox}
+              />
             </div>
           </div>
         )}

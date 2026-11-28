@@ -40,9 +40,6 @@ function Found({ passages }: { passages: AnswerProps['passagesFound'] }) {
   if (passages.length === 0) return <Working>Searching your documents</Working>
   return (
     <>
-      <p className="font-semibold">
-        Found {passages.length} {passages.length === 1 ? 'passage' : 'passages'}
-      </p>
       <ul aria-label="Passages found" className="mt-2 mb-3 border-t text-sm text-muted">
         {passages.map(({ n, label, page }) => (
           <li key={n} className="border-b px-2 py-1.5 wrap-anywhere">
@@ -81,6 +78,7 @@ export function Answer({
   const id = useId()
   const running = state === 'waiting' || state === 'streaming'
   const line = stateLine(state, citations.length)
+  const found = state === 'waiting' ? passagesFound.length : 0
   const askAgain = onRetry && (
     <Button type="button" variant="secondary" onClick={onRetry}>
       Ask again
@@ -97,7 +95,16 @@ export function Answer({
           {question}
         </h2>
       )}
-      {/* Mounted from the first moment: only changes inside a live region are announced. */}
+      {/* Not inside the busy region below, which may hold back what it announces until the
+          answer ends. Mounted empty: only changes inside a live region are announced. */}
+      <div role="status">
+        {found > 0 && (
+          <p className="font-semibold">
+            Found {found} {found === 1 ? 'passage' : 'passages'}
+          </p>
+        )}
+      </div>
+      {/* Mounted from the first moment, for the same reason. */}
       <div aria-live="polite" aria-busy={running}>
         {state === 'waiting' && <Found passages={passagesFound} />}
         {content && (

@@ -220,3 +220,46 @@ describe('streamAnswer', () => {
     await expect(collect(ask(controller.signal))).rejects.toMatchObject({ name: 'AbortError' })
   })
 })
+
+describe('streamAnswer: onOpen', () => {
+  const ask = (onOpen: () => void) =>
+    streamAnswer({
+      token: null,
+      threadId: 'th1',
+      content: 'q',
+      signal: new AbortController().signal,
+      baseUrl: 'http://api.test',
+      onOpen,
+    })
+
+  it('says the question was taken as soon as the response is OK, before any event', async () => {
+    let send!: () => void
+    const open = new ReadableStream<Uint8Array>({
+      start(controller) {
+        send = () => {
+          controller.enqueue(encoder.encode(token('a')))
+          controller.close()
+        }
+      },
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response(open)),
+    )
+    const onOpen = vi.fn()
+    const first = ask(onOpen).next()
+    await vi.waitFor(() => expect(onOpen).toHaveBeenCalledOnce())
+    send()
+    expect((await first).value).toEqual(tokenEvent('a'))
+  })
+
+  it.each([401, 409, 429])('does not say so for a %s', async (status) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => Response.json({ detail: 'no' }, { status })),
+    )
+    const onOpen = vi.fn()
+    await expect(ask(onOpen).next()).rejects.toBeInstanceOf(ApiError)
+    expect(onOpen).not.toHaveBeenCalled()
+  })
+})

@@ -1,5 +1,5 @@
-// What the thread shows: stored messages paired into questions and answers, plus the turn
-// being written (or just written) in this tab, never the same exchange twice.
+// What the thread shows: stored messages paired into questions and answers, plus the turns
+// written in this tab that the history does not have yet, never the same exchange twice.
 import type { Schema } from '@/api/client'
 import { stateOfMessage, type AnswerState, type Turn } from './turn'
 
@@ -10,6 +10,10 @@ export type LiveTurn = {
   /** Known from `retrieval` on. */
   userMessageId: string | null
   key: string
+  /** When the question was sent (ms). */
+  sentAt: number
+  /** Ids of the messages known at that time; null when the history had not been read. */
+  seen: ReadonlySet<string> | null
 }
 
 export type Exchange = {
@@ -29,6 +33,17 @@ export type Exchange = {
   message: Message | null
 }
 
+// How far behind this machine's clock the server's may be.
+const CLOCK_SLACK_MS = 60_000
+
+/** Whether `message` is the question of `live`, stored by that send and not an earlier one. */
+function asks(message: Message | undefined, { turn, sentAt, seen }: LiveTurn): boolean {
+  if (message?.role !== 'user' || message.content !== turn.question.trim()) return false
+  return seen ? !seen.has(message.id) : Date.parse(message.created_at) >= sentAt - CLOCK_SLACK_MS
+}
+
+const finished = ({ state }: Turn) => state !== 'waiting' && state !== 'streaming'
+
 const unanswered = (question: Message): Exchange => ({
   key: question.id,
   messageId: null,
@@ -41,30 +56,40 @@ const unanswered = (question: Message): Exchange => ({
   message: null,
 })
 
-/** `history` oldest first; `keys` maps answers written in this tab to their turn's key. */
+/**
+ * `history` oldest first; `turns` those written in this tab, oldest first (all but the last
+ * finished); `keys` maps their answers to their keys.
+ */
 export function buildExchanges(
   history: Message[],
-  live: LiveTurn | null,
+  turns: LiveTurn[],
   keys: ReadonlyMap<string, string>,
 ): Exchange[] {
-  const turn = live?.turn ?? null
-  const finished = turn !== null && turn.state !== 'waiting' && turn.state !== 'streaming'
-  // Once the finished answer is in the history, the history's copy is the one shown.
-  const stored = finished && history.some((m) => m.id === turn.messageId)
-  const showLive = turn !== null && !stored
-
   let messages = history
-  if (live && showLive) {
-    messages = history.filter((m) => m.id !== live.turn.messageId && m.id !== live.userMessageId)
-    // The question can be read back before `retrieval` has said which message it is.
-    const last = messages.at(-1)
-    if (
-      !live.userMessageId &&
-      last?.role === 'user' &&
-      last.content === live.turn.question.trim()
-    ) {
-      messages = messages.slice(0, -1)
+  const keyOf = new Map(keys)
+  const passagesOf = new Map<string, Schema['PassageOut'][]>()
+  const pending: LiveTurn[] = []
+
+  for (const live of turns) {
+    const { turn, userMessageId } = live
+    let answerId = turn.messageId
+    // A connection can drop before saying which messages it made. The server still stores
+    // them: the last exchange, if it is new and asks this question.
+    if (finished(turn) && !answerId && !userMessageId) {
+      const answer = history.at(-1)
+      if (answer?.role === 'assistant' && asks(history.at(-2), live)) {
+        answerId = answer.id
+        keyOf.set(answer.id, live.key)
+      }
     }
+    if (answerId) passagesOf.set(answerId, turn.passages)
+    // Once a finished answer is in the history, the history's copy is the one shown.
+    if (finished(turn) && history.some((m) => m.id === answerId)) continue
+
+    messages = messages.filter((m) => m.id !== turn.messageId && m.id !== userMessageId)
+    // The question can be read back before `retrieval` has said which message it is.
+    if (!userMessageId && asks(messages.at(-1), live)) messages = messages.slice(0, -1)
+    pending.push(live)
   }
 
   const exchanges: Exchange[] = []
@@ -76,14 +101,14 @@ export function buildExchanges(
       continue
     }
     exchanges.push({
-      key: keys.get(message.id) ?? message.id,
+      key: keyOf.get(message.id) ?? message.id,
       messageId: message.id,
       // Empty when the question is on an older page.
       question: question?.content ?? '',
       state: stateOfMessage(message),
       content: message.content,
       citations: message.citations,
-      passages: message.id === turn?.messageId ? turn.passages : [],
+      passages: passagesOf.get(message.id) ?? [],
       error: message.error ?? null,
       message,
     })
@@ -91,10 +116,10 @@ export function buildExchanges(
   }
   if (question) exchanges.push(unanswered(question))
 
-  if (live && showLive) {
-    const { question, state, content, citations, passages, error, messageId } = live.turn
+  for (const { turn, key } of pending) {
+    const { question, state, content, citations, passages, error, messageId } = turn
     exchanges.push({
-      key: live.key,
+      key,
       messageId,
       question,
       state,

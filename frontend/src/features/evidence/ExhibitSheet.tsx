@@ -1,5 +1,13 @@
 import { X } from 'lucide-react'
-import { useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import {
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+} from 'react'
 import { Button } from '@/ui/Button'
 import { cn } from '@/ui/cn'
 import { Notice } from '@/ui/Notice'
@@ -27,6 +35,8 @@ export type ExhibitSheetProps = {
   /** The answer's sentence that carries the selected marker (`claimBefore`). */
   claim: string
   status: 'ready' | 'loading' | 'gone'
+  /** Why the passage could not be read; shown in its place. */
+  failure?: ReactNode
   onSelect: (n: number) => void
   onClose?: () => void
 }
@@ -76,6 +86,7 @@ export function ExhibitSheet({
   exhibit,
   claim,
   status,
+  failure,
   onSelect,
   onClose,
 }: ExhibitSheetProps) {
@@ -164,7 +175,9 @@ export function ExhibitSheet({
             </Button>
           )}
         </div>
-        {status === 'gone' ? (
+        {failure ? (
+          <div className="mt-4">{failure}</div>
+        ) : status === 'gone' ? (
           <div className="mt-4">
             <Notice tone="info" title="This source has since been removed">
               Its passage can no longer be shown.

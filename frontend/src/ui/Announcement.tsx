@@ -1,7 +1,8 @@
+import type { ReactNode } from 'react'
 import { describeError } from '@/api/errors'
 import { Notice } from './Notice'
 
-export type Message = { tone: 'info' | 'error'; title: string; detail?: string }
+export type Message = { tone: 'info' | 'error'; title: string; detail?: ReactNode }
 
 /** A failed action as a message; `title` says what failed when the error alone would not. */
 // oxlint-disable-next-line react/only-export-components

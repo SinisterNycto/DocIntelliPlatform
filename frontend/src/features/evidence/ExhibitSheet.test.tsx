@@ -46,6 +46,13 @@ describe('ExhibitSheet', () => {
     expect(container).not.toHaveTextContent('cited sentence')
   })
 
+  it('shows a failure to load in place of the passage, with the tabs kept', () => {
+    show({ exhibit: null, status: 'loading', failure: <p>Could not load</p> })
+    expect(screen.getByRole('tabpanel')).toHaveTextContent('Could not load')
+    expect(screen.queryByText('Loading the passage')).not.toBeInTheDocument()
+    expect(screen.getAllByRole('tab')).toHaveLength(3)
+  })
+
   it('says when no sentence stands out', () => {
     const { container } = show({ claim: 'Redirects are followed by default.' })
     expect(container.querySelector('mark')).toBeNull()

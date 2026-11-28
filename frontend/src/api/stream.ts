@@ -68,6 +68,8 @@ export async function* streamAnswer(o: {
   content: string
   signal: AbortSignal
   baseUrl?: string
+  /** Called once the server has taken the question (an OK response), before any event. */
+  onOpen?: () => void
 }): AsyncGenerator<StreamEvent> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' }
   if (o.token) headers.Authorization = `Bearer ${o.token}`
@@ -83,6 +85,8 @@ export async function* streamAnswer(o: {
     o.signal.throwIfAborted()
     throw toApiError(response, body)
   }
+  o.signal.throwIfAborted()
+  o.onOpen?.()
   if (!response.body) return
   try {
     for await (const event of readSse(response.body)) {

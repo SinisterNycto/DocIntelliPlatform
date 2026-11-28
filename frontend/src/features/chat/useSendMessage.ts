@@ -1,26 +1,37 @@
 // Sends a question and follows its streamed answer, creating the thread first when there is
 // none. The turn belongs to one thread: leaving it aborts the stream and drops the turn.
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
-import { useApi } from '@/api/client'
+import { useApi, type Schema } from '@/api/client'
 import { unwrap } from '@/api/errors'
 import { streamAnswer } from '@/api/stream'
 import { useAuthToken } from '@/auth/provider'
 import type { LiveTurn } from './exchanges'
-import { applyEvent, endOfStream, startTurn, type Turn } from './turn'
+import { applyEvent, endOfStream, startTurn } from './turn'
 
 // Where something belongs: thread `home`, and also the new-thread view while the page is
 // still on its way from there to the thread just created.
 type Place = { home: string | null; moving: boolean }
 
-type Run = Place & {
-  n: number
-  turn: Turn
-  userMessageId: string | null
-  /** What was shown before, put back if this question is never taken. */
-  previous: Run | null
-}
+type Run = Place &
+  LiveTurn & {
+    /** Finished turns before this one, whose answers the history may not have yet. */
+    earlier: LiveTurn[]
+    /** What was shown before, put back if this question is never taken. */
+    previous: Run | null
+  }
+
+const liveTurn = ({ turn, userMessageId, key, sentAt, seen }: Run): LiveTurn => ({
+  turn,
+  userMessageId,
+  key,
+  sentAt,
+  seen,
+})
+
+const withKey = (map: ReadonlyMap<string, string>, id: string, key: string) =>
+  map.get(id) === key ? map : new Map(map).set(id, key)
 
 const here = (place: Place, threadId: string | null) =>
   place.home === threadId || (place.moving && threadId === null)
@@ -36,8 +47,12 @@ export function useSendMessage(threadId: string | null) {
   const [keys, setKeys] = useState<ReadonlyMap<string, string>>(new Map())
   const current = useRef<(Place & { controller: AbortController; running: boolean }) | null>(null)
   const count = useRef(0)
+  const [conversation, setConversation] = useState(0)
+  const at = useRef(threadId)
 
   useEffect(() => {
+    const switched = at.current !== threadId
+    at.current = threadId
     const active = current.current
     if (active) {
       if (active.home === threadId) {
@@ -53,11 +68,13 @@ export function useSendMessage(threadId: string | null) {
     }
     setRun(null)
     setFailure(null)
+    // Not reached on the move to a thread just created: that is the same conversation.
+    if (switched) setConversation((c) => c + 1)
   }, [threadId])
 
   useEffect(() => () => current.current?.controller.abort(), [])
 
-  /** Resolves true once an answer has started, false when the question was never taken. */
+  /** Resolves true once the server has taken the question, false when it never did. */
   const send = useCallback(
     (content: string): Promise<boolean> => {
       if (current.current?.running) return Promise.resolve(false)
@@ -73,29 +90,50 @@ export function useSendMessage(threadId: string | null) {
       let turn = startTurn(content)
       let userMessageId: string | null = null
 
+      const key = `run-${n}`
+      const sentAt = Date.now()
+      const cached =
+        threadId === null
+          ? null
+          : client.getQueryData<InfiniteData<Schema['MessagePage']>>(['messages', threadId])
+      // A thread not created yet has no messages; one not read yet has unknown ones.
+      const known =
+        cached === undefined ? null : (cached?.pages.flatMap((p) => p.items.map((m) => m.id)) ?? [])
+
       setFailure(null)
-      setRun((r) => ({
-        n,
-        turn,
-        userMessageId,
-        home: threadId,
-        moving: false,
-        previous: r && r.home === threadId ? { ...r, previous: null } : null,
-      }))
+      setRun((r) => {
+        const before = r && r.home === threadId ? r : null
+        const earlier = before ? [...before.earlier] : []
+        // Only an answer with an id can be matched with its stored copy later.
+        if (before?.turn.messageId) earlier.push(liveTurn(before))
+        const seen = known && new Set(known)
+        for (const { turn: t, userMessageId: id } of earlier) {
+          if (t.messageId) seen?.add(t.messageId)
+          if (id) seen?.add(id)
+        }
+        return {
+          turn,
+          userMessageId,
+          key,
+          sentAt,
+          seen,
+          home: threadId,
+          moving: false,
+          earlier,
+          previous: before && { ...before, previous: null },
+        }
+      })
       const show = () => {
         const { home, moving } = active
-        setRun((r) => (r?.n === n ? { ...r, turn, userMessageId, home, moving } : r))
+        setRun((r) => (r?.key === key ? { ...r, turn, userMessageId, home, moving } : r))
       }
       const refreshThreads = () =>
         void client.invalidateQueries({ queryKey: ['threads', projectId] })
 
       return new Promise<boolean>((resolve) => {
-        let started = false
-        const start = () => {
-          if (started) return
-          started = true
-          // The question is stored by now, which also names a new thread.
-          refreshThreads()
+        let taken = false
+        const take = () => {
+          taken = true
           resolve(true)
         }
 
@@ -122,32 +160,33 @@ export function useSendMessage(threadId: string | null) {
               threadId: active.home,
               content,
               signal: controller.signal,
+              onOpen: take,
             })
+            let first = true
             for await (const event of events) {
-              start()
+              // The question is stored by now, which also names a new thread.
+              if (first) refreshThreads()
+              first = false
               turn = applyEvent(turn, event)
-              if (event.type === 'retrieval') {
-                const { message_id, user_message_id } = event.data
-                userMessageId = user_message_id
-                setKeys((map) => new Map(map).set(message_id, `run-${n}`))
-              }
+              if (event.type === 'retrieval') userMessageId = event.data.user_message_id
+              const { messageId } = turn
+              if (messageId) setKeys((map) => withKey(map, messageId, key))
               show()
             }
-            start()
             // A dropped connection just ends the events.
             turn = endOfStream(turn)
             show()
           } catch (error) {
-            if (controller.signal.aborted || started) return
-            setRun((r) => (r?.n === n ? r.previous : r))
+            if (controller.signal.aborted || taken) return
+            setRun((r) => (r?.key === key ? r.previous : r))
             setFailure({ error, home: active.home, moving: active.moving })
           }
         }
 
         void follow().finally(() => {
           active.running = false
-          resolve(started) // no effect once resolved
-          if (!started) return
+          resolve(taken) // no effect once resolved
+          if (!taken) return
           void client.invalidateQueries({
             queryKey: ['messages', active.home],
           })
@@ -158,21 +197,17 @@ export function useSendMessage(threadId: string | null) {
     [api, client, getToken, navigate, projectId, threadId],
   )
 
-  const live: LiveTurn | null =
-    run && here(run, threadId)
-      ? {
-          turn: run.turn,
-          userMessageId: run.userMessageId,
-          key: `run-${run.n}`,
-        }
-      : null
+  const shown = run && here(run, threadId) ? run : null
 
   return {
-    turn: live?.turn ?? null,
+    turn: shown?.turn ?? null,
     send,
     error: failure && here(failure, threadId) ? failure.error : null,
-    live,
+    /** The turns written here that the page shows beside the history, oldest first. */
+    turns: shown ? [...shown.earlier, liveTurn(shown)] : [],
     /** Answer id to turn key, for answers written here. */
     keys,
+    /** Changes when the reader moves to another thread (not when a new one is created). */
+    conversation,
   }
 }
