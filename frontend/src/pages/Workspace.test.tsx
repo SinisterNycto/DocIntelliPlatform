@@ -13,7 +13,7 @@ import {
   trace,
   userMessage,
 } from '@/features/chat/fixtures'
-import { NOT_FOUND } from '@/features/chat/turn'
+import { NOT_FOUND, NO_DOCUMENTS } from '@/features/chat/turn'
 import { document as doc, source } from '@/features/sources/fixtures'
 import { fakeApi, json, type Routes } from '@/test/fakeApi'
 import { fakeStream } from '@/test/fakeStream'
@@ -910,7 +910,12 @@ describe('Workspace: feedback', () => {
 
 const TRACE = 'GET /api/messages/a1/trace'
 const traceHeading = () => screen.queryByRole('heading', { name: 'How this answer was found' })
-const howButtons = () => screen.queryAllByRole('button', { name: 'How this was found' })
+// Each answer's own control, named after its question.
+const howButtons = () => screen.queryAllByRole('button', { name: /^How this was found/ })
+const how = (question: string) =>
+  screen.findByRole('button', { name: `How this was found: ${question}` })
+const tracePanel = (question: string) =>
+  screen.getByRole('region', { name: `How this answer was found ${question}` })
 const history = () => ({ messages: { t1: exchange(1) } })
 
 describe('Workspace: how an answer was found, on a wide screen', () => {
@@ -919,7 +924,9 @@ describe('Workspace: how an answer was found, on a wide screen', () => {
     expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
     expect(traceHeading()).toBeInTheDocument()
     expect(api.made(TRACE)).toHaveLength(1)
-    expect(howButtons()).toHaveLength(0)
+    expect(tracePanel('Question 1?')).toBeInTheDocument()
+    expect(howButtons()).toHaveLength(1)
+    expect(howButtons()[0]).toHaveAttribute('aria-current', 'true')
   })
 
   it('shows the trace of a refusal, which has no exhibit', async () => {
@@ -942,6 +949,62 @@ describe('Workspace: how an answer was found, on a wide screen', () => {
     await user.click(screen.getAllByRole('button', { name: 'Exhibit 1' })[0])
     expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
     expect(screen.queryByText('Second question')).not.toBeInTheDocument()
+  })
+
+  /** An older answer without an exhibit, and a cited one after it. */
+  const olderThenCited = (content: string) => ({
+    messages: {
+      t1: [userMessage('u0', 'Lost?'), answerMessage('a0', content), ...exchange(1)],
+    },
+  })
+  const oldTrace = { 'GET /api/messages/a0/trace': () => json(trace({ query: 'The old one' })) }
+
+  it.each([
+    ['refusal', NOT_FOUND],
+    ['uncited answer', 'Trust me.'],
+    ['no-documents reply', NO_DOCUMENTS],
+  ])('shows the trace of an older %s when asked', async (_kind, content) => {
+    const { user, api } = setup('/app/p/p1/t/t1', olderThenCited(content), oldTrace)
+    const button = await how('Lost?')
+    expect(api.made('GET /api/messages/a0/trace')).toHaveLength(0)
+    await user.click(button)
+
+    expect(await screen.findByText('The old one')).toBeInTheDocument()
+    expect(tracePanel('Lost?')).toHaveTextContent('The old one')
+    expect(screen.getByRole('heading', { name: 'How this answer was found' })).toHaveFocus()
+    expect(button).toHaveAttribute('aria-current', 'true')
+    expect(await how('Question 1?')).not.toHaveAttribute('aria-current')
+  })
+
+  it('follows the sheet again once an exhibit is opened', async () => {
+    const { user } = setup('/app/p/p1/t/t1', olderThenCited(NOT_FOUND), oldTrace)
+    await user.click(await how('Lost?'))
+    await screen.findByText('The old one')
+    await user.click(screen.getByRole('button', { name: 'Exhibit 2' }))
+    expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
+    expect(tracePanel('Question 1?')).toBeInTheDocument()
+    expect(screen.queryByText('The old one')).not.toBeInTheDocument()
+  })
+
+  it('can go back to an uncited latest answer after an older exhibit was opened', async () => {
+    const { user } = setup(
+      '/app/p/p1/t/t1',
+      {
+        messages: {
+          t1: [...exchange(1), userMessage('u2', 'And?'), answerMessage('a2', 'Trust me.')],
+        },
+      },
+      { 'GET /api/messages/a2/trace': () => json(trace({ query: 'The latest one' })) },
+    )
+    expect(await screen.findByText('The latest one')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Exhibit 1' }))
+    expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
+
+    await user.click(await how('And?'))
+    expect(await screen.findByText('The latest one')).toBeInTheDocument()
+    expect(tracePanel('And?')).toBeInTheDocument()
+    // The sheet keeps the exhibit that was opened.
+    expect(within(evidence()).getByRole('tab', { name: 'Exhibit 1' })).toBeInTheDocument()
   })
 
   it('says how long traces are kept when the trace is gone', async () => {
@@ -982,6 +1045,7 @@ describe('Workspace: how an answer was found, on a wide screen', () => {
     await stream.send('token', { text: 'A 204 ' })
     expect(screen.getByText('The trace appears when the answer is finished.')).toBeInTheDocument()
     expect(api.made('GET /api/messages/a5/trace')).toHaveLength(0)
+    expect(howButtons()).toHaveLength(0)
 
     await stream.send('citations', finalAnswer)
     await stream.send('done', done)
@@ -1000,7 +1064,7 @@ describe('Workspace: between 768 and 1280 px', () => {
   it('keeps the trace behind "How this was found" and reads it only then', async () => {
     screenWidth(1100)
     const { user, api } = setup('/app/p/p1/t/t1', history())
-    const button = await screen.findByRole('button', { name: 'How this was found' })
+    const button = await how('Question 1?')
     expect(button).toHaveAttribute('aria-expanded', 'false')
     expect(traceHeading()).not.toBeInTheDocument()
     expect(screen.queryByRole('table')).not.toBeInTheDocument()
@@ -1009,6 +1073,9 @@ describe('Workspace: between 768 and 1280 px', () => {
     await user.click(button)
     expect(button).toHaveAttribute('aria-expanded', 'true')
     expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
+    expect(
+      screen.getByRole('region', { name: 'How this was found: Question 1?' }),
+    ).toHaveTextContent('Which status codes forbid a body?')
     await user.click(button)
     expect(screen.queryByText('Which status codes forbid a body?')).not.toBeInTheDocument()
   })
@@ -1049,7 +1116,7 @@ describe('Workspace: on a phone', () => {
     await user.click(button)
     const drawer = screen.getByRole('dialog', { name: 'Threads and sources' })
     expect(within(drawer).getByRole('navigation', { name: 'Workspace' })).toBeInTheDocument()
-    expect(drawer).toContainElement(window.document.activeElement as HTMLElement)
+    expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus()
 
     await user.keyboard('{Escape}')
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -1159,7 +1226,7 @@ describe('Workspace: on a phone', () => {
   it('keeps the trace behind "How this was found"', async () => {
     screenWidth(390)
     const { user } = setup('/app/p/p1/t/t1', history())
-    await user.click(await screen.findByRole('button', { name: 'How this was found' }))
+    await user.click(await how('Question 1?'))
     expect(await screen.findByRole('table')).toBeInTheDocument()
   })
 })

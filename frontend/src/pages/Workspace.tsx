@@ -10,7 +10,7 @@ import { ApiError, describeError } from '@/api/errors'
 import { useDocuments, useMessages, useProject, useSources, useThreads } from '@/api/queries'
 import { AccountButton } from '@/auth/provider'
 import { Answer } from '@/features/chat/Answer'
-import { AnswerTrace, TraceDisclosure } from '@/features/chat/AnswerTrace'
+import { AnswerTrace, TraceButton, TraceDisclosure } from '@/features/chat/AnswerTrace'
 import { Composer } from '@/features/chat/Composer'
 import { EvidencePanel } from '@/features/chat/EvidencePanel'
 import { buildExchanges, type Exchange } from '@/features/chat/exchanges'
@@ -133,6 +133,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   // What was pressed to open the sheet, and the drawer's button: focus goes back there.
   const opener = useRef<HTMLElement | null>(null)
   const menuButton = useRef<HTMLButtonElement>(null)
+  // The answer whose "How this was found" was pressed on a wide screen. A new object per
+  // press, so that pressing again goes to the trace again.
+  const [traceOf, setTraceOf] = useState<{ key: string } | null>(null)
+  const traceHeading = useRef<HTMLHeadingElement>(null)
   const scroll = useStickToBottom(threadId)
   const sheet = useRef<HTMLDivElement>(null)
   const questionBox = useRef<HTMLTextAreaElement>(null)
@@ -146,8 +150,16 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const inSheet = phone && sheetOpen && shown?.opened ? shown : null
   // Marked in the answer: on a phone, only while its sheet is open.
   const pressed = phone ? inSheet : shown
-  // The wide screen's trace is of the answer on the sheet, else of the latest one.
-  const traced = shown?.exchange ?? latest
+  // The wide screen's trace is of the answer asked about, else of the one on the sheet,
+  // else of the latest one.
+  const traced = exchanges.find((e) => e.key === traceOf?.key) ?? shown?.exchange ?? latest
+
+  // The trace is in another column, often below the sheet: go there.
+  useEffect(() => {
+    if (!traceOf) return
+    traceHeading.current?.scrollIntoView?.({ block: 'start' })
+    traceHeading.current?.focus({ preventScroll: true })
+  }, [traceOf])
 
   // An overlay does not come back by itself when the screen is narrow again.
   useEffect(() => {
@@ -194,12 +206,19 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     if (taken) {
       setSelected(null)
       setSheetOpen(false)
+      setTraceOf(null)
     }
     return taken
   }
 
-  const open = (exchange: Exchange, n: number) => {
+  // Opening an exhibit also points the trace back at its answer.
+  const select = (exchange: Exchange, n: number) => {
     setSelected({ messageId: idOf(exchange), n })
+    setTraceOf(null)
+  }
+
+  const open = (exchange: Exchange, n: number) => {
+    select(exchange, n)
     if (phone) setSheetOpen(true)
   }
 
@@ -277,7 +296,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       citations={of.exchange.citations}
       passages={of.exchange.passages}
       selected={of.n}
-      onSelect={(n) => setSelected({ messageId: idOf(of.exchange), n })}
+      onSelect={(n) => select(of.exchange, n)}
       tabs={inDrawer ? 'top' : 'side'}
       onClose={inDrawer ? () => setSheetOpen(false) : undefined}
     />
@@ -385,7 +404,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
                 {exchanges.map((exchange) => (
                   <div key={exchange.key}>
                     {answer(exchange)}
-                    {layout !== 'wide' && (
+                    {layout === 'wide' ? (
+                      <TraceButton
+                        exchange={exchange}
+                        current={traced === exchange}
+                        onPick={() => setTraceOf({ key: exchange.key })}
+                      />
+                    ) : (
                       // Opening it must not be taken for new text to scroll down to.
                       <TraceDisclosure exchange={exchange} onToggle={() => scroll.pin(false)} />
                     )}
@@ -433,13 +458,25 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
           {shown ? sheetPanel(shown) : <EmptySheet>{noExhibitText(latest)}</EmptySheet>}
           {layout === 'wide' && traced && traced.state !== 'unanswered' && (
             <section
-              aria-labelledby="trace-heading"
+              aria-labelledby="trace-heading trace-question"
               // In line with the sheet's left edge.
               className={cn('mt-6', shown ? 'ml-[3.25rem]' : 'ml-4')}
             >
-              <h2 id="trace-heading" className="mb-3 font-semibold">
-                How this answer was found
-              </h2>
+              <div className="mb-3">
+                <h2
+                  id="trace-heading"
+                  ref={traceHeading}
+                  tabIndex={-1}
+                  className="scroll-mt-4 font-semibold"
+                >
+                  How this answer was found
+                </h2>
+                {traced.question && (
+                  <p id="trace-question" className="line-clamp-2 text-sm text-muted wrap-anywhere">
+                    {traced.question}
+                  </p>
+                )}
+              </div>
               <AnswerTrace key={traced.key} exchange={traced} />
             </section>
           )}
@@ -453,7 +490,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             label="Threads and sources"
             open={menuOpen}
             onClose={() => setMenuOpen(false)}
-            initialFocus='[aria-label="Close"]'
+            initialFocus="[data-drawer-close]"
             returnFocus={() => menuButton.current}
           >
             <div

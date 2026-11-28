@@ -87,6 +87,8 @@ export function Rail({
             type="button"
             variant="quiet"
             aria-label="Close"
+            // What the drawer focuses on opening.
+            data-drawer-close
             onClick={onClose}
             className="-mr-2 w-10 shrink-0 px-0 text-muted pointer-coarse:w-11"
           >
