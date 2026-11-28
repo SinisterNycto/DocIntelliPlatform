@@ -1,0 +1,10 @@
+{
+  "index": "docintelli-eval-minilm-l6",
+  "namespaces": [
+    "6b0a82576488d1037a251e3e",
+    "6b0a82876488d1037a251e3f",
+    "6b0a84596488d1037a251e40"
+  ],
+  "vectors": 872,
+  "violations": []
+}

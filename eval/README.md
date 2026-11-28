@@ -183,5 +183,48 @@ The same final retrieval, prompt and citations, three generators; every row judg
 
 The Pinecone privacy check over the phase 4 projects (872 vectors, 3 namespaces) found nothing but IDs and `document_id`, `version`, `ordinal` (`results/v2-phase4/privacy.json`). The stack runs were made before the final review fixes (embedder guard on ingestion, reranker failure handling, chunker fence handling, neighbour windows, refusal variants). They were not re-run: the fixes change code paths these runs did not use (neighbours were off, nothing failed to load) or rarely hit, but that is an argument, not a measurement.
 
+## Phase 5 checks
+
+Phase 5 added sources (sitemap, Git), threads and the answer stream, and changed no retrieval setting. These runs check that nothing got worse. All used the eval stack on the same Mac; answers came from `llama3.1:8b` through Ollama.
+
+### Retrieval regression
+
+Gate: overall recall@5 and MRR within 0.013 (one question) of `v2-phase4-retrieval`, and no corpus loses more than 0.05 recall@5.
+
+| label | projects | n | R@5 | MRR | handbook / httpx / rfc9110 R@5 | gate |
+|---|---|---:|---:|---:|---|---|
+| `v2-phase4-retrieval` | reference | 75 | 0.967 | 0.951 | 1.00 / 1.00 / 0.90 | – |
+| `v2-phase5-retrieval` | the phase 4 projects, no re-ingest | 75 | 0.967 | 0.951 | 1.00 / 1.00 / 0.90 | passed |
+| `v2-phase5-ingest-retrieval` | new projects: URL sources (schedule `off`) and PDF uploads | 75 | 0.967 | 0.951 | 1.00 / 1.00 / 0.90 | passed |
+
+The privacy check over the re-ingested projects (872 vectors, 3 namespaces) found 0 violations (`results/v2-phase5-ingest-retrieval/privacy.json`).
+
+The first re-ingest of the httpx corpus failed on all 20 pages: from this network the TLS handshake to one of the four addresses of `raw.githubusercontent.com`, the one the resolver listed first, was reset or timed out, from the host as well as from the containers. The corpus was ingested again into a new project while the worker container had a temporary hosts entry for another of those addresses (removed afterwards). The app tries only the first address that accepts a TCP connection, so one broken edge like this fails the page.
+
+### Streaming chat (`v2-phase5-stream`)
+
+The 30 handbook questions through threads and the answer stream, against the handbook rows of `v2-phase4-gen-llama3.1-8b` (same model and retrieval, non-streaming API).
+
+| run | n | errors | correct | faithful | grounded | refusal acc | false refusal | cite chunk prec | chat p50 s | chat p95 s | ttft p50 s | ttft p95 s |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| phase 4, handbook rows | 30 | 0 | 0.960 | 0.978 | 0.958 | 1.000 | 0.040 | 0.957 | 9.7 | 14.4 | – | – |
+| `v2-phase5-stream` | 30 | 0 | 0.940 | 0.986 | 0.958 | 1.000 | 0.040 | 1.000 | 12.8 | 20.3 | 8.5 | 12.3 |
+
+- **Quality is unchanged within noise.** The correctness difference is one answer judged partial instead of correct. Generation uses temperature 0.2, so only 16 of the 30 final answers are word for word the same as in phase 4.
+- **The time to first token target is not met:** `architecture.md` §11 asks for p95 below 6 s with a local 8B model; this run measured 12.3 s (p50 8.5 s). Time to first token includes retrieval (search p50 1.7 s in this run). In one traced question from the smoke test (12.0 s to the first token), retrieval took about 2.2 s (dense query 1.25 s, reranking 0.84 s) and Ollama logged 9.6 s of prompt evaluation for 709 tokens (74 tokens/s) and 8.5 tokens/s of generation. The Mac was on battery with Low Power Mode on, which probably slowed it; the run was not repeated on mains power, so whether the target is met there is unknown. Whole-answer time is also higher than in phase 4, whose power state was not recorded.
+
+### Real-world smoke test
+
+A scratch project on the eval stack, created and deleted through the API.
+
+- A sitemap source for `www.python-httpx.org` (`max_pages: 15`) and a Git source for `github.com/encode/httpx` (`paths: ["docs"]`, `max_files: 15`) each produced 15 ready documents; both were done after 67 s.
+- One streamed question was answered with citations to `docs/advanced/timeouts.md`; its trace listed the hybrid candidates, timings, models and token counts.
+- Syncing both again indexed nothing new. Git reported 15 `unchanged` and queued nothing. The 15 sitemap pages were fetched again and returned to `ready` with the same `active_version` and `content_hash`.
+- A thumbs down was exported by `make feedback-export` as one draft item, which the dataset loader refuses as intended.
+- The project's 399 vectors held no metadata beyond the allowed keys. After deleting the project, its MongoDB rows and vectors were gone.
+- GitHub's archive response (`codeload.github.com`) had `Content-Type: application/x-gzip` and no `Content-Encoding`, which the Git reader relies on: the fetcher would decompress an encoded body before the reader saw it. GitLab was not tried.
+
+Read these with care: the judge is Gemma 4 (`gemma-4-26b-a4b-it`) and was not hand-checked; the stream run covers one corpus with 30 questions; the smoke test is a single run against two live sites that will change.
+
 ## Tests
 `cd eval && ../backend/.venv/bin/pytest -q` checks the harness against a fake API, and checks that every evidence quote appears verbatim in its corpus snapshot, that every unanswerable question's key terms are absent from its corpus, and that the handbook PDFs match their Markdown sources. CI runs these on every push.

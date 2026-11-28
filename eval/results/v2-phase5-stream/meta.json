@@ -1,0 +1,12 @@
+{
+  "label": "v2-phase5-stream",
+  "git_sha": "c11c714f5ad2b04fec72dd6fd6530d0e54491e53",
+  "started_at": "2026-11-28T07:39:01+00:00",
+  "api_url": "http://localhost:8001",
+  "top_k": 10,
+  "dataset_sha256": "ec887084e3e567261ceeedfb1f05b4cf63f635af1d4a11ce0b53b393c0d18a5a",
+  "retrieval_only": false,
+  "generator_model": "llama3.1:8b",
+  "items": 30,
+  "judge_model": "gemma-4-26b-a4b-it"
+}
