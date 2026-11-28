@@ -32,7 +32,7 @@ async def test_delete_project_api_202_and_404_after(client, db, services, projec
 
     response = await client.delete(f"/api/projects/{project_id}")
     after = await client.get(f"/api/projects/{project_id}")
-    listed = await client.get("/api/projects/")
+    listed = await client.get("/api/projects")
 
     assert response.status_code == 202
     assert after.status_code == 404
@@ -48,6 +48,6 @@ async def test_deleting_project_not_counted_in_quota(client, db, login, monkeypa
     monkeypatch.setattr(settings, "MAX_PROJECTS_PER_USER", 1)
     await db.projects.insert_one({"user_id": "user_a", "name": "old", "status": "deleting"})
 
-    response = await client.post("/api/projects/", json={"name": "new"})
+    response = await client.post("/api/projects", json={"name": "new"})
 
-    assert response.status_code == 200
+    assert response.status_code == 201

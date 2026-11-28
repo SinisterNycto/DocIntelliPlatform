@@ -73,7 +73,7 @@ class ApiClient:
             failures += 1
 
     def create_project(self, name: str) -> str:
-        response, _ = self._request("POST", "/api/projects/", json={"name": name})
+        response, _ = self._request("POST", "/api/projects", json={"name": name})
         return response.json()["id"]
 
     def delete_project(self, project_id: str) -> None:

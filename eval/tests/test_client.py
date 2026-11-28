@@ -60,7 +60,7 @@ def test_4xx_raises_without_retry():
 def test_request_bodies():
     api = (
         FakeApi()
-        .route("POST", r"/api/projects/", (200, {"id": "p9", "name": "eval-x"}))
+        .route("POST", r"/api/projects", (201, {"id": "p9", "name": "eval-x"}))
         .route("POST", r"/api/projects/p9/sources", (202, {"id": "s1"}))
         .route("POST", r"/api/projects/p9/threads", (201, {"id": "t9", "title": "New chat"}))
         .route("POST", r"/api/threads/t9/messages", sse_reply(*answer_events("a [1]")))
@@ -121,7 +121,7 @@ def test_upload_and_list_use_project_paths(tmp_path):
 
 
 def test_create_project_reads_id():
-    api = FakeApi().route("POST", r"/api/projects/", (200, {"id": "p1", "name": "n"}))
+    api = FakeApi().route("POST", r"/api/projects", (201, {"id": "p1", "name": "n"}))
 
     assert make_client(api, []).create_project("n") == "p1"
 

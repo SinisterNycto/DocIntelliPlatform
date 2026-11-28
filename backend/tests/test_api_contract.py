@@ -34,9 +34,9 @@ def assert_utc(response, expected: int = 1):
 
 async def test_every_datetime_carries_an_offset(client, db, login, services):
     login("user_a")
-    created = await client.post("/api/projects/", json={"name": "dates"})
+    created = await client.post("/api/projects", json={"name": "dates"})
     assert_utc(created)
-    assert_utc(await client.get("/api/projects/"))
+    assert_utc(await client.get("/api/projects"))
     assert_utc(await client.get(f"/api/projects/{created.json()['id']}"))
 
     pid, tid = await make_thread(db, services)

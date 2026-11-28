@@ -15,7 +15,7 @@ from app.services.projects import request_project_deletion
 router = APIRouter()
 
 
-@router.get("/", response_model=list[ProjectOut], responses=errors(401))
+@router.get("", response_model=list[ProjectOut], responses=errors(401))
 async def list_projects(user_id: str = Depends(get_current_user), db=Depends(get_db)):
     cursor = db.projects.find({"user_id": user_id, "status": {"$ne": "deleting"}}).sort(
         "created_at", -1
@@ -24,7 +24,8 @@ async def list_projects(user_id: str = Depends(get_current_user), db=Depends(get
 
 
 @router.post(
-    "/",
+    "",
+    status_code=201,
     response_model=ProjectOut,
     responses=errors(401, 403, 429),
     dependencies=[Depends(rate_limit("project_create", limit=10, window_s=60))],

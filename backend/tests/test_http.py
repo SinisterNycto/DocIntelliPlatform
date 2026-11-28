@@ -42,7 +42,7 @@ async def test_unhandled_error_is_generic(app):
 
 async def test_cors_rejects_unknown_origin(client):
     response = await client.options(
-        "/api/projects/",
+        "/api/projects",
         headers={"Origin": "https://evil.example", "Access-Control-Request-Method": "GET"},
     )
     assert "access-control-allow-origin" not in response.headers
@@ -50,7 +50,7 @@ async def test_cors_rejects_unknown_origin(client):
 
 async def test_cors_allows_dev_origin(client):
     response = await client.options(
-        "/api/projects/",
+        "/api/projects",
         headers={
             "Origin": "http://localhost:5173",
             "Access-Control-Request-Method": "POST",

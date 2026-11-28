@@ -95,7 +95,7 @@ def ingest_api(document_states, search_states):
 
     return (
         FakeApi()
-        .route("POST", r"/api/projects/", (200, {"id": "p1"}))
+        .route("POST", r"/api/projects", (201, {"id": "p1"}))
         .route("POST", r"/api/projects/p1/sources", (202, {"id": "s0"}))
         .route("GET", r"/api/projects/p1/sources", (200, []))
         .route("POST", r"/api/projects/p1/uploads", (202, {"document_id": "d1", "version": 1}))
@@ -136,7 +136,7 @@ def test_setup_ingests_and_waits(tmp_path, corpora_dir):
 
     assert state == {"c": "p1"}
     assert json.loads((tmp_path / "state.json").read_text()) == {"c": "p1"}
-    assert api.calls("POST", r"/api/projects/") == [{"name": "eval-c"}]
+    assert api.calls("POST", r"/api/projects") == [{"name": "eval-c"}]
     assert api.calls("POST", r"/api/projects/p1/sources") == [
         {"type": "url", "url": "https://x.dev/a.md", "schedule": "off"}
     ]
@@ -164,7 +164,7 @@ def test_setup_reuses_v2_state(tmp_path, corpora_dir):
 
     run_setup(api, tmp_path, corpora_dir, Clock())
 
-    assert api.calls("POST", r"/api/projects/") == []
+    assert api.calls("POST", r"/api/projects") == []
 
 
 def test_setup_fails_on_failed_document(tmp_path, corpora_dir):
@@ -192,7 +192,7 @@ def test_setup_reuses_state(tmp_path, corpora_dir):
     state = run_setup(api, tmp_path, corpora_dir, Clock())
 
     assert state == {"c": "p1"}
-    assert api.calls("POST", r"/api/projects/") == []
+    assert api.calls("POST", r"/api/projects") == []
     assert api.calls("POST", r"/api/projects/p1/sources") == []
 
 
@@ -206,7 +206,7 @@ def test_setup_replaces_incomplete_project(tmp_path, corpora_dir):
     run_setup(api, tmp_path, corpora_dir, Clock())
 
     assert len(api.calls("DELETE", r"/api/projects/p1")) == 1
-    assert api.calls("POST", r"/api/projects/") == [{"name": "eval-c"}]
+    assert api.calls("POST", r"/api/projects") == [{"name": "eval-c"}]
 
 
 def test_setup_needs_fetched_pdf(tmp_path, corpora_dir):
@@ -252,7 +252,7 @@ def test_setup_suffixes_project_names(tmp_path, corpora_dir):
 
     run_setup(api, tmp_path, corpora_dir, Clock(), project_suffix="-p4")
 
-    assert api.calls("POST", r"/api/projects/") == [{"name": "eval-c-p4"}]
+    assert api.calls("POST", r"/api/projects") == [{"name": "eval-c-p4"}]
 
 
 def test_setup_fails_on_failed_source_sync(tmp_path, corpora_dir):

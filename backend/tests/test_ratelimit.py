@@ -85,9 +85,9 @@ async def test_project_quota_403(client, db, login, monkeypatch):
     monkeypatch.setattr(settings, "MAX_PROJECTS_PER_USER", 2)
     login("user_a")
     for name in ("one", "two"):
-        assert (await client.post("/api/projects/", json={"name": name})).status_code == 200
+        assert (await client.post("/api/projects", json={"name": name})).status_code == 201
 
-    response = await client.post("/api/projects/", json={"name": "three"})
+    response = await client.post("/api/projects", json={"name": "three"})
 
     assert response.status_code == 403
     assert response.json() == {"detail": "project limit reached"}

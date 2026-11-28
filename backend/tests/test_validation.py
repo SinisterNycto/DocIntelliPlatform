@@ -37,22 +37,22 @@ async def test_message_content_bad_length_422(client, db, own_project, content):
 @pytest.mark.parametrize("name", ["", "   ", "x" * 101])
 async def test_bad_project_name_422(client, db, login, name):
     login("user_a")
-    response = await client.post("/api/projects/", json={"name": name})
+    response = await client.post("/api/projects", json={"name": name})
     assert response.status_code == 422
     assert await db.projects.count_documents({}) == 0
 
 
 async def test_unknown_field_422(client, db, login):
     login("user_a")
-    response = await client.post("/api/projects/", json={"name": "ok", "user_id": "user_b"})
+    response = await client.post("/api/projects", json={"name": "ok", "user_id": "user_b"})
     assert response.status_code == 422
     assert await db.projects.count_documents({}) == 0
 
 
 async def test_create_project_strips_name(client, login):
     login("user_a")
-    response = await client.post("/api/projects/", json={"name": "  docs  "})
-    assert response.status_code == 200
+    response = await client.post("/api/projects", json={"name": "  docs  "})
+    assert response.status_code == 201
     assert response.json()["name"] == "docs"
 
 

@@ -79,7 +79,7 @@ def unsigned_parts(header: dict) -> str:
 
 
 async def get_projects(client, bearer: str):
-    return await client.get("/api/projects/", headers={"Authorization": f"Bearer {bearer}"})
+    return await client.get("/api/projects", headers={"Authorization": f"Bearer {bearer}"})
 
 
 async def test_valid_token_returns_sub(client, db, use_jwks, key_a):
@@ -118,7 +118,7 @@ async def test_bad_claims_401(client, use_jwks, key_a, overrides):
 async def test_missing_bearer_401(client, use_jwks, key_a):
     use_jwks(FakeJWKS([key_a[1]]))
 
-    response = await client.get("/api/projects/")
+    response = await client.get("/api/projects")
 
     assert response.status_code == 401
     assert response.json() == INVALID
@@ -216,11 +216,11 @@ async def test_eval_token_accepted_in_development(client, db, use_jwks, eval_tok
     use_jwks(FakeJWKS([]))
     headers = {"Authorization": f"Bearer {eval_token}"}
 
-    listed = await client.get("/api/projects/", headers=headers)
-    created = await client.post("/api/projects/", json={"name": "eval"}, headers=headers)
+    listed = await client.get("/api/projects", headers=headers)
+    created = await client.post("/api/projects", json={"name": "eval"}, headers=headers)
 
     assert listed.status_code == 200
-    assert created.status_code in (200, 201)
+    assert created.status_code == 201
     stored = await db.projects.find_one({"name": "eval"})
     assert stored["user_id"] == "eval-user"
 
