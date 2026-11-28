@@ -1,6 +1,6 @@
 # Phase 6: frontend rebuild (design)
 
-Status: awaiting approval. Product facts are in `PRODUCT.md`. Roadmap: `docs/roadmap.md`, phase 6.
+Status: approved (2026-11-29), including the three decisions at the end. Product facts are in `PRODUCT.md`. Roadmap: `docs/roadmap.md`, phase 6.
 
 ## Intent
 
@@ -78,7 +78,7 @@ Two real recorded runs from the current stack on a public corpus: one cited answ
 
 ### Eval page
 
-Built from committed `eval/results/*` at build time, never typed by hand. Shows v1 against the latest results (recall@5, MRR, correctness, faithfulness, refusal accuracy, false refusals) with the limits beside them: the judge is the answering model and was not hand-checked, some questions errored, and the published scores used Gemma 4 rather than the local default. The streaming run's missed first-token target is shown too.
+Built by a script from committed `eval/results/*` (the output is committed and a check fails when it is stale), never typed by hand. Shows v1 against the latest results (recall@5, MRR, correctness, faithfulness, refusal accuracy, false refusals) with the limits beside them: the judge is the answering model and was not hand-checked, some questions errored, and the published scores used Gemma 4 rather than the local default. The streaming run's missed first-token target is shown too.
 
 ### Everywhere
 
@@ -94,7 +94,7 @@ Built from committed `eval/results/*` at build time, never typed by hand. Shows 
 - Drop unused v1 dependencies (`zustand`, `@clerk/themes`, `class-variance-authority`, `autoprefixer`/`postcss` if Tailwind 4 doesn't need them).
 - Tests: Vitest + Testing Library for the stream reader, closest sentence, citation rendering, answer states and forms. One Playwright smoke test: create project, add source, ask, open a citation.
 
-## Decisions to confirm
+## Decisions (approved)
 
 1. **Project routes (D30).** Change `POST /api/projects/` to `POST /api/projects` returning 201, and drop the trailing slash on the list too, before generating the client; update the eval harness and `openapi.json`. This is cheapest now.
 2. **Smoke test auth.** `architecture.md` §10 describes sign in through ingest and ask. Running that for real needs a Clerk test user, Pinecone and a model. Proposal: the Playwright test runs the built app with a test-only sign-in stub and a faked API, so it runs on every push; one manual pass against the real stack closes the phase. The stub must be impossible to enable in a production build.
