@@ -10,15 +10,30 @@ GEN_PROVIDER ?= gemini
 GEN_BASE_URL ?= http://localhost:11434/v1
 GEN_TIMEOUT_S ?= 60
 ARGS ?=
+# feedback-export: the project id, an optional corpus name, and STACK=eval for the eval stack.
+PROJECT ?=
+CORPUS ?=
+STACK ?= dev
 PY := $(VENV)/bin/python
 COMPOSE := BACKEND_PORT=8001 docker compose -p docintelli-eval -f docker-compose.yml -f docker-compose.eval.yml
 WITH_ENV := set -a; . ../backend/.env; set +a;
 
-.PHONY: openapi lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
+.PHONY: openapi feedback-export lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
 
 # Regenerate the committed API schema (backend/openapi.json); a test fails when it is stale.
 openapi:
 	cd backend && .venv/bin/python -m app.tools.dump_openapi > openapi.json
+
+# Thumbs-down answers of one project as draft eval items (eval/README.md, "From feedback to eval
+# items"). They can quote private documents, so they go to the gitignored eval/candidates/. The
+# export is written beside the final name first, so a failed run keeps an earlier file of the day.
+feedback-export:
+	@test -n "$(PROJECT)" || { echo "usage: make feedback-export PROJECT=<id> [CORPUS=<name>] [STACK=eval]" >&2; exit 2; }
+	@mkdir -p eval/candidates
+	@out="eval/candidates/$(PROJECT)-$$(date +%F).jsonl"; \
+		$(if $(filter eval,$(STACK)),set -a; . backend/.env; set +a; $(COMPOSE),docker compose) exec -T backend \
+		python -m app.tools.export_feedback --project "$(PROJECT)" $(if $(CORPUS),--corpus "$(CORPUS)") $(ARGS) \
+		> "$$out.part" && mv "$$out.part" "$$out" && echo "wrote $$out"
 
 # Offline retrieval lab (eval/lab): screens configurations; the stack run is the committed truth.
 SWEEP ?= baseline

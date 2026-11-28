@@ -49,6 +49,25 @@ The stages can also be run one at a time (`eval-fetch`, `eval-setup`, `eval-run`
 - `judge` writes `judged.jsonl` and resumes where it stopped if interrupted.
 - `report` writes `summary.json` and `results.md`.
 
+## From feedback to eval items
+A thumbs-down answer is a good source of new questions, but only through a human (D29): the export quotes users' questions and answers from their documents, and an eval item needs evidence quotes only a person can choose.
+
+```bash
+make feedback-export PROJECT=<project id>                              # dev stack
+make feedback-export PROJECT=<project id> CORPUS=handbook STACK=eval   # eval stack
+make feedback-export PROJECT=<project id> ARGS="--since 2026-11-01"    # rated from that UTC date
+```
+
+The stack must be running. The tool (`python -m app.tools.export_feedback`, run inside the API container) only writes to stdout; the target redirects it to `eval/candidates/<project id>-<date>.jsonl`. That folder is gitignored. Running it again the same day replaces the file, so copy it before editing. A failed export leaves a `.part` file there and keeps the earlier file.
+
+Each line is one rated-down answer: `turns` (the thread's questions up to it), `standalone` (the question retrieval searched for; the last question once the trace has expired, after 30 days by default), empty `answer` and `evidence`, and a `draft` object with the bad answer, the user's comment, the cited sources and when it was rated. A draft is **not** a valid item, so the loader refuses it. To turn one into an item:
+
+1. Decide whether it may be published at all. `datasets/` is committed to a public repo: nothing from a private document goes in, not the question, the answer or a quote. Only questions about a corpus in `corpora/manifest.json` qualify.
+2. Write the correct `answer` and the `evidence` (`doc` key and a verbatim quote of 6 to 40 words from that document's snapshot). If the documents don't answer it, set `type` to `unanswerable`, keep `answer` null and `evidence` empty, and add `absent_terms`.
+3. Check `type`, `turns` and `standalone`: drop turns the question doesn't depend on (a retried question shows up twice). A single-turn item has one turn equal to `standalone`; `multi_hop` needs at least two quotes.
+4. Set `corpus`, give it an id like `<corpus>-<type>-NN`, delete `draft`, and move the line into `datasets/questions.jsonl`.
+5. Update the expected counts in `tests/test_questions.py` and run the eval tests. A changed question set has a new dataset hash, so its numbers don't compare directly with earlier runs.
+
 ## The offline lab (phase 4)
 `lab/` screens retrieval configurations without Pinecone, MongoDB or an LLM: it runs the app's own chunker, embedder adapters, fusion and reranker over the three corpora in memory (extraction results are cached in `.cache/extracted/`, embeddings in `.cache/embeddings.sqlite`), so one configuration costs about a minute instead of a re-ingest. `make lab SWEEP=<name>` runs a sweep from `lab/sweeps.py` and writes `results/lab/<name>.json`; `python -m lab table <name>` renders it. The lab is **screening only**: it was calibrated against `v2-phase3-retrieval` (the `baseline` sweep must reproduce its recall and MRR), and the winners are confirmed by a black-box stack run, which is what the committed results rest on. Delete `.cache/extracted/` after changing an extractor.
 

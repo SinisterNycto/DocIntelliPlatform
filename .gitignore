@@ -23,6 +23,8 @@ backend/data/
 eval/.state.json
 eval/.state-*.json
 eval/.cache/
+# Drafts exported from user feedback: they can quote private documents (D29).
+eval/candidates/
 
 # Frontend
 node_modules/
