@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react'
 import { createMemoryRouter, matchRoutes, RouterProvider } from 'react-router-dom'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { RouteError, RouteLoading } from './pages/RouteStates'
 import { routes } from './router'
 
@@ -15,6 +15,11 @@ function renderAt(path: string) {
 const pageHeading = (name: string) => screen.findByRole('heading', { level: 1, name })
 
 describe('router', () => {
+  // Pages ask the API for their data; here it never answers, so nothing leaves the machine.
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+  })
+
   it('shows "Page not found" with a link home for an unknown path', async () => {
     renderAt('/nope')
     expect(await pageHeading('Page not found')).toBeInTheDocument()

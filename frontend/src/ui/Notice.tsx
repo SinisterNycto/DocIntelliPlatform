@@ -13,12 +13,14 @@ export type NoticeProps = {
   title: ReactNode
   children?: ReactNode
   action?: ReactNode
+  /** No live role of its own: for a Notice inside a region that is already live. */
+  silent?: boolean
 }
 
-export function Notice({ tone, title, children, action }: NoticeProps) {
+export function Notice({ tone, title, children, action, silent = false }: NoticeProps) {
   const { role, Icon, box, icon } = tones[tone]
   return (
-    <div role={role} className={cn('flex items-start gap-3 rounded-md border px-4 py-3', box)}>
+    <div role={silent ? undefined : role} className={cn('flex items-start gap-3 rounded-md border px-4 py-3', box)}>
       <Icon aria-hidden="true" className={cn('mt-0.5 size-5 shrink-0', icon)} />
       <div className="min-w-0 flex-1 wrap-break-word">
         <p className="font-semibold">{title}</p>

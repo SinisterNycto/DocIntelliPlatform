@@ -42,7 +42,7 @@ export function Dialog({ open, title, onClose, children }: DialogProps) {
       {open && (
         <div className="p-5">
           <div className="flex items-start justify-between gap-4">
-            <h2 id={titleId} className="pt-1.5 text-lg leading-snug font-semibold">
+            <h2 id={titleId} className="min-w-0 pt-1.5 text-lg leading-snug font-semibold wrap-anywhere">
               {title}
             </h2>
             <Button
