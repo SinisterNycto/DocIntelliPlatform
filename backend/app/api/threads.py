@@ -191,7 +191,8 @@ async def reserve_reply(
 SEND_MESSAGE_EVENTS = (
     "Server-sent events: `retrieval` (passages), `token` (answer text), `citations` (the final "
     "text and its validated citations), then `done`; or `error` instead of `citations` and "
-    "`done` when the answer failed."
+    "`done` when the answer failed. An answer that could not be stored ends with `error` "
+    "instead of `done`."
 )
 
 

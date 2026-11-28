@@ -1,6 +1,7 @@
 """Answer traces and thumbs feedback on assistant messages."""
 
 from datetime import UTC, datetime
+from typing import Literal
 
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
@@ -86,7 +87,7 @@ async def list_feedback(
     project: dict = Depends(get_owned_project),
     user_id: str = Depends(get_current_user),
     db=Depends(get_db),
-    rating: str | None = Query(None, pattern="^(up|down)$"),
+    rating: Literal["up", "down"] | None = None,
     limit: int = Query(50, ge=1, le=100),
     cursor: str | None = None,
 ):

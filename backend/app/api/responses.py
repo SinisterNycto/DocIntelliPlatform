@@ -1,9 +1,10 @@
 """Response models shared by the routes: the error shape, 202 payloads and search results."""
 
-from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
+
+from app.core.models import UtcDatetime
 
 
 class ErrorResponse(BaseModel):
@@ -65,8 +66,8 @@ class ThreadOut(BaseModel):
     id: str
     project_id: str
     title: str
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
     @classmethod
     def from_mongo(cls, doc: dict) -> "ThreadOut":
@@ -96,7 +97,7 @@ class CitationOut(BaseModel):
 class FeedbackOut(BaseModel):
     rating: Literal["up", "down"]
     comment: str | None = None
-    at: datetime
+    at: UtcDatetime
 
 
 class MessageError(BaseModel):
@@ -128,8 +129,8 @@ class DocumentOut(BaseModel):
     progress: DocumentProgress
     error: MessageError | None = None
     chunk_count: int = 0
-    created_at: datetime
-    updated_at: datetime
+    created_at: UtcDatetime
+    updated_at: UtcDatetime
 
     @classmethod
     def from_mongo(cls, doc: dict) -> "DocumentOut":
@@ -195,8 +196,8 @@ class SyncStats(BaseModel):
 class SyncOut(BaseModel):
     schedule: Literal["off", "daily", "weekly"]
     status: SyncStatus
-    last_synced_at: datetime | None = None
-    next_sync_at: datetime | None = None
+    last_synced_at: UtcDatetime | None = None
+    next_sync_at: UtcDatetime | None = None
     error: MessageError | None = None
     stats: SyncStats
 
@@ -217,7 +218,7 @@ class SourceOut(BaseModel):
     config: SourceConfig
     sync: SyncOut
     documents: DocumentCounts
-    created_at: datetime
+    created_at: UtcDatetime
 
     @classmethod
     def from_mongo(cls, doc: dict, counts: DocumentCounts | None = None) -> "SourceOut":
@@ -251,7 +252,7 @@ class MessageOut(BaseModel):
     error: MessageError | None = None
     feedback: FeedbackOut | None = None
     has_trace: bool
-    created_at: datetime
+    created_at: UtcDatetime
 
     @classmethod
     def from_mongo(cls, doc: dict) -> "MessageOut":
@@ -315,7 +316,7 @@ class TraceOut(BaseModel):
     message_id: str
     query: str
     retrieval_mode: str
-    created_at: datetime
+    created_at: UtcDatetime
     timings: TraceTimings
     candidates: list[TraceCandidateOut]
     models: TraceModels
@@ -354,7 +355,7 @@ class FeedbackItem(BaseModel):
     grounded: bool | None = None
     rating: Literal["up", "down"]
     comment: str | None = None
-    at: datetime
+    at: UtcDatetime
     query: str | None = None
 
 

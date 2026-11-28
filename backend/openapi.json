@@ -350,7 +350,7 @@
         "type": "object"
       },
       "ErrorEvent": {
-        "description": "Last event of a failed answer. Text streamed so far is kept as an `error` message.",
+        "description": "Last event of a failed answer. Text streamed so far is kept as an `error` message;\n`message_id` is null when no message could be stored.",
         "properties": {
           "code": {
             "enum": [
@@ -2756,7 +2756,10 @@
             "schema": {
               "anyOf": [
                 {
-                  "pattern": "^(up|down)$",
+                  "enum": [
+                    "up",
+                    "down"
+                  ],
                   "type": "string"
                 },
                 {
@@ -4173,7 +4176,7 @@
                 }
               }
             },
-            "description": "Server-sent events: `retrieval` (passages), `token` (answer text), `citations` (the final text and its validated citations), then `done`; or `error` instead of `citations` and `done` when the answer failed."
+            "description": "Server-sent events: `retrieval` (passages), `token` (answer text), `citations` (the final text and its validated citations), then `done`; or `error` instead of `citations` and `done` when the answer failed. An answer that could not be stored ends with `error` instead of `done`."
           },
           "401": {
             "content": {

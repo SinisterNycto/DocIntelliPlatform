@@ -2,7 +2,9 @@
 
 `stream_turn` yields server-sent events. Whatever happens (an LLM error, a timeout, the client
 going away) the user's message, the assistant's message (with partial text) and the retrieval
-trace are saved and the thread's lock is released.
+trace are saved and the thread's lock is released. The exception is a thread or project that was
+deleted meanwhile: nothing of the thread is left behind. The stream ends with `done` only when
+the answer was stored, else with `error`.
 """
 
 import asyncio
@@ -93,6 +95,27 @@ async def release_reply_lock(
     await db.threads.update_one(query, {"$set": {"replying_until": None}})
 
 
+# --- deletion while a reply is written -------------------------------------------------------
+
+
+class _ThreadGone(Exception):
+    """The thread or its project was deleted while the reply was being written."""
+
+
+async def _discard_if_deleted(db: AsyncDatabase, thread: dict) -> bool:
+    """Call right *after* writing messages or traces. A project or account deletion does not take
+    the reply lock, and its purge may already have passed: if the thread is gone or its project is
+    gone or `deleting`, delete what the thread holds and return True. (A deletion that starts after
+    this check purges what was written before it.)"""
+    thread_exists = await db.threads.count_documents({"_id": thread["_id"]}, limit=1)
+    project = await db.projects.find_one({"_id": ObjectId(thread["project_id"])}, {"status": 1})
+    if thread_exists and project is not None and project.get("status") != "deleting":
+        return False
+    await db.messages.delete_many({"thread_id": str(thread["_id"])})
+    await db.query_traces.delete_many({"thread_id": thread["_id"]})
+    return True
+
+
 # --- one turn --------------------------------------------------------------------------------
 
 
@@ -112,7 +135,8 @@ class _Turn:
     )  # allocated after the user's: sorts later
     user_created_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     user_saved: bool = False
-    saved: bool = False
+    saved: bool = False  # `save` has run
+    stored: bool = False  # ... and the assistant message is in the database
     # The assistant message. Until a terminal outcome is set the turn counts as interrupted.
     status: str = "incomplete"
     content: str = ""
@@ -126,39 +150,52 @@ class _Turn:
     timings: dict[str, float] = field(default_factory=dict)
 
     def message_ref(self) -> str | None:
-        return str(self.message_id) if self.user_saved else None
+        return str(self.message_id) if self.stored else None
 
     async def fail(self, code: str, message: str, partial: str = "") -> ServerSentEvent:
         """Store the failed answer (keeping the text so far) and return its `error` event."""
         self.status = "error"
         self.error = {"code": code, "message": message}
         self.partial = partial
+        self.citations, self.grounded = [], None
         await self.save()
         return _event(
             "error", ErrorEvent(code=code, message=message, message_id=self.message_ref())
         )
 
-    async def save(self) -> None:
+    async def done(self, refused: bool) -> ServerSentEvent:
+        """Store the finished answer and return `done`, or `error` if it could not be stored."""
+        if not await self.save():
+            return _event("error", ErrorEvent(code="internal", message=INTERNAL_ERROR))
+        return _event(
+            "done",
+            DoneEvent(
+                message_id=str(self.message_id), grounded=bool(self.grounded), refused=refused
+            ),
+        )
+
+    async def save(self) -> bool:
         """Write the assistant message and trace and release the lock, once. Shielded, so a
-        cancelled request still saves."""
+        cancelled request still saves. Returns whether the message is stored."""
         if self.saved:
-            return
+            return self.stored
         self.saved = True
         with anyio.CancelScope(shield=True):
             try:
-                await self._write()
+                self.stored = await self._write()
             except Exception:
                 logger.exception("could not save the reply")
             finally:
                 await self._unlock()
+        return self.stored
 
-    async def _write(self) -> None:
+    async def _write(self) -> bool:
         self.timings["total"] = _ms(self.started)
         now = datetime.now(UTC)
         thread_id = self.thread["_id"]
         await self.db.threads.update_one({"_id": thread_id}, {"$set": {"updated_at": now}})
         if not self.user_saved:
-            return
+            return False
         trace_id = None
         if self.prepared is not None:
             trace_id = ObjectId()
@@ -188,6 +225,7 @@ class _Turn:
                 "created_at": created_at,
             }
         )
+        return not await _discard_if_deleted(self.db, self.thread)
 
     def _trace(self, prepared: PreparedTurn, trace_id: ObjectId, now: datetime) -> dict:
         services = self.services
@@ -251,6 +289,9 @@ async def _store_question(db: AsyncDatabase, turn: _Turn, question: str) -> None
         }
     )
     turn.user_saved = True
+    if await _discard_if_deleted(db, thread):
+        turn.user_saved = False
+        raise _ThreadGone
     if first:
         title = question.strip().splitlines()[0][:TITLE_MAX_CHARS]
         await db.threads.update_one(
@@ -267,8 +308,9 @@ async def stream_turn(
     lock: datetime | None = None,
 ) -> AsyncIterator[ServerSentEvent]:
     """Answer `question` in `thread`, as events: `retrieval`, `token`..., `citations`, `done`
-    (or `error`). `lock` is the token from `acquire_reply_lock`; without one the thread's lock
-    is cleared unconditionally when the turn ends."""
+    (or `error`, which is always the last event of a failed turn). `lock` is the token from
+    `acquire_reply_lock`; without one the thread's lock is cleared unconditionally when the turn
+    ends."""
     turn = _Turn(
         db=db,
         services=services,
@@ -283,6 +325,10 @@ async def stream_turn(
             history = await _history(db, str(thread["_id"]))
             await _store_question(db, turn, question)
             prepared = await prepare_turn(db, services, thread["project_id"], question, history)
+        except _ThreadGone:
+            logger.info("the thread was deleted before its question could be stored")
+            yield await turn.fail("internal", INTERNAL_ERROR)
+            return
         except TimeoutError:
             logger.error("retrieval timed out")
             yield await turn.fail("retrieval_timeout", SEARCH_TIMED_OUT)
@@ -308,10 +354,7 @@ async def stream_turn(
             yield _event("token", TokenEvent(text=NO_DOCUMENTS))
             turn.content, turn.grounded, turn.status = NO_DOCUMENTS, False, "complete"
             yield _event("citations", CitationsEvent(content=NO_DOCUMENTS, citations=[]))
-            await turn.save()
-            yield _event(
-                "done", DoneEvent(message_id=str(turn.message_id), grounded=False, refused=False)
-            )
+            yield await turn.done(refused=False)
             return
 
         text = ""
@@ -357,13 +400,11 @@ async def stream_turn(
                 content=result.content, citations=[CitationOut(**c) for c in turn.citations]
             ),
         )
-        await turn.save()
-        yield _event(
-            "done",
-            DoneEvent(
-                message_id=str(turn.message_id), grounded=result.grounded, refused=result.refused
-            ),
-        )
+        yield await turn.done(refused=result.refused)
+    except Exception:
+        # Anything unforeseen after retrieval still ends the stream with a terminal event.
+        logger.exception("could not finish the answer")
+        yield await turn.fail("internal", INTERNAL_ERROR, partial=turn.partial)
     finally:
         # Runs on completion, on an error, and when the client goes away: FastAPI cancels the
         # producer task (CancelledError) or the iterator is closed (GeneratorExit). Either way

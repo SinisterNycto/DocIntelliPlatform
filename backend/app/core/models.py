@@ -1,10 +1,19 @@
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from bson import ObjectId
-from pydantic import BaseModel, ConfigDict, Field, GetJsonSchemaHandler
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, GetJsonSchemaHandler
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import core_schema
+
+
+def _as_utc(value: datetime) -> datetime:
+    return value.replace(tzinfo=UTC) if value.tzinfo is None else value
+
+
+# For every datetime a response returns: PyMongo reads back naive UTC, and JSON without an offset
+# is read by a browser as local time.
+UtcDatetime = Annotated[datetime, AfterValidator(_as_utc)]
 
 
 class PyObjectId(ObjectId):
@@ -59,7 +68,7 @@ class ProjectOut(BaseModel):
     description: str
     status: Literal["active", "deleting"]
     embedder_id: str | None = None
-    created_at: datetime
+    created_at: UtcDatetime
 
     @classmethod
     def from_mongo(cls, doc: dict) -> "ProjectOut":
