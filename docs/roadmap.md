@@ -85,7 +85,7 @@ Each step is kept only if eval improves (steps 1–6 were screened in an offline
 
 **Done when:** the README has a before/after table for every step, with honest numbers, including steps that didn't help. (Until the phase 8 rewrite, "the README" is `eval/README.md`.)
 
-### Phase 5 — Product backend
+### Phase 5 — Product backend *(complete, 2026-11-28: plan `docs/superpowers/plans/2026-11-27-phase-5-product-backend.md`, checks in `eval/README.md`)*
 - Streaming answers over SSE (`retrieval`, `token`, `citations`, `done`, `error` events)
 - Chat threads (several per project)
 - Sources: crawl a whole site from its sitemap (robots.txt respected, page cap), Git repo ingestion, Markdown uploads, scheduled re-sync that skips unchanged pages by content hash

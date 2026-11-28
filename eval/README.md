@@ -185,7 +185,7 @@ The Pinecone privacy check over the phase 4 projects (872 vectors, 3 namespaces)
 
 ## Phase 5 checks
 
-Phase 5 added sources (sitemap, Git), threads and the answer stream, and changed no retrieval setting. These runs check that nothing got worse. All used the eval stack on the same Mac; answers came from `llama3.1:8b` through Ollama.
+Phase 5 added sources (sitemap, Git), threads and the answer stream, and changed no retrieval setting. These runs check that nothing got worse. All used the eval stack on the same Mac; answers came from `llama3.1:8b` through Ollama. They predate the final-review fixes (`0f345c2`..`c85fa29`), which changed stream error handling, sync reporting and the Git archive check, not retrieval.
 
 ### Retrieval regression
 
