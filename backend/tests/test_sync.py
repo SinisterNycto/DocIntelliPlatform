@@ -749,3 +749,71 @@ def test_sitemap_on_a_private_address_fails_the_run_and_upserts_nothing(
     assert row["sync"]["status"] == "failed" and row["sync"]["error"]["code"] == "unsafe_url"
     assert requests == [] and enqueue.calls == []
     assert sync_db.documents.count_documents({}) == 0
+
+
+# --- syncs that found nothing, or not everything ---
+
+
+def test_sitemap_whose_urls_are_all_on_another_host_says_no_documents(sync_db, services, tmp_path):
+    serve_site(services)
+    body = "<urlset><url><loc>https://www.docs.example.com/a</loc></url></urlset>"
+    page = services.fetcher.pages[f"{SITE}/sitemap.xml"]
+    services.fetcher.pages[f"{SITE}/sitemap.xml"] = type(page)(page.url, body.encode(), "text/xml")
+    source_id = sitemap_source(sync_db)
+
+    stats, _ = sync_once(sync_db, services, source_id, tmp_path)
+
+    row = source(sync_db, source_id)
+    assert stats.found == 0 and row["sync"]["status"] == "idle"
+    assert row["sync"]["error"]["code"] == "no_documents" and row["sync"]["error"]["message"]
+
+
+def test_no_documents_message_includes_the_discovery_problem(
+    sync_db, services, tmp_path, discovered
+):
+    discovered.result = Discovery([], ["sitemap x could not be read (http_500)"])
+    source_id = make_source(sync_db)
+
+    sync_once(sync_db, services, source_id, tmp_path)
+
+    error = source(sync_db, source_id)["sync"]["error"]
+    assert error["code"] == "no_documents" and "http_500" in error["message"]
+
+
+def test_unreadable_child_sitemap_says_partial_discovery(sync_db, services, tmp_path):
+    from app.ports import FetchError, FetchResult
+
+    serve_site(services)
+    index = "".join(f"<sitemap><loc>{SITE}/{n}.xml</loc></sitemap>" for n in ("one", "two"))
+    services.fetcher.pages.update(
+        {
+            f"{SITE}/sitemap.xml": FetchResult(
+                f"{SITE}/sitemap.xml", f"<sitemapindex>{index}</sitemapindex>".encode(), "text/xml"
+            ),
+            f"{SITE}/one.xml": FetchResult(f"{SITE}/one.xml", sitemap_xml("/a"), "text/xml"),
+            f"{SITE}/two.xml": FetchError("http_404", "server answered 404"),
+        }
+    )
+    source_id = sitemap_source(sync_db)
+
+    stats, _ = sync_once(sync_db, services, source_id, tmp_path)
+
+    row = source(sync_db, source_id)
+    assert stats.queued == 1 and row["sync"]["status"] == "idle"
+    assert row["sync"]["error"]["code"] == "partial_discovery"
+    assert f"{SITE}/two.xml" in row["sync"]["error"]["message"]
+
+
+def test_git_paths_that_match_nothing_say_no_documents(sync_db, services, tmp_path):
+    from app.ports import FetchResult
+    from tests.test_git_source import ARCHIVE, config, make_tar
+
+    data = make_tar([("docs/a.md", "# A")])
+    services.fetcher.pages = {ARCHIVE: FetchResult(ARCHIVE, data, "application/x-gzip")}
+    source_id = make_source(sync_db, type="git", config=config(paths=["nope"]).model_dump())
+
+    stats, _ = sync_once(sync_db, services, source_id, tmp_path)
+
+    row = source(sync_db, source_id)
+    assert stats.found == 0 and row["sync"]["status"] == "idle"
+    assert row["sync"]["error"]["code"] == "no_documents"

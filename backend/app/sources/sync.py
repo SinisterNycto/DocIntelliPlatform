@@ -39,6 +39,8 @@ INTERVALS: dict[str, timedelta | None] = {
 }
 ACTIVE = ("queued", "running")  # a run is claimed or in progress
 CHECK_EVERY = 20  # items between "does the source still exist?" checks
+# A claimed run whose task never reached the queue.
+ENQUEUE_FAILED = ("enqueue_failed", "the sync could not be started; try again")
 
 
 def next_sync_at(schedule: str, now: datetime) -> datetime | None:
@@ -161,17 +163,12 @@ async def claim_async(db: AsyncDatabase, source_id: str, now: datetime) -> str |
     return run_id if result.matched_count else None
 
 
-def mark_failed(
-    db: Database, source_id: str, run_id: str, code: str, message: str, now: datetime
-) -> bool:
-    """End run `run_id` as `failed` (and schedule the next attempt); False if it isn't current."""
-    source = db.sources.find_one(
-        {"_id": ObjectId(source_id), "sync.run_id": run_id, "sync.status": {"$in": list(ACTIVE)}},
-        {"sync.schedule": 1},
-    )
-    if source is None:
-        return False
-    result = db.sources.update_one(
+def _current_run(source_id: str, run_id: str) -> dict:
+    return {"_id": ObjectId(source_id), "sync.run_id": run_id, "sync.status": {"$in": list(ACTIVE)}}
+
+
+def _failed_update(source: dict, run_id: str, code: str, message: str, now: datetime) -> tuple:
+    return (
         {"_id": source["_id"], "sync.run_id": run_id},
         {
             "$set": {
@@ -181,6 +178,27 @@ def mark_failed(
             }
         },
     )
+
+
+def mark_failed(
+    db: Database, source_id: str, run_id: str, code: str, message: str, now: datetime
+) -> bool:
+    """End run `run_id` as `failed` (and schedule the next attempt); False if it isn't current."""
+    source = db.sources.find_one(_current_run(source_id, run_id), {"sync.schedule": 1})
+    if source is None:
+        return False
+    result = db.sources.update_one(*_failed_update(source, run_id, code, message, now))
+    return result.matched_count == 1
+
+
+async def mark_failed_async(
+    db: AsyncDatabase, source_id: str, run_id: str, code: str, message: str, now: datetime
+) -> bool:
+    """`mark_failed` for the API's async driver."""
+    source = await db.sources.find_one(_current_run(source_id, run_id), {"sync.schedule": 1})
+    if source is None:
+        return False
+    result = await db.sources.update_one(*_failed_update(source, run_id, code, message, now))
     return result.matched_count == 1
 
 
@@ -249,6 +267,19 @@ def _removal_skipped_reason(
         return "discovery found no documents"
     if len(vanished) * 2 > len(before):
         return "it would remove more than half of this source's documents"
+    return None
+
+
+def _shortfall(discovery: Discovery, items: list[Planned]) -> dict | None:
+    """Why an otherwise finished run indexed nothing, or maybe not everything."""
+    if not items:
+        why = f" ({discovery.errors[0]})" if discovery.errors else ""
+        return {"code": "no_documents", "message": f"no documents were found{why}"}
+    if discovery.errors:
+        return {
+            "code": "partial_discovery",
+            "message": f"some documents may be missing: {discovery.errors[0]}",
+        }
     return None
 
 
@@ -373,6 +404,7 @@ def run_sync(
             error = {"code": "removal_skipped", "message": f"nothing was removed: {reason}"}
         else:
             stats.removed = sum(_hide(db, doc["_id"], enqueue, now) for doc in vanished)
+    error = error or _shortfall(discovery, items)
 
     result = db.sources.update_one(
         {"_id": oid, "sync.run_id": run_id},

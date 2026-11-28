@@ -3,7 +3,8 @@
 - documents stuck in a working state → re-enqueued, or `failed` after INGEST_MAX_ATTEMPTS
   (`queued` ones only after INGEST_QUEUED_STUCK_HOURS: a backlog is not a stuck run)
 - documents and projects stuck in `deleting` → deletion re-enqueued
-- source syncs stuck in `queued`/`running` → `failed` ("stuck"), so the schedule retries them
+- source syncs stuck in `running`, or in `queued` past INGEST_QUEUED_STUCK_HOURS → `failed`
+  ("stuck"), so the schedule retries them
 - documents whose source no longer exists → deleted (a source deletion that lost its message)
 - vector namespaces whose project no longer exists → dropped
 
@@ -21,7 +22,7 @@ from app.core.config import settings
 from app.ingest import state
 from app.ingest.deletion import remove_uploads
 from app.ports import VectorIndex
-from app.sources.sync import ACTIVE, mark_failed
+from app.sources.sync import mark_failed
 
 
 class Enqueuer(Protocol):
@@ -102,7 +103,12 @@ def reconcile(
         counts["deleting_documents"] += 1
 
     for source in db.sources.find(
-        {"sync.status": {"$in": list(ACTIVE)}, "sync.started_at": {"$lt": cutoff}},
+        {
+            "$or": [
+                {"sync.status": "running", "sync.started_at": {"$lt": cutoff}},
+                {"sync.status": "queued", "sync.started_at": {"$lt": queued_cutoff}},
+            ]
+        },
         {"sync.run_id": 1},
     ):
         message = "the sync stopped responding"

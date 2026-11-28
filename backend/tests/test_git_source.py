@@ -328,6 +328,59 @@ def test_corrupt_archive(data):
     assert info.value.code == "archive_invalid"
 
 
+# A server-side `git archive | gzip` that fails midway must not read as a smaller repository:
+# the sync would remove the documents that are "gone".
+
+_WHOLE = make_tar([("a.md", "x" * 600), ("b.md", "y" * 600)], compress=False)
+_FIRST_MEMBER = 512 + 1024  # its header and padded data
+
+
+def _flip_crc(data):
+    return data[:-8] + bytes([data[-8] ^ 0xFF]) + data[-7:]
+
+
+@pytest.mark.parametrize(
+    "data",
+    [
+        gzip.compress(_WHOLE[:_FIRST_MEMBER]),
+        gzip.compress(_WHOLE[:_FIRST_MEMBER] + b"\0" * 512),
+        _flip_crc(gzip.compress(_WHOLE)),
+        gzip.compress(_WHOLE)[:-8],
+        gzip.compress(_WHOLE)[:-4],
+        gzip.compress(_WHOLE) + gzip.compress(b"\0" * 1024),
+    ],
+    ids=[
+        "cut-between-members",
+        "half-an-end-marker",
+        "flipped-crc",
+        "no-trailer",
+        "half-a-trailer",
+        "second-gzip-stream",
+    ],
+)
+def test_incomplete_archive_is_invalid(data):
+    with deadline(5), pytest.raises(SyncError) as info:
+        read_archive(data, **kwargs())
+    assert info.value.code == "archive_invalid"
+
+
+@pytest.mark.parametrize("trailing", [b"", b"\0" * 100], ids=["exact", "zero-padded"])
+def test_complete_archive_passes(trailing):
+    with deadline(5):
+        files, _ = read_archive(gzip.compress(_WHOLE) + trailing, **kwargs())
+    assert paths(files) == ["a.md", "b.md"]
+
+
+def test_completeness_check_keeps_to_the_unpacked_cap():
+    # reading stops at the file cap, so only the completeness check sees the rest
+    data = make_tar([("a.md", "a"), ("b.md", "b"), ("big.bin", b"\0" * (1 << 20))])
+
+    with deadline(5), pytest.raises(SyncError) as info:
+        read_archive(data, **kwargs(max_files=1, max_unpacked_bytes=100_000))
+
+    assert info.value.code == "archive_too_large"
+
+
 def test_unpacked_size_cap_stops_a_gzip_bomb():
     data = make_tar([("a.md", "x" * 3000), ("b.md", "y" * 3000)])
 

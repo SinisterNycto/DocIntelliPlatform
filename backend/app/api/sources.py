@@ -26,7 +26,12 @@ from app.core.net import UnsafeURLError, assert_public_http_url
 from app.core.ratelimit import rate_limit
 from app.ingest import state
 from app.sources import git
-from app.sources.sync import claim_async, next_sync_at
+from app.sources.sync import (
+    ENQUEUE_FAILED,
+    claim_async,
+    mark_failed_async,
+    next_sync_at,
+)
 from app.tasks import enqueue
 
 router = APIRouter()
@@ -154,7 +159,11 @@ async def create_source(
         await db.sources.insert_one(row)
     except DuplicateKeyError as exc:
         raise already from exc
-    await enqueue.enqueue_sync_source(str(row["_id"]), run_id)
+    try:
+        await enqueue.enqueue_sync_source(str(row["_id"]), run_id)
+    except Exception:
+        await db.sources.delete_one({"_id": row["_id"]})  # so that trying again is not a 409
+        raise
     return SourceOut.from_mongo(row)
 
 
@@ -216,7 +225,12 @@ async def sync_source_now(
     run_id = await claim_async(db, source_id, datetime.now(UTC))
     if run_id is None:
         raise HTTPException(status_code=409, detail="a sync is already running")
-    await enqueue.enqueue_sync_source(source_id, run_id)
+    try:
+        await enqueue.enqueue_sync_source(source_id, run_id)
+    except Exception:
+        # Nothing will run it: don't leave the source "queued".
+        await mark_failed_async(db, source_id, run_id, *ENQUEUE_FAILED, datetime.now(UTC))
+        raise
     return await _source_out(db, await db.sources.find_one({"_id": source["_id"]}))
 
 

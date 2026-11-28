@@ -6,7 +6,8 @@ extracted or written to disk here (the sync stores the kept text files itself), 
 are ignored, member names with `..`, absolute paths or control characters are dropped, and the
 number of members, the size of each file and the size of the whole unpacked archive are capped,
 as are tar's own metadata records (size, how many in a row, and in total); sparse members are
-refused. The download goes through the SSRF-guarded fetcher.
+refused. An archive that is not complete (gzip trailer, tar end marker) is refused: a cut one
+would read as a smaller repository. The download goes through the SSRF-guarded fetcher.
 """
 
 import io
@@ -68,6 +69,9 @@ _TARFILE_HOOKS = (
 # gzip bomb compresses a thousand-fold).
 UNPACK_FACTOR = 20
 _MAX_NOTES = 50
+_INFLATE_STEP = 64 * 1024
+_END_MARKER = bytes(1024)  # a tar ends with two zero blocks (and is padded with more)
+_NOT_AN_ARCHIVE = "the repository archive is not a valid tar.gz"
 
 
 class UnsupportedHostError(ValueError):
@@ -228,6 +232,33 @@ def _under(path: str, include: Sequence[str]) -> bool:
     return any(path == p or path.startswith(p + "/") for p in include)
 
 
+def _check_complete(data: bytes, cap: int) -> None:
+    """Refuse an archive that was cut short. `tarfile` reads one cut between two members as a
+    smaller archive and never looks at the gzip trailer; a server-side `git archive | gzip` that
+    fails midway can produce either. So: one whole gzip stream (zlib checks the CRC and length
+    in its trailer; only zero padding may follow), whose content, at most `cap` bytes, ends with
+    the tar end marker. Streamed: only the tail is kept."""
+    inflater = zlib.decompressobj(wbits=16 + zlib.MAX_WBITS)
+    view = memoryview(data)
+    position = total = 0
+    tail = b""
+    while not inflater.eof:
+        chunk = inflater.unconsumed_tail
+        if not chunk:
+            chunk = view[position : position + _INFLATE_STEP]
+            position += len(chunk)
+        piece = inflater.decompress(chunk, _INFLATE_STEP)
+        if not piece and not chunk:
+            break  # the input ran out before the end of the stream
+        total += len(piece)
+        if total > cap:
+            raise SyncError("archive_too_large", "the repository is too large once unpacked")
+        tail = (tail + piece)[-len(_END_MARKER) :]
+    after = inflater.unused_data + bytes(view[position:])
+    if not inflater.eof or after.strip(b"\0") or tail != _END_MARKER:
+        raise SyncError("archive_invalid", _NOT_AN_ARCHIVE)
+
+
 def read_archive(
     data: bytes,
     *,
@@ -240,9 +271,9 @@ def read_archive(
     """The documentation files of a `tar.gz`, and notes on what was skipped and why.
 
     Only regular files with a documentation extension, under one of the `include` folders (none
-    means everywhere), up to `max_files` of them. Raises `SyncError` for a corrupt archive, more
-    than `max_members` members, or one that unpacks to more than `max_unpacked_bytes` (counted
-    on the tar stream itself, headers included).
+    means everywhere), up to `max_files` of them. Raises `SyncError` for a corrupt or incomplete
+    archive, more than `max_members` members, or one that unpacks to more than
+    `max_unpacked_bytes` (counted on the tar stream itself, headers included).
     """
     cap = max_unpacked_bytes if max_unpacked_bytes is not None else 1 << 30
     prefixes = [p.strip("/") for p in include if p.strip("/")]
@@ -304,10 +335,13 @@ def read_archive(
                     note(f"skipped {path}: {reason}")
                     continue
                 files[path] = GitFile(path, content, ext)
+        # Last, so that the limits above stop a hostile archive first; this also covers what the
+        # loop did not read (it stops at `max_files`).
+        _check_complete(data, cap)
     except SyncError:
         raise
     except (tarfile.TarError, zlib.error, EOFError, OSError, ValueError, RecursionError) as exc:
-        raise SyncError("archive_invalid", "the repository archive is not a valid tar.gz") from exc
+        raise SyncError("archive_invalid", _NOT_AN_ARCHIVE) from exc
     return list(files.values()), notes
 
 

@@ -194,3 +194,40 @@ def test_delete_source_documents_removes_only_that_sources_documents(worker, syn
     assert sync_db.documents.find_one({"_id": ObjectId(theirs)}) is not None
     assert sync_db.chunks.count_documents({"document_id": theirs}) == 1
     assert sync_db.documents.find_one({"_id": ObjectId(loose)}) is not None
+
+
+def test_one_failed_enqueue_does_not_stop_the_scheduler(worker, sync_db, monkeypatch):
+    past = datetime.now(UTC) - timedelta(hours=1)
+    ids = [add_source(sync_db, schedule="daily", next_sync_at=past) for _ in range(2)]
+    queued = []
+
+    def delay(source_id, run_id):
+        if not queued and not refused:
+            refused.append(source_id)
+            raise ConnectionError("broker unreachable")
+        queued.append(source_id)
+
+    refused = []
+    monkeypatch.setattr(sources.sync_source, "delay", delay)
+
+    assert sources.sync_due_sources.apply().get() == 1
+
+    assert sorted(refused + queued) == sorted(ids)
+    state = row(sync_db, refused[0])["sync"]
+    assert (state["status"], state["error"]["code"]) == ("failed", "enqueue_failed")
+    assert row(sync_db, queued[0])["sync"]["status"] == "queued"
+
+
+def test_error_after_discovery_ends_the_run_failed(worker, sync_db, monkeypatch):
+    def refuse(*args):
+        raise ConnectionError("broker unreachable")
+
+    monkeypatch.setattr(ingestion.ingest_document, "delay", refuse)
+    source_id = add_source(sync_db, schedule="daily", status="queued", run_id="r1")
+
+    result = sources.sync_source.apply(args=(source_id, "r1"))
+
+    assert isinstance(result.result, ConnectionError)
+    state = row(sync_db, source_id)["sync"]
+    assert (state["status"], state["error"]["code"]) == ("failed", "internal")
+    assert state["next_sync_at"] is not None

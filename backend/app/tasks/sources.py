@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from app.core.config import settings
 from app.ingest.deletion import delete_document_data
 from app.ports import TransientError
-from app.sources.sync import claim, mark_failed, run_sync
+from app.sources.sync import ENQUEUE_FAILED, claim, mark_failed, run_sync
 from app.tasks import ingestion, maintenance
 from app.tasks.celery_app import celery_app
 
@@ -38,6 +38,9 @@ def sync_source(self, source_id: str, run_id: str) -> None:
             )
             return
         raise self.retry(exc=exc, countdown=min(300, 10 * 2**self.request.retries)) from exc
+    except Exception:
+        mark_failed(db, source_id, run_id, "internal", "unexpected error while syncing", now)
+        raise
 
 
 @celery_app.task
@@ -57,9 +60,15 @@ def sync_due_sources() -> int:
     for source in due:
         source_id = str(source["_id"])
         run_id = claim(db, source_id, now)
-        if run_id:
+        if not run_id:
+            continue
+        try:
             sync_source.delay(source_id, run_id)
-            started += 1
+        except Exception:
+            logger.exception("could not enqueue the sync of source %s", source_id)
+            mark_failed(db, source_id, run_id, *ENQUEUE_FAILED, now)
+            continue
+        started += 1
     logger.info("sync_due_sources: started %d", started)
     return started
 

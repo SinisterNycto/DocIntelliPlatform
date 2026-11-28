@@ -2,6 +2,7 @@ from datetime import UTC, datetime, timedelta
 
 from bson import ObjectId
 
+from app.core.config import settings
 from app.ingest.reconcile import reconcile
 from app.ports import VectorRecord
 from tests.test_ingest_pipeline import _doc, _new_doc
@@ -9,6 +10,7 @@ from tests.test_ingest_pipeline import _doc, _new_doc
 NOW = datetime(2026, 11, 22, 12, 0, tzinfo=UTC)
 OLD = NOW - timedelta(minutes=45)
 FRESH = NOW - timedelta(minutes=5)
+LOST = NOW - timedelta(hours=settings.INGEST_QUEUED_STUCK_HOURS, minutes=1)  # past a backlog
 
 
 class Recorder:
@@ -170,9 +172,10 @@ def _source(sync_db, project_id, status, started_at, schedule="off", **extra) ->
 
 def test_stuck_sync_marked_failed(sync_db, services):
     pid = _project(sync_db)
-    stuck_queued = _source(sync_db, pid, "queued", OLD)
+    stuck_queued = _source(sync_db, pid, "queued", LOST)
     stuck_running = _source(sync_db, pid, "running", OLD, schedule="daily")
     fresh = _source(sync_db, pid, "running", FRESH)
+    waiting = _source(sync_db, pid, "queued", NOW - timedelta(minutes=31))  # a backlog
     idle = _source(sync_db, pid, "idle", OLD)
     failed = _source(sync_db, pid, "failed", OLD)
 
@@ -182,6 +185,7 @@ def test_stuck_sync_marked_failed(sync_db, services):
         return sync_db.sources.find_one({"_id": ObjectId(source_id)})["sync"]
 
     assert counts["stuck_sources"] == 2
+    assert sync_of(waiting)["status"] == "queued"
     for source_id in (stuck_queued, stuck_running):
         assert sync_of(source_id)["status"] == "failed"
         assert sync_of(source_id)["error"]["code"] == "stuck"

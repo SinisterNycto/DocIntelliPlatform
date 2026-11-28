@@ -556,3 +556,47 @@ async def test_git_source_bad_fields_422(client, db, project_id, celery_tasks, e
 
     assert response.status_code == 422
     assert celery_tasks.calls == []
+
+
+# --- a broker that can't be reached ---
+
+
+@pytest.fixture
+def broker_down(monkeypatch):
+    from app.tasks import enqueue
+
+    async def refuse(source_id, run_id):
+        raise ConnectionError("broker unreachable")
+
+    def down():
+        monkeypatch.setattr(enqueue, "enqueue_sync_source", refuse)
+
+    return down
+
+
+async def test_create_that_cannot_be_enqueued_leaves_no_source(
+    client, db, project_id, broker_down, monkeypatch
+):
+    from app.tasks import enqueue
+
+    working = enqueue.enqueue_sync_source
+    broker_down()
+    with pytest.raises(ConnectionError):
+        await create(client, project_id)
+
+    assert await db.sources.count_documents({}) == 0
+
+    monkeypatch.setattr(enqueue, "enqueue_sync_source", working)
+    assert (await create(client, project_id)).status_code == 202  # a retry is not a 409
+
+
+async def test_sync_now_that_cannot_be_enqueued_fails_the_run(client, db, project_id, broker_down):
+    source_id = await add_source(db, project_id, schedule="daily")
+    broker_down()
+
+    with pytest.raises(ConnectionError):
+        await client.post(f"/api/sources/{source_id}/sync")
+
+    state = (await db.sources.find_one({"_id": ObjectId(source_id)}))["sync"]
+    assert (state["status"], state["error"]["code"]) == ("failed", "enqueue_failed")
+    assert state["next_sync_at"] is not None
