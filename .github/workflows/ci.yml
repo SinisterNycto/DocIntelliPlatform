@@ -68,6 +68,9 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - name: API types match the backend schema
+        run: npm run api && git diff --exit-code src/api/schema.d.ts
+      - run: npm test
       - run: npm run lint
       - run: npm run build
       - name: Dependency audit

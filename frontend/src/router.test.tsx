@@ -4,10 +4,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { RouteError, RouteLoading } from './pages/RouteStates'
 import { routes } from './router'
 
-// Any import of Clerk from a public route fails the test that triggers it.
-vi.mock('@clerk/clerk-react', () => {
-  throw new Error('Clerk was imported')
-})
+// Signed in, without Clerk. router.public.test.tsx guards the public routes.
+vi.mock('@/auth/provider', () => import('@/auth/provider.stub'))
 
 function renderAt(path: string) {
   const router = createMemoryRouter(routes, { initialEntries: [path] })
@@ -23,14 +21,7 @@ describe('router', () => {
     expect(screen.getByRole('link', { name: 'Go to the home page' })).toHaveAttribute('href', '/')
   })
 
-  it('renders / without a Clerk publishable key', async () => {
-    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', '')
-    renderAt('/')
-    expect(await pageHeading('DocIntelli')).toBeInTheDocument()
-  })
-
   it.each([
-    ['/eval', 'Evaluation'],
     ['/sign-in', 'Sign in'],
     ['/sign-in/factor-one', 'Sign in'],
     ['/app', 'Projects'],
@@ -50,6 +41,10 @@ describe('router', () => {
     '/app/p/p1/sources',
   ])('lazy loads %s', (path) => {
     expect(matchRoutes(routes, path)?.at(-1)?.route.lazy).toBeTypeOf('function')
+  })
+
+  it('puts every /app page behind the lazy auth layout', () => {
+    expect(matchRoutes(routes, '/app/p/p1')?.at(-2)?.route.lazy).toBeTypeOf('function')
   })
 
   it('offers a reload when a page fails to load', async () => {

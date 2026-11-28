@@ -3,12 +3,19 @@ import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
 
+const src = path.resolve(import.meta.dirname, './src')
+
+// `--mode e2e` replaces Clerk with an always-signed-in stub. No other mode does.
+const authStub = {
+  find: /^@\/auth\/provider$/,
+  replacement: path.join(src, 'auth/provider.stub.tsx'),
+}
+
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss()],
   resolve: {
-    alias: {
-      "@": path.resolve(import.meta.dirname, "./src"),
-    },
+    // The first match wins, so the stub goes before the "@" prefix.
+    alias: [...(mode === 'e2e' ? [authStub] : []), { find: '@', replacement: src }],
   },
-})
+}))

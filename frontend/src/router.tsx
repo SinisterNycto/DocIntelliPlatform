@@ -5,6 +5,7 @@ import NotFound from './pages/NotFound'
 import { RouteError, RouteLoading } from './pages/RouteStates'
 
 // Signed-in and sign-in pages are lazy: public routes must not load Clerk.
+const authLayout = async () => ({ Component: (await import('./auth/AuthLayout')).default })
 const signIn = async () => ({ Component: (await import('./pages/SignIn')).default })
 const projects = async () => ({ Component: (await import('./pages/Projects')).default })
 const workspace = async () => ({ Component: (await import('./pages/Workspace')).default })
@@ -20,6 +21,7 @@ export const routes: RouteObject[] = [
       { path: '/sign-in/*', lazy: signIn },
       {
         path: '/app',
+        lazy: authLayout,
         children: [
           { index: true, lazy: projects },
           { path: 'p/:projectId', lazy: workspace },
