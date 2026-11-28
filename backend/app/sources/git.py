@@ -241,7 +241,8 @@ def read_archive(
 
     Only regular files with a documentation extension, under one of the `include` folders (none
     means everywhere), up to `max_files` of them. Raises `SyncError` for a corrupt archive, more
-    than `max_members` members, or one that unpacks to more than `max_unpacked_bytes`.
+    than `max_members` members, or one that unpacks to more than `max_unpacked_bytes` (counted
+    on the tar stream itself, headers included).
     """
     cap = max_unpacked_bytes if max_unpacked_bytes is not None else 1 << 30
     prefixes = [p.strip("/") for p in include if p.strip("/")]
@@ -254,13 +255,17 @@ def read_archive(
             notes.append(text)
 
     try:
-        with tarfile.open(
-            fileobj=io.BytesIO(data),
-            mode="r|gz",
-            tarinfo=_BoundedTarInfo,
-            errors="surrogateescape",
-            stream=True,  # don't keep every member (and its metadata) in memory
-        ) as tar:
+        try:
+            archive = tarfile.open(
+                fileobj=io.BytesIO(data),
+                mode="r|gz",
+                tarinfo=_BoundedTarInfo,
+                errors="surrogateescape",
+                stream=True,  # don't keep every member (and its metadata) in memory
+            )
+        except TypeError as exc:  # how `tarfile` fails on a truncated gzip header
+            raise tarfile.ReadError("truncated gzip header") from exc
+        with archive as tar:
             for member in tar:
                 members += 1
                 if members > max_members:
@@ -268,8 +273,11 @@ def read_archive(
                         "archive_too_many_entries",
                         f"the repository has more than {max_members} files",
                     )
+                # `tar.offset` is where the next step will skip to. `tarfile` takes it from the
+                # header, while a PAX record can override the `member.size` reported to us, so
+                # check it before that step: skipping is a loop that runs on past the end.
                 unpacked += max(member.size, 0)
-                if unpacked > cap:
+                if tar.offset > cap or unpacked > cap:
                     raise SyncError(
                         "archive_too_large", "the repository is too large once unpacked"
                     )

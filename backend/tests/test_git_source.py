@@ -2,7 +2,9 @@
 
 import gzip
 import io
+import signal
 import tarfile
+from contextlib import contextmanager
 from datetime import UTC, datetime
 
 import pytest
@@ -316,6 +318,8 @@ def test_duplicate_member_keeps_the_last_content():
         b"not a gzip stream",
         gzip.compress(b"not a tar archive at all" * 100),
         gzip.compress(make_tar([("a.md", "x" * 3000)], compress=False))[:-30],  # truncated
+        b"\x1f\x8b\x08",  # a gzip header cut before its flags
+        b"\x1f\x8b\x08\x04\0\0\0\0\0\0",  # cut before the extra field's length
     ],
 )
 def test_corrupt_archive(data):
@@ -452,6 +456,54 @@ def old_gnu_sparse():
 def test_sparse_members_are_refused(raw):
     # their maps are read without bound inside `tarfile`; git archives never contain them
     assert refused(raw) == "archive_invalid"
+
+
+class Hung(BaseException):
+    """Not an `Exception`: `read_archive` must not be able to catch it (`TimeoutError` is an
+    `OSError`, which it does)."""
+
+
+@contextmanager
+def deadline(seconds):
+    def expire(signum, frame):
+        raise Hung(f"still reading after {seconds}s")
+
+    previous = signal.signal(signal.SIGALRM, expire)
+    signal.alarm(seconds)
+    try:
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous)
+
+
+@pytest.mark.parametrize(
+    "override",
+    [pax("size", "0", tarfile.XGLTYPE), pax("GNU.sparse.realsize", "0")],
+    ids=["global-size", "sparse-realsize"],
+)
+def test_unpacked_cap_uses_the_real_size_not_the_overridden_one(override):
+    # `tarfile` skips by the header's size but reports the overridden one: without a cap on the
+    # real position, the next step would "skip" 4 EiB, ten KiB at a time, even past the end
+    raw = override + header("repo-main/a.bin", size=1 << 62) + END
+    data = gzip.compress(raw)
+    assert len(data) < 200
+
+    with deadline(5), pytest.raises(SyncError) as err:
+        read_archive(data, **kwargs(max_unpacked_bytes=4000))
+
+    assert err.value.code == "archive_too_large"
+
+
+def test_unpacked_cap_counts_data_hidden_behind_a_zero_size():
+    # the same trick with data that is really there (a gzip bomb behind `size=0`)
+    raw = pax("size", "0", tarfile.XGLTYPE) + header("repo-main/a.bin", size=1 << 20)
+    raw += b"\0" * (1 << 20) + member() + END
+
+    with deadline(5), pytest.raises(SyncError) as err:
+        read_archive(gzip.compress(raw), **kwargs(max_unpacked_bytes=4000))
+
+    assert err.value.code == "archive_too_large"
 
 
 def test_members_are_not_cached(monkeypatch):
