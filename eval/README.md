@@ -58,7 +58,7 @@ make feedback-export PROJECT=<project id> CORPUS=handbook STACK=eval   # eval st
 make feedback-export PROJECT=<project id> ARGS="--since 2026-11-01"    # rated from that UTC date
 ```
 
-The stack must be running. The tool (`python -m app.tools.export_feedback`, run inside the API container) only writes to stdout; the target redirects it to `eval/candidates/<project id>-<date>.jsonl`. That folder is gitignored. Running it again the same day replaces the file, so copy it before editing. A failed export leaves a `.part` file there and keeps the earlier file.
+The stack must be running. The tool (`python -m app.tools.export_feedback`, run inside the API container) only writes to stdout; the target redirects it to `eval/candidates/<project id>-<date>.jsonl`. That folder is gitignored. Running it again the same day replaces the file, so copy it before editing. A failed or empty export writes nothing: it keeps the earlier file and leaves a `.part` file there. `PROJECT` must be the 24-character project id and `STACK` is `dev` or `eval`.
 
 Each line is one rated-down answer: `turns` (the thread's questions up to it), `standalone` (the question retrieval searched for; the last question once the trace has expired, after 30 days by default), empty `answer` and `evidence`, and a `draft` object with the bad answer, the user's comment, the cited sources and when it was rated. A draft is **not** a valid item, so the loader refuses it. To turn one into an item:
 

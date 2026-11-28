@@ -26,14 +26,23 @@ openapi:
 
 # Thumbs-down answers of one project as draft eval items (eval/README.md, "From feedback to eval
 # items"). They can quote private documents, so they go to the gitignored eval/candidates/. The
-# export is written beside the final name first, so a failed run keeps an earlier file of the day.
+# export is written beside the final name first, so a failed or empty run keeps an earlier file of
+# the day (and leaves its .part file behind). PROJECT and STACK reach the shell as environment
+# variables, so that they are checked before they are used in a command or a path.
+feedback-export: export FEEDBACK_PROJECT = $(PROJECT)
+feedback-export: export FEEDBACK_STACK = $(STACK)
 feedback-export:
-	@test -n "$(PROJECT)" || { echo "usage: make feedback-export PROJECT=<id> [CORPUS=<name>] [STACK=eval]" >&2; exit 2; }
+	@test -n "$$FEEDBACK_PROJECT" || { echo "usage: make feedback-export PROJECT=<id> [CORPUS=<name>] [STACK=eval]" >&2; exit 2; }
+	@case "$$FEEDBACK_PROJECT" in *[!0-9a-fA-F]*) bad=1;; *) bad=;; esac; \
+		test -z "$$bad" && test "$${#FEEDBACK_PROJECT}" -eq 24 || { echo "PROJECT must be a 24-character hex project id" >&2; exit 2; }
+	@case "$$FEEDBACK_STACK" in dev|eval) ;; *) echo "STACK must be dev or eval" >&2; exit 2;; esac
 	@mkdir -p eval/candidates
 	@out="eval/candidates/$(PROJECT)-$$(date +%F).jsonl"; \
 		$(if $(filter eval,$(STACK)),set -a; . backend/.env; set +a; $(COMPOSE),docker compose) exec -T backend \
 		python -m app.tools.export_feedback --project "$(PROJECT)" $(if $(CORPUS),--corpus "$(CORPUS)") $(ARGS) \
-		> "$$out.part" && mv "$$out.part" "$$out" && echo "wrote $$out"
+		> "$$out.part" || { echo "the export failed; nothing was written" >&2; exit 1; }; \
+		if [ -s "$$out.part" ]; then mv "$$out.part" "$$out" && echo "wrote $$out"; \
+		else echo "no drafts to export; nothing was written"; fi
 
 # Offline retrieval lab (eval/lab): screens configurations; the stack run is the committed truth.
 SWEEP ?= baseline
