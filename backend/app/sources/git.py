@@ -4,8 +4,9 @@ read from the host's `tar.gz` archive (architecture.md §5).
 The archive is attacker-controlled, so it is only ever parsed in memory, as a stream: nothing is
 extracted or written to disk here (the sync stores the kept text files itself), links and devices
 are ignored, member names with `..`, absolute paths or control characters are dropped, and the
-number of members, the size of each file, the size of the whole unpacked archive and the size of
-tar's own metadata records are all capped. The download goes through the SSRF-guarded fetcher.
+number of members, the size of each file and the size of the whole unpacked archive are capped,
+as are tar's own metadata records (size, how many in a row, and in total); sparse members are
+refused. The download goes through the SSRF-guarded fetcher.
 """
 
 import io
@@ -28,8 +29,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-_SEGMENT = re.compile(r"^[A-Za-z0-9_.-]{1,100}$")
-_REF = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
+_SEGMENT = re.compile(r"[A-Za-z0-9_.-]{1,100}")  # both are used with `fullmatch`
+_REF = re.compile(r"[A-Za-z0-9._/-]{1,200}")
 _GITLAB_MAX_SEGMENTS = 5
 # The documentation formats we read -> the extension the file is stored under.
 _TEXT_EXTS = {
@@ -48,7 +49,21 @@ _METADATA_TYPES = (
     tarfile.XGLTYPE,
     tarfile.SOLARIS_XHDTYPE,
 )
-_MAX_METADATA_BYTES = 1024 * 1024
+# Real long-name and PAX records are a few KB at most. `tarfile` reads the record after one of these
+# recursively, keeping every buffer alive, so the number in a row is limited too.
+_MAX_METADATA_BYTES = 64 * 1024  # one record
+_MAX_METADATA_CHAIN = 8  # records before one member
+_MAX_TOTAL_METADATA_BYTES = 16 * 1024 * 1024  # the whole archive
+# Global PAX headers accumulate and are copied onto every later member; git writes one, tiny.
+_MAX_GLOBAL_METADATA_BYTES = 4 * 1024
+# The private `tarfile.TarInfo` methods the limits override (a rename would silently undo them).
+_TARFILE_HOOKS = (
+    "_proc_member",
+    "_proc_sparse",
+    "_proc_gnusparse_00",
+    "_proc_gnusparse_01",
+    "_proc_gnusparse_10",
+)
 # The whole archive may unpack to this many times the download cap (text compresses well, but a
 # gzip bomb compresses a thousand-fold).
 UNPACK_FACTOR = 20
@@ -77,11 +92,11 @@ class GitFile:
 
 
 def _valid_segment(segment: str) -> bool:
-    return bool(_SEGMENT.match(segment)) and segment not in (".", "..", "-")
+    return bool(_SEGMENT.fullmatch(segment)) and segment not in (".", "..", "-")
 
 
 def _valid_ref(ref: str) -> bool:
-    if not _REF.match(ref) or ".." in ref:
+    if not _REF.fullmatch(ref) or ".." in ref:
         return False
     return all(part not in ("", ".") for part in ref.split("/"))
 
@@ -149,14 +164,48 @@ def blob_url(repo: RepoRef, path: str) -> str:
     return f"https://gitlab.com/{project}/-/blob/{ref}/{file}"
 
 
-class _BoundedTarInfo(tarfile.TarInfo):
-    """A `TarInfo` that refuses oversized metadata records before `tarfile` buffers them (a
-    forged PAX header could otherwise claim a gigabyte and be read into memory)."""
+def _check_tarfile_hooks() -> None:
+    missing = [name for name in _TARFILE_HOOKS if not hasattr(tarfile.TarInfo, name)]
+    if missing:
+        raise ImportError(f"tarfile.TarInfo has no {missing}: update the archive limits")
 
-    def _proc_member(self, tarfile_):
-        if self.type in _METADATA_TYPES and self.size > _MAX_METADATA_BYTES:
-            raise tarfile.ReadError("oversized metadata record")
-        return super()._proc_member(tarfile_)
+
+_check_tarfile_hooks()
+
+
+class _BoundedTarInfo(tarfile.TarInfo):
+    """A `TarInfo` that bounds what `tarfile` reads on its own while parsing a member header,
+    before the caller sees the member: metadata records (refused before they are buffered) and
+    sparse maps (refused altogether, as git never writes them)."""
+
+    def _proc_member(self, archive):
+        if self.type not in _METADATA_TYPES:
+            return super()._proc_member(archive)
+        # The counters live on the `TarFile`: there is one `TarInfo` per header.
+        chain = getattr(archive, "metadata_chain", 0) + 1
+        total = getattr(archive, "metadata_bytes", 0) + self.size
+        shared = getattr(archive, "global_metadata_bytes", 0)
+        if self.type == tarfile.XGLTYPE:
+            shared += self.size
+        if (
+            not 0 <= self.size <= _MAX_METADATA_BYTES
+            or chain > _MAX_METADATA_CHAIN
+            or total > _MAX_TOTAL_METADATA_BYTES
+            or shared > _MAX_GLOBAL_METADATA_BYTES
+        ):
+            raise tarfile.ReadError("too much metadata")
+        archive.metadata_chain = chain
+        archive.metadata_bytes = total
+        archive.global_metadata_bytes = shared
+        try:
+            return super()._proc_member(archive)  # recurses into the next header
+        finally:
+            archive.metadata_chain = chain - 1
+
+    def _refuse_sparse(self, *args):
+        raise tarfile.ReadError("sparse members are not supported")
+
+    _proc_sparse = _proc_gnusparse_00 = _proc_gnusparse_01 = _proc_gnusparse_10 = _refuse_sparse
 
 
 def _repo_path(name: str) -> tuple[str | None, str | None]:
@@ -206,7 +255,11 @@ def read_archive(
 
     try:
         with tarfile.open(
-            fileobj=io.BytesIO(data), mode="r|gz", tarinfo=_BoundedTarInfo, errors="surrogateescape"
+            fileobj=io.BytesIO(data),
+            mode="r|gz",
+            tarinfo=_BoundedTarInfo,
+            errors="surrogateescape",
+            stream=True,  # don't keep every member (and its metadata) in memory
         ) as tar:
             for member in tar:
                 members += 1
@@ -245,7 +298,7 @@ def read_archive(
                 files[path] = GitFile(path, content, ext)
     except SyncError:
         raise
-    except (tarfile.TarError, zlib.error, EOFError, OSError, ValueError) as exc:
+    except (tarfile.TarError, zlib.error, EOFError, OSError, ValueError, RecursionError) as exc:
         raise SyncError("archive_invalid", "the repository archive is not a valid tar.gz") from exc
     return list(files.values()), notes
 

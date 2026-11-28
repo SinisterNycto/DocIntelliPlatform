@@ -91,7 +91,21 @@ def test_unsupported_host_has_its_own_error():
 
 @pytest.mark.parametrize(
     "ref",
-    ["a..b", "..", "../x", "a b", "a?b", "%2e%2e", "a%2fb", "", "x" * 201, "/x", "x/", "a//b"],
+    [
+        "a..b",
+        "..",
+        "../x",
+        "a b",
+        "a?b",
+        "%2e%2e",
+        "a%2fb",
+        "",
+        "x" * 201,
+        "/x",
+        "x/",
+        "a//b",
+        "main\n",
+    ],
 )
 def test_rejects_bad_ref(ref):
     with pytest.raises(ValueError):
@@ -318,15 +332,150 @@ def test_unpacked_size_cap_stops_a_gzip_bomb():
     assert info.value.code == "archive_too_large"
 
 
-def test_oversized_extended_header_is_refused_without_reading_it():
-    # a PAX header that claims 1 GiB: tarfile would buffer it all in memory
-    info = tarfile.TarInfo("repo-main/PaxHeader")
-    info.type = tarfile.XHDTYPE
-    info.size = 1 << 30
-    raw = info.tobuf(tarfile.GNU_FORMAT) + b"\0" * 4096
+# tar's metadata records (long names, PAX attributes), forged by hand
+
+END = b"\0" * 1024
+
+
+def header(name, type_=tarfile.REGTYPE, size=0):
+    info = tarfile.TarInfo(name)
+    info.type, info.size = type_, size
+    return info.tobuf(tarfile.GNU_FORMAT)
+
+
+def padded(payload):
+    return payload + b"\0" * (-len(payload) % 512)
+
+
+def pax(key="comment", value="x", type_=tarfile.XHDTYPE):
+    body = f" {key}={value}\n".encode()
+    length = len(body)
+    while len(str(length)) + len(body) != length:
+        length = len(str(length)) + len(body)
+    record = str(length).encode() + body
+    return header("repo-main/PaxHeader", type_, len(record)) + padded(record)
+
+
+def member(name="repo-main/a.md", content=b"hi"):
+    return header(name, size=len(content)) + padded(content)
+
+
+def refused(raw):
+    with pytest.raises(SyncError) as err:
+        read_archive(gzip.compress(raw + END), **kwargs())
+    return err.value.code
+
+
+@pytest.mark.parametrize(
+    "type_",
+    [tarfile.XHDTYPE, tarfile.XGLTYPE, tarfile.GNUTYPE_LONGNAME, tarfile.GNUTYPE_LONGLINK],
+)
+def test_oversized_metadata_record_is_refused_without_reading_it(monkeypatch, type_):
+    # A real payload just over the cap, then an ordinary file: stock `tarfile` buffers the payload
+    # and carries on without an error, so only our override can refuse it.
+    size = 64 * 1024 + 512
+    raw = header("repo-main/meta", type_, size) + b"\0" * size + member() + END
+    reads = []
+    original = tarfile._Stream.read
+
+    def spy(stream, n):
+        reads.append(n)
+        return original(stream, n)
+
+    monkeypatch.setattr(tarfile._Stream, "read", spy)
+
     with pytest.raises(SyncError) as err:
         read_archive(gzip.compress(raw), **kwargs())
+
     assert err.value.code == "archive_invalid"
+    assert reads == [512]  # the header block only: the payload was never consumed
+
+
+def test_a_few_chained_metadata_records_are_read():
+    # a git archive's global header, then more records than any real tool stacks before a member
+    raw = pax(type_=tarfile.XGLTYPE, value="0" * 40) + pax() * 7 + member() + END
+
+    files, _ = read_archive(gzip.compress(raw), **kwargs())
+
+    assert files == [GitFile("a.md", b"hi", "md")]
+    # the limit is on consecutive records, not on how many the archive has
+    raw = (pax() * 8 + member()) + (pax() * 8 + member("repo-main/b.md")) + END
+    assert paths(read_archive(gzip.compress(raw), **kwargs())[0]) == ["a.md", "b.md"]
+
+
+@pytest.mark.parametrize("length", [9, 2000])
+def test_chained_metadata_records_are_refused(length):
+    assert refused(pax() * length + member()) == "archive_invalid"
+
+
+def test_recursion_error_is_an_invalid_archive(monkeypatch):
+    monkeypatch.setattr(git, "_MAX_METADATA_CHAIN", 10**6, raising=False)
+
+    assert refused(pax() * 2000 + member()) == "archive_invalid"
+
+
+def test_total_metadata_is_capped():
+    record = pax(value="a" * (60 * 1024))
+    ok = (record + member()) * 100 + END  # about 6 MiB of metadata
+    assert paths(read_archive(gzip.compress(ok), **kwargs())[0]) == ["a.md"]
+
+    assert refused((record + member()) * 300) == "archive_invalid"  # about 18 MiB
+
+
+def test_global_headers_are_capped_much_lower():
+    # global headers accumulate and are copied onto every later member; git writes one, tiny
+    raw = b"".join(pax(f"k{i}", "v" * 1000, tarfile.XGLTYPE) + member() for i in range(5))
+
+    assert refused(raw) == "archive_invalid"
+
+
+def old_gnu_sparse():
+    block = bytearray(header("repo-main/s.md", tarfile.GNUTYPE_SPARSE))
+    block[482] = 1  # more sparse map blocks follow
+    block[148:156] = b" " * 8
+    block[148:156] = b"%06o\0 " % sum(block)
+    return bytes(block) + b"\0" * 512 + member()
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        old_gnu_sparse(),
+        pax("GNU.sparse.map", "0,2") + member(),
+        pax("GNU.sparse.size", "2") + member(),
+        header("repo-main/PaxHeader", tarfile.XHDTYPE, 44)
+        + padded(b"22 GNU.sparse.major=1\n22 GNU.sparse.minor=0\n")
+        + member("repo-main/s.md", padded(b"1\n0\n2\n") + b"hi"),
+    ],
+    ids=["old-gnu", "pax-0.1", "pax-0.0", "pax-1.0"],
+)
+def test_sparse_members_are_refused(raw):
+    # their maps are read without bound inside `tarfile`; git archives never contain them
+    assert refused(raw) == "archive_invalid"
+
+
+def test_members_are_not_cached(monkeypatch):
+    opened = []
+    original = tarfile.open
+
+    def spy(*args, **kw):
+        opened.append(original(*args, **kw))
+        return opened[-1]
+
+    data = make_tar([(f"{i}.md", "x") for i in range(20)])
+    monkeypatch.setattr(git.tarfile, "open", spy)
+
+    files, _ = read_archive(data, **kwargs())
+
+    assert len(files) == 20 and opened[0].members == []
+
+
+def test_a_renamed_tarfile_hook_is_loud(monkeypatch):
+    git._check_tarfile_hooks()  # passes on this Python
+    monkeypatch.delattr(tarfile.TarInfo, "_proc_member")
+
+    with pytest.raises(ImportError, match="_proc_member"):
+        git._check_tarfile_hooks()
 
 
 def test_long_names_still_work():
