@@ -57,7 +57,7 @@ flowchart LR
 | Component | Responsibility |
 |---|---|
 | **api** (FastAPI) | Auth, authorization, rate limits, CRUD, the query pipeline, SSE streaming, `/search` for eval and MCP, `/mcp` (phase 7) |
-| **worker** (Celery) | Ingestion pipeline, deletion, re-sync, reconciliation (Celery beat) |
+| **worker** (Celery) | Ingestion pipeline, deletion, source syncs, reconciliation. Celery beat starts due source syncs every 15 minutes and reconciles hourly |
 | **MongoDB** | System of record: projects, documents, chunk text, threads, messages, traces. Lexical search through mongot (`$search`, BM25) |
 | **Pinecone** | Dense vector retrieval. One namespace per project |
 | **Redis** | Celery broker, rate-limit counters |
@@ -92,8 +92,18 @@ flowchart LR
 1. The API validates the request (SSRF guard, size limits, quotas), upserts the `documents` row (`queued`, `version + 1`) and enqueues `ingest_document(document_id, version)`.
 2. The worker runs: fetch (httpx; SSRF re-checked on every redirect; timeouts; byte cap) → extract to Markdown (§7 `Extractor`) → structure-aware chunking → write `chunks` for this version → embed in batches → upsert to Pinecone in batches of 100. `progress` is updated after every stage and batch.
 3. Commit with a conditional update: set `active_version = version` and `status = ready` **only if** the status isn't `deleting` and `version` is still the latest. Then enqueue deletion of the previous version's vectors and chunks.
-4. Idempotency comes from deterministic IDs: re-running a task overwrites the same records. If `content_hash` is unchanged on re-sync, the document is skipped.
-5. Celery: `acks_late`, a time limit per task, retries with exponential backoff for network errors only, and separate `ingest` and `maintenance` queues.
+4. Idempotency comes from deterministic IDs: re-running a task overwrites the same records.
+5. Celery: `acks_late`, a time limit per task, retries with exponential backoff for network errors only, and separate `ingest` and `maintenance` queues. Source syncs run on the `ingest` queue; the scheduler and source deletion run on `maintenance`.
+
+**Content-hash rule (D28).** A document keeps two hashes: `raw_hash` (the fetched bytes) and `content_hash` (the extracted text: title plus normalised Markdown). A new version whose `raw_hash` matches the previous version's is skipped before extraction. If only the markup changed, the `content_hash` matches the previous version's and the new version is marked `ready` without new chunks or vectors.
+
+**Sources and re-sync (phase 5).** A source is a place documents come from. `type` is `url` (one page or Markdown/text file), `sitemap` (a site crawled from its sitemap, D27) or `git` (the documentation files of a public GitHub or GitLab repository at a ref, D26). Uploads are documents without a source.
+- `POST /api/projects/{id}/sources` returns 202 and starts the first sync. `schedule` is `off`, `daily` or `weekly` (default `off` for a URL, `weekly` for a sitemap or Git source). `PATCH` changes the schedule, `POST .../sync` runs a sync now, and `DELETE` removes the source and every document it brought in.
+- A run goes `queued → running → idle`, or `failed` with an `error` code. Beat's `sync-due-sources` task claims each source that is `idle` or `failed` and whose `next_sync_at` has passed; a source with a run in progress is never claimed twice. A task whose `run_id` is no longer the source's current one stops without writing.
+- A run's `stats` count what it found, queued, left unchanged (Git files are compared at discovery; web pages are compared by the worker), removed, skipped at the quota, and failed.
+- Removal guard: a document that has left the source is removed only when discovery reported no problem, found at least one document, and the removal would not take more than half of the source's documents. Otherwise nothing is removed, the run still ends `idle`, and `sync.error` holds `removal_skipped`.
+- Limits: 20 sources per project; 200 documents per source (`SOURCE_MAX_DOCUMENTS`; larger `max_pages` or `max_files` are clamped to it); the project's document quota (500) applies to new documents only.
+- A transient failure (5xx, 429, dropped connection) retries the run up to three times, with the same `run_id`, then ends `failed` with code `transient`.
 
 ### Query (one chat turn)
 1. Auth → rate limit → load the thread's last N turns.
@@ -102,8 +112,13 @@ flowchart LR
 4. Fuse with reciprocal rank fusion (k = 60). Fetch chunk texts from Mongo. **Drop chunks whose `version != active_version` or whose document is `deleting`**; this makes re-ingest and delete invisible to readers.
 5. Cross-encoder rerank → top 6. Optionally add neighbouring chunks (decided by eval).
 6. Prompt: chunks wrapped as `<document index="n">`, marked as untrusted data, with an instruction to cite `[n]` inline or answer with the refusal sentinel.
-7. Stream over SSE with these events: `retrieval` (source list), `token`, `citations` (validated markers mapped to chunk IDs; unknown markers dropped), `done` (`grounded` flag, `message_id`), `error`.
-8. Persist the message and its `query_trace`.
+7. Stream over SSE (`POST /api/threads/{id}/messages`, D25). Events, in order:
+   - `retrieval`: `thread_id`, `user_message_id`, `message_id`, `query` (the standalone question), `passages[]` (`n`, `chunk_id`, `document_id`, `label`, `url`, `page`, `heading_path`, `text`). `passages` is empty when no document is ready; the answer is then a fixed sentence and the LLM is not called.
+   - `token`, one per piece of text, as the model wrote it (markers not yet validated).
+   - `citations`: `content` (the final answer, invalid `[n]` markers removed; it replaces the streamed text) and `citations[]` (markers mapped to chunks; unknown markers dropped).
+   - `done`: `message_id`, `grounded`, `refused`.
+   - or `error` in place of `citations` and `done`: `code` (`retrieval_timeout`, `llm_timeout`, `llm_error` or `internal`), `message`, `message_id`. Text streamed before the failure is kept.
+8. Persistence: the user's message is saved before retrieval, so a failed turn keeps its question. The assistant message and its `query_trace` are saved after `citations` and before `done`, or at once on an error. If the client disconnects, generation stops and the message is saved with status `incomplete` and the text so far. The LLM call is bounded by `LLM_TIMEOUT_S` for the whole generation. Later turns' history leaves out failed and incomplete answers together with the question each one answered.
 
 ### Deletion and reconciliation
 - Delete document: set `status = deleting` (it disappears from answers immediately) → the worker deletes vectors by the chunk IDs in Mongo, falling back to Pinecone `list(prefix="{document_id}:")` → delete chunks → delete the document.
@@ -137,8 +152,9 @@ All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes
 | `LexicalIndex` | `search(project_id, query, top_k)` | `MongoSearchIndex` (`$search`) | `InMemoryBM25` |
 | `Embedder` | `id`, `dim`, `max_tokens`, `count_tokens(text)`, `embed_documents(texts)`, `embed_query(text)` | `HuggingFaceEmbedder` (LangChain `HuggingFaceEmbeddings`) | `HashEmbedder` (deterministic) |
 | `Reranker` | `rerank(query, texts) -> scores` | `CrossEncoderReranker` | identity |
-| `LLMProvider` | `stream(messages, max_tokens)`, `complete(messages, max_tokens)` | `OpenAICompatibleProvider` (LangChain `ChatOpenAI`: Ollama, vLLM, LM Studio, OpenAI), `GeminiProvider` (LangChain `ChatGoogleGenerativeAI`) | `ScriptedLLM` |
-| `Fetcher` | `fetch(url) -> FetchResult` | `HttpFetcher` (+ optional `BrowserFetcher`, Playwright) | dict-backed |
+| `LLMProvider` | `stream(messages, max_tokens, temperature, usage)`, `complete(messages, max_tokens, temperature)`. `stream` sets `usage["in"]` and `usage["out"]` when the provider reports token counts, and leaves the dict empty otherwise | `OpenAICompatibleProvider` (LangChain `ChatOpenAI`: Ollama, vLLM, LM Studio, OpenAI), `GeminiProvider` (LangChain `ChatGoogleGenerativeAI`) | `ScriptedLLM` |
+| `Fetcher` | `fetch(url, max_bytes=None) -> FetchResult`; `max_bytes` replaces the instance's byte cap for one call | `HttpFetcher` (+ optional `BrowserFetcher`, Playwright) | dict-backed |
+| `HostThrottle` | `wait(host, interval_s)`: all workers together make at most one request per interval to a host. Raises `TransientError` after waiting 120 s | `RedisHostThrottle` (one Redis key per host, set with `NX` and a millisecond expiry) | `RecordingThrottle` (never waits) |
 | `Extractor` | `extract(raw, content_type, uri) -> ExtractedDoc(markdown, title, pages)` | HTML: `trafilatura`; PDF: `docling` (D16); Markdown: passthrough | — |
 
 Models run in-process (api: embedder + reranker; worker: embedder). If memory or latency measurements show a problem, they move to a dedicated inference service; the interfaces don't change.
