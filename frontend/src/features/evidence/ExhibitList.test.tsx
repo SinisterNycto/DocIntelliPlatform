@@ -37,6 +37,20 @@ describe('ExhibitList', () => {
     )
   })
 
+  it('adds the section of a passage it already has', () => {
+    render(
+      <ExhibitList
+        citations={citations}
+        passages={[{ chunk_id: 'c2', heading_path: ['15 Status Codes', '15.3 Successful 2xx'] }]}
+        active={null}
+        onOpen={() => {}}
+      />,
+    )
+    const rows = screen.getAllByRole('button')
+    expect(rows[0]).toHaveTextContent('15 Status Codes › 15.3 Successful 2xx')
+    expect(rows[1]).not.toHaveTextContent('›')
+  })
+
   it('renders nothing without citations', () => {
     const { container } = render(<ExhibitList citations={[]} active={null} onOpen={() => {}} />)
     expect(container).toBeEmptyDOMElement()

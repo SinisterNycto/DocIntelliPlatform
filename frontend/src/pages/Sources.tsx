@@ -8,6 +8,7 @@ import { SourceTable } from '@/features/sources/SourceTable'
 import { AppPage } from '@/ui/AppPage'
 import { Button } from '@/ui/Button'
 import { Notice } from '@/ui/Notice'
+import { useTitle } from '@/ui/useTitle'
 
 function ProjectSources({ projectId }: { projectId: string }) {
   const project = useProject(projectId)
@@ -18,6 +19,7 @@ function ProjectSources({ projectId }: { projectId: string }) {
   const formRef = useRef<HTMLFormElement>(null)
 
   const missing = project.error instanceof ApiError && project.error.status === 404
+  useTitle(project.data ? `Sources · ${project.data.name}` : 'Sources')
 
   const toForm = () =>
     formRef.current

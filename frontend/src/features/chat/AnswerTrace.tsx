@@ -28,7 +28,9 @@ export function AnswerTrace({ exchange }: { exchange: Exchange }) {
     return <p className="text-sm text-muted">The trace appears when the answer is finished.</p>
   }
   if (id === null) return <TracePanel trace={null} status="none" />
-  if (trace.data) return <TracePanel trace={trace.data} status="ready" />
+  if (trace.data) {
+    return <TracePanel trace={trace.data} status="ready" citations={exchange.citations} />
+  }
   if (trace.error instanceof ApiError && trace.error.status === 404) {
     return <TracePanel trace={null} status="gone" />
   }

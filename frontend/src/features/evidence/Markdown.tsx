@@ -10,7 +10,7 @@ const schema = {
   tagNames: [...(defaultSchema.tagNames ?? []), 'mark'],
   attributes: {
     ...defaultSchema.attributes,
-    span: [...(defaultSchema.attributes?.span ?? []), 'dataExhibit'],
+    span: [...(defaultSchema.attributes?.span ?? []), 'dataExhibit', 'dataOpens'],
   },
 }
 

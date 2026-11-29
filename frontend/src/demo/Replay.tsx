@@ -108,6 +108,7 @@ function Sheet({
       onSelect={onSelect}
       onClose={onClose}
       tabs={inDrawer ? 'top' : 'side'}
+      bounded={!inDrawer}
     />
   )
 }
@@ -116,7 +117,8 @@ function Trace({ run, turn }: { run: Run; turn: Turn }) {
   return running(turn) ? (
     <p className="text-sm text-muted">The trace appears when the answer is finished.</p>
   ) : (
-    <TracePanel trace={run.trace} status="ready" />
+    // Keyed, so each run starts with its used rows.
+    <TracePanel key={run.id} trace={run.trace} status="ready" citations={turn.citations} />
   )
 }
 
@@ -249,7 +251,9 @@ export function Replay() {
         {!phone && (
           <div
             ref={evidence}
-            className="min-h-0 min-w-0 overflow-y-auto border-t bg-tint py-5 pr-4 lg:border-t-0 lg:border-l xl:pr-6"
+            // The sheet is short enough that, at 1280x800, the marked sentence, its label and
+            // the trace's heading all show in the first view.
+            className="min-h-0 min-w-0 overflow-y-auto border-t bg-tint py-4 pr-4 [--sheet-max:max(18rem,calc(100dvh-23rem))] lg:border-t-0 lg:border-l xl:pr-6"
           >
             {exhibit !== null ? (
               <Sheet key={run.id} turn={turn} selected={exhibit} onSelect={setSelected} />
@@ -268,7 +272,7 @@ export function Replay() {
             )}
             {wide && (
               // In line with the sheet's left edge.
-              <div className={cn('mt-6', exhibit !== null ? 'ml-[3.25rem]' : 'ml-4')}>
+              <div className={cn('mt-4', exhibit !== null ? 'ml-[3.25rem]' : 'ml-4')}>
                 <h2 className="mb-3 font-semibold">How this answer was found</h2>
                 <Trace run={run} turn={turn} />
               </div>

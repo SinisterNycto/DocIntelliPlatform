@@ -16,8 +16,9 @@ export type AnswerProps = {
   state: AnswerState
   content: string
   citations: Schema['CitationOut'][]
-  /** What retrieval returned, shown until the first words arrive. */
-  passagesFound: Pick<Schema['PassageOut'], 'n' | 'label' | 'page'>[]
+  /** What retrieval returned, shown until the first words arrive; then for their sections. */
+  passagesFound: (Pick<Schema['PassageOut'], 'n' | 'label' | 'page'> &
+    Partial<Pick<Schema['PassageOut'], 'chunk_id' | 'heading_path'>>)[]
   error: { message: string } | null
   active: number | null
   onOpen: (n: number) => void
@@ -148,7 +149,12 @@ export function Answer({
         )}
         {citations.length > 0 && (
           <div className="mt-5">
-            <ExhibitList citations={citations} active={active} onOpen={onOpen} />
+            <ExhibitList
+              citations={citations}
+              passages={passagesFound}
+              active={active}
+              onOpen={onOpen}
+            />
           </div>
         )}
       </div>

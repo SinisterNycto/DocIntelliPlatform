@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -224,6 +224,58 @@ describe('ExhibitSheet with its tabs across the top', () => {
     show({ tabs: 'top' })
     // Brought up above the label, with a third of the box below it for what follows.
     await waitFor(() => expect(screen.getByRole('tabpanel').scrollTop).toBeCloseTo(920 - (400 - 44) + 400 / 3, 0))
+  })
+
+  it('keeps the sentence above a label that wraps to two lines', async () => {
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const top = this.tagName === 'MARK' ? 900 : 0
+      return { top, bottom: top + 20 } as DOMRect
+    })
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400)
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (
+      this: HTMLElement,
+    ) {
+      return this.hasAttribute('data-foot') ? 60 : 0
+    })
+    show({ tabs: 'top' })
+    await waitFor(() =>
+      expect(screen.getByRole('tabpanel').scrollTop).toBeCloseTo(920 - (400 - 60) + 400 / 3, 0),
+    )
+  })
+
+  it('waits for the serif before it measures where the marked sentence is', async () => {
+    let arrive = () => {}
+    const ready = new Promise<void>((resolve) => (arrive = () => resolve()))
+    Object.defineProperty(document, 'fonts', {
+      configurable: true,
+      value: { status: 'loading', ready },
+    })
+    const measured = vi.spyOn(Element.prototype, 'getBoundingClientRect')
+    show({ tabs: 'top' })
+    await new Promise((resolve) => requestAnimationFrame(resolve))
+    expect(measured).not.toHaveBeenCalled()
+
+    arrive()
+    await waitFor(() => expect(measured).toHaveBeenCalled())
+    delete (document as { fonts?: unknown }).fonts
+  })
+
+  it('rules off its heading only while the passage is scrolled under it', () => {
+    show({ tabs: 'top' })
+    const panel = screen.getByRole('tabpanel')
+    const heading = screen.getByRole('heading', { name: /^Exhibit 1/ }).parentElement!
+      .parentElement!
+    expect(heading).not.toHaveAttribute('data-scrolled')
+
+    panel.scrollTop = 120
+    fireEvent.scroll(panel)
+    expect(heading).toHaveAttribute('data-scrolled')
+
+    panel.scrollTop = 0
+    fireEvent.scroll(panel)
+    expect(heading).not.toHaveAttribute('data-scrolled')
   })
 
   it('is vertical beside the sheet by default', () => {

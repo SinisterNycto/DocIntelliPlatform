@@ -83,6 +83,25 @@ describe('AnswerText', () => {
     expect(container).toHaveTextContent('RFC9110')
   })
 
+  const drawn = () => markers().map((b) => b.textContent)
+
+  it('writes "Exhibit n" for a marker that opens a sentence', () => {
+    show('[1] states that it can.\n\nIt is on by default. [2] also `says` so.', [1, 2])
+    expect(drawn()).toEqual(['Exhibit 1', 'Exhibit 2'])
+  })
+
+  it('keeps the bare number for a marker inside or after a sentence', () => {
+    show(
+      'As [1] says, it can [1].\n\nIt can.[1] It ends. [1] It stops.\n\n**See** [1] and more, e.g. [1] here.',
+    )
+    expect(drawn()).toEqual(['1', '1', '1', '1', '1', '1'])
+  })
+
+  it('reads past inline code and other markers to see what follows', () => {
+    show('[1] `follow_redirects` does it.\n\n[1] [2] say so.\n\n[1].', [1, 2])
+    expect(drawn()).toEqual(['Exhibit 1', 'Exhibit 1', 'Exhibit 2', '1'])
+  })
+
   it('marks the active exhibit as pressed', () => {
     show('A [1] B [2].', [1, 2], 2)
     expect(screen.getByRole('button', { name: 'Exhibit 2' })).toHaveAttribute(

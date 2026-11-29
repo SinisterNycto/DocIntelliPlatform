@@ -27,6 +27,7 @@ import { EmptyState } from '@/ui/EmptyState'
 import { LoadFailure, LoadingRows } from '@/ui/ListState'
 import { Notice } from '@/ui/Notice'
 import { useLayout } from '@/ui/useLayout'
+import { useTitle } from '@/ui/useTitle'
 
 type Selection = { messageId: string; n: number }
 
@@ -181,6 +182,11 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
 
   const missing = (query: { error: unknown }) =>
     query.error instanceof ApiError && query.error.status === 404
+  const title =
+    threadId === null
+      ? 'New thread'
+      : (threads.data?.find((t) => t.id === threadId)?.title ?? 'Thread')
+  useTitle(title)
 
   if (missing(project)) {
     const { title, detail } = describeError(project.error)
@@ -225,10 +231,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     if (phone) setSheetOpen(true)
   }
 
-  const title =
-    threadId === null
-      ? 'New thread'
-      : (threads.data?.find((t) => t.id === threadId)?.title ?? 'Thread')
   const noThread = threadId !== null && missing(messages) && !live
   const loading = threadId !== null && messages.isPending && !live
   const unread = threadId !== null && !loading && !messages.data && !live
@@ -301,8 +303,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       selected={of.n}
       onSelect={(n) => select(of.exchange, n)}
       tabs={inDrawer ? 'top' : 'side'}
-      // The wide screen has the trace under the sheet.
-      bounded={layout === 'wide'}
+      // The passage scrolls in its own box, so it can open at the mark. In a drawer the
+      // sheet does that by itself.
+      bounded={!inDrawer}
       onClose={inDrawer ? () => setSheetOpen(false) : undefined}
     />
   )
@@ -457,7 +460,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             'min-h-0 min-w-0 overflow-y-auto bg-tint py-5 pr-4',
             layout === 'wide'
               ? 'pr-6 [&_[role=tabpanel]]:min-h-[min(32rem,55dvh)]'
-              : 'col-start-2 border-t max-lg:landscape:col-start-3 max-lg:landscape:border-t-0 lg:col-start-3 lg:border-t-0',
+              : // The sheet fills this column and no more: `cqh` is its height.
+                'col-start-2 border-t [--sheet-max:max(16rem,100cqh)] [container-type:size] max-lg:landscape:col-start-3 max-lg:landscape:border-t-0 lg:col-start-3 lg:border-t-0',
           )}
         >
           {shown ? sheetPanel(shown) : <EmptySheet>{noExhibitText(latest)}</EmptySheet>}

@@ -167,6 +167,39 @@ describe('the replay', () => {
     expect(replay()).toHaveTextContent(cited.trace.models.llm)
   })
 
+  it('scrolls a long passage inside the sheet, so the trace stays close under it', () => {
+    open()
+    skip()
+
+    expect(within(evidence()).getByRole('tabpanel')).toHaveClass('overflow-y-auto')
+  })
+
+  it('names the exhibits in the trace, and their section in the list', () => {
+    open()
+    skip()
+
+    const table = screen.getByRole('region', { name: 'Candidate passages' })
+    expect(within(table).getByText('Exhibit 1')).toBeInTheDocument()
+    expect(within(table).getByText('Exhibit 2')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Exhibits cited' })).toHaveTextContent(
+      'QuickStart › Redirection and History',
+    )
+  })
+
+  it('shows the used rows of the other run afresh when it is chosen', () => {
+    open()
+    skip()
+    press(/^Show all/)
+
+    press('A refusal')
+    advance(10_000)
+
+    expect(screen.getByRole('button', { name: /^Show all/ })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    )
+  })
+
   it('keeps the trace behind "How this was found" below that width', () => {
     screenWidth(1100)
     open()

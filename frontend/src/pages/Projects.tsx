@@ -13,6 +13,7 @@ import { Field } from '@/ui/Field'
 import { formatDate } from '@/ui/formatDate'
 import { LoadFailure, LoadingRows } from '@/ui/ListState'
 import { useConfirmDelete } from '@/ui/useConfirmDelete'
+import { useTitle } from '@/ui/useTitle'
 
 type Project = Schema['ProjectOut']
 
@@ -116,6 +117,7 @@ function ProjectRow({ project, onDelete }: { project: Project; onDelete: () => v
 }
 
 export default function Projects() {
+  useTitle('Projects')
   const api = useApi()
   const client = useQueryClient()
   const projects = useProjects()

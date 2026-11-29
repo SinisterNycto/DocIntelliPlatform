@@ -16,6 +16,7 @@ import { Skeleton } from '@/ui/Skeleton'
 import { closestSentence } from './closestSentence'
 import { exhibitAddress, exhibitTitle } from './exhibitTitle'
 import { Passage } from './Passage'
+import { scrollToMark } from './scrollToMark'
 
 export type Exhibit = {
   n: number
@@ -42,7 +43,10 @@ export type ExhibitSheetProps = {
   onClose?: () => void
   /** `top`: the numbers run across, and the sheet scrolls inside a box of limited height. */
   tabs?: 'side' | 'top'
-  /** With tabs at the side: the passage scrolls in its own box, so what is below stays near. */
+  /**
+   * With tabs at the side: the passage scrolls in its own box, so what is below stays near.
+   * The box's height is `--sheet-max`, where whoever places the sheet sets it.
+   */
   bounded?: boolean
 }
 
@@ -78,6 +82,7 @@ function Quoted({
         <Passage text={exhibit.text} range={range} />
       </div>
       <p
+        data-foot=""
         className={cn(
           'text-xs text-muted',
           scrolls ? 'sticky bottom-0 mt-1 bg-white pt-3 pb-4' : 'mt-4',
@@ -123,6 +128,7 @@ export function ExhibitSheet({
 
   // Another exhibit is read from its top, where the panel scrolls by itself.
   const panel = useRef<HTMLDivElement>(null)
+  const [scrolled, setScrolled] = useState(false)
   useLayoutEffect(() => {
     if (panel.current) panel.current.scrollTop = 0
   }, [selected])
@@ -130,22 +136,26 @@ export function ExhibitSheet({
   // Then from the marked sentence, if that is further down than the box shows.
   const text = shown?.text
   useEffect(() => {
+    let dropped = false
+    const open = () => {
+      const box = panel.current
+      if (!box || dropped) return
+      // 2 px keep the line above under the heading. The label covers the box's bottom edge,
+      // 44 px of it unless it wraps.
+      const foot = box.querySelector<HTMLElement>('[data-foot]')?.offsetHeight || 44
+      scrollToMark(box, (heading.current?.offsetHeight ?? 0) + 2, foot)
+    }
     // A frame later: a drawer opens in an effect, and has no size before that.
     const frame = requestAnimationFrame(() => {
-      const box = panel.current
-      const mark = box?.querySelector('mark')
-      if (!box || !mark) return
-      const at = mark.getBoundingClientRect()
-      const view = box.getBoundingClientRect()
-      // How far the sentence is below what shows; the label covers the box's last 44 px.
-      const below = at.bottom - (view.top + box.clientHeight - 44)
-      if (below <= 0) return
-      // A little further, for what follows it, but never past its own first line.
-      const context = Math.min(below, box.clientHeight / 3)
-      const covered = (heading.current?.offsetHeight ?? 0) + 8
-      box.scrollTop += Math.min(below + context, at.top - view.top - covered)
+      // Laid out now, which asks for the serif; lines move when it arrives, so wait for it.
+      void panel.current?.offsetHeight
+      if (document.fonts?.status === 'loading') void document.fonts.ready.then(open)
+      else open()
     })
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      dropped = true
+      cancelAnimationFrame(frame)
+    }
   }, [selected, text, claim])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -217,6 +227,7 @@ export function ExhibitSheet({
         id={panelId}
         aria-labelledby={tabId(selected)}
         tabIndex={0}
+        onScroll={(event) => setScrolled(event.currentTarget.scrollTop > 0)}
         className={cn(
           'min-w-0 bg-white px-4 sm:px-7',
           // What takes focus is not left under the heading or the label.
@@ -224,14 +235,20 @@ export function ExhibitSheet({
           top
             ? 'min-h-0 overflow-y-auto border-t focus-visible:-outline-offset-2'
             : 'min-h-64 border',
-          !top && (bounded ? 'max-h-[max(22rem,64dvh)] overflow-y-auto' : 'py-5 sm:py-6'),
+          !top &&
+            (bounded
+              ? 'max-h-[var(--sheet-max,max(22rem,64dvh))] overflow-y-auto'
+              : 'py-5 sm:py-6'),
         )}
       >
         <div
           ref={heading}
+          data-scrolled={scrolls && scrolled ? '' : undefined}
           className={cn(
-            // The number, name, place and Close stay in reach however long the passage is.
-            scrolls && 'sticky top-0 z-10 bg-white pb-1',
+            // The number, name, place and Close stay in reach however long the passage is,
+            // with a rule under them while it runs beneath.
+            scrolls &&
+              'sticky top-0 z-10 border-b border-transparent bg-white pb-2 data-scrolled:border-line',
             top && 'pt-4',
             !top && bounded && 'pt-5 sm:pt-6',
           )}

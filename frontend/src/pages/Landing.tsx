@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import data from '@/data/eval.json'
 import { MEASURES } from '@/data/measures'
 import { Replay } from '@/demo/Replay'
+import { useTitle } from '@/ui/useTitle'
 
 const REPOSITORY = 'https://github.com/SinisterNycto/DocIntelliPlatform'
 
@@ -27,6 +28,7 @@ const POINTS = [
 const link = 'inline-flex min-h-10 items-center text-blue underline pointer-coarse:min-h-11'
 
 export default function Landing() {
+  useTitle('Cited or refused answers')
   return (
     <div className="min-h-dvh">
       <header className="flex min-h-14 flex-wrap items-center justify-between gap-x-6 border-b px-4 py-1 sm:px-8">
@@ -53,9 +55,9 @@ export default function Landing() {
             Answers from your documents, cited or refused
           </h1>
           <p className="mt-3 max-w-[62ch] text-base">
-            DocIntelli reads the web pages, repositories and files you add. It answers from them and
-            shows the passages it used, or says they don’t contain the answer. An answer that does
-            neither is marked “Not cited”. Open a number to read its passage.
+            DocIntelli answers from the web pages, repositories and files you add and shows the
+            passages it used, or says they don’t contain the answer. An answer that does neither is
+            marked “Not cited”. Open a number to read its passage.
           </p>
         </div>
 

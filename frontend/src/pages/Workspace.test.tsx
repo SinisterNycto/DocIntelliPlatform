@@ -938,6 +938,14 @@ describe('Workspace: how an answer was found, on a wide screen', () => {
     expect(howButtons()[0]).toHaveAttribute('aria-current', 'true')
   })
 
+  it('names the cited candidates by their exhibit', async () => {
+    setup('/app/p/p1/t/t1', history())
+    const table = await screen.findByRole('table')
+    expect(within(table).getByText('Exhibit 1')).toBeInTheDocument()
+    expect(within(table).getByText('Exhibit 2')).toBeInTheDocument()
+    expect(within(table).queryByText('used')).not.toBeInTheDocument()
+  })
+
   it('shows the trace of a refusal, which has no exhibit', async () => {
     const [question, answer] = exchange(1)
     setup('/app/p/p1/t/t1', {
@@ -1097,6 +1105,23 @@ describe('Workspace: between 768 and 1280 px', () => {
     expect(evidence()).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Threads and sources' })).not.toBeInTheDocument()
+  })
+
+  it.each([800, 1100])('opens a long passage at the marked sentence at %i px', async (width) => {
+    screenWidth(width)
+    // A box 400 px tall with the mark far below it.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      const top = this.tagName === 'MARK' ? 900 : 0
+      return { top, bottom: top + 20 } as DOMRect
+    })
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400)
+    setup('/app/p/p1/t/t1', history())
+    await waitFor(() =>
+      expect(within(evidence()).getByRole('tabpanel').scrollTop).toBeGreaterThan(500),
+    )
+    expect(within(evidence()).getByRole('tabpanel')).toHaveClass('overflow-y-auto')
   })
 
   it('offers no trace for an answer still being written, nor for a bare question', async () => {

@@ -4,6 +4,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import data from '@/data/eval.json'
 import { MEASURES, percent, score } from '@/data/measures'
+import { useTitle } from '@/ui/useTitle'
 
 const { v1, current, stream } = data
 const { retrieval } = current
@@ -57,6 +58,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
 }
 
 export default function Eval() {
+  useTitle('Eval results')
   return (
     <div className="min-h-dvh">
       <header className="flex min-h-14 items-center border-b px-4 py-2 sm:px-8">

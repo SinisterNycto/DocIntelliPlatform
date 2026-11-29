@@ -1,6 +1,8 @@
 import { Link } from 'react-router-dom'
+import { useTitle } from '@/ui/useTitle'
 
 export default function NotFound() {
+  useTitle('Page not found')
   return (
     <main className="mx-auto max-w-xl px-6 py-24">
       <h1 className="text-2xl font-semibold">Page not found</h1>
