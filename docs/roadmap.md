@@ -94,7 +94,7 @@ Each step is kept only if eval improves (steps 1–6 were screened in an offline
 
 **Done when:** every API the new frontend needs exists, is typed and is tested.
 
-### Phase 6 — Frontend rebuild (using your frontend skills) *(built 2026-11-29: plan `docs/superpowers/plans/2026-11-29-phase-6-frontend.md`; real-stack pass pending)*
+### Phase 6 — Frontend rebuild (using your frontend skills) *(complete 2026-11-29: plan `docs/superpowers/plans/2026-11-29-phase-6-frontend.md`)*
 After phase 5, so the UI is built against stable contracts.
 - Design system, landing page, sign-in
 - Workspace: sources panel with live ingestion progress, streaming chat, citation chips that open the exact source passage
