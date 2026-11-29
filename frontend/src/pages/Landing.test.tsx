@@ -152,6 +152,51 @@ describe('the recorded answer', () => {
   })
 })
 
+describe('the thread', () => {
+  // jsdom lays nothing out: the passage box shows 100 to 500, and the mark is where we say.
+  let markTop = 150
+  const rect = (top: number, height: number) =>
+    ({ top, bottom: top + height, left: 10, right: 20, width: 10, height }) as DOMRect
+
+  beforeEach(() => {
+    markTop = 150
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width'),
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }))
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return this.getAttribute('aria-label') === 'Passage' ? rect(100, 400) : rect(0, 10)
+    })
+    Element.prototype.getClientRects = () => [rect(markTop, 20)] as unknown as DOMRectList
+  })
+
+  afterEach(() => {
+    delete (Element.prototype as Partial<Element>).getClientRects
+    vi.restoreAllMocks()
+  })
+
+  const thread = () => document.querySelector('svg.thread')
+  const scrollTo = (top: number) => {
+    markTop = top
+    fireEvent.scroll(screen.getByRole('group', { name: 'Passage' }))
+  }
+
+  it('is drawn only while the marked sentence shows in the passage', () => {
+    open()
+    expect(thread()).toBeInTheDocument()
+
+    scrollTo(40) // above the box
+    expect(thread()).not.toBeInTheDocument()
+    scrollTo(600) // below it
+    expect(thread()).not.toBeInTheDocument()
+    scrollTo(300)
+    expect(thread()).toBeInTheDocument()
+  })
+})
+
 describe('the page', () => {
   beforeEach(open)
 

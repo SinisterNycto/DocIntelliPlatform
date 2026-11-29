@@ -34,14 +34,18 @@ function pageFor(n: number) {
 /**
  * From under the number, along the foot of its line to the edge of the answer, then across
  * to the left of the marked sentence: it never runs through the words. In `root`'s pixels.
+ * None while the sentence is scrolled out of `box`: it would point at nothing.
  */
-function threadPath(root: HTMLElement, n: number) {
+function threadPath(root: HTMLElement, box: HTMLElement, n: number) {
   if (!window.matchMedia?.(SIDE_BY_SIDE).matches) return null
   const button = root.querySelector(`button[data-exhibit="${n}"]`)
   const answer = button?.closest('.markdown')?.getBoundingClientRect()
   const from = button?.getBoundingClientRect()
   const to = root.querySelector('mark')?.getClientRects?.()[0]
   if (!from || !answer || !to) return null
+  const shown = box.getBoundingClientRect()
+  const middle = to.top + to.height / 2
+  if (middle < shown.top || middle > shown.bottom) return null
   const origin = root.getBoundingClientRect()
   const x1 = from.left + from.width / 2 - origin.left
   const y1 = from.bottom - origin.top
@@ -83,7 +87,7 @@ export function Thread({
     if (!box || !root.current) return
     box.scrollTop = 0
     scrollToMark(box, 0, 0)
-    const draw = () => root.current && setThread(threadPath(root.current, selected))
+    const draw = () => root.current && setThread(threadPath(root.current, box, selected))
     draw()
     // Again once the fonts have moved the lines, and whenever the layout changes.
     void document.fonts?.ready.then(draw)
