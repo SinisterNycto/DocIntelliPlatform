@@ -82,6 +82,13 @@ describe('the recorded answer', () => {
     expect(marker(1)).toHaveAttribute('aria-pressed', 'true')
   })
 
+  it('shows links inside the passage as plain text, so no one is led away', () => {
+    open()
+
+    expect(evidence()).toHaveTextContent('can easily mask unnecessary network')
+    expect(within(evidence()).queryByRole('link')).not.toBeInTheDocument()
+  })
+
   it('has a button on the page for each passage', () => {
     open()
     const tab = (n: number) =>

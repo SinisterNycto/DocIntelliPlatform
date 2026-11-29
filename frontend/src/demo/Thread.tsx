@@ -162,7 +162,7 @@ export function Thread({
             key={selected}
             className="min-h-0 flex-1 overflow-y-auto py-5"
           >
-            <Passage text={page.text} range={page.range} />
+            <Passage text={page.text} range={page.range} plainLinks />
           </div>
           <p className="border-t pt-3 text-sm text-muted">
             {page.range ? 'Closest matching sentence marked' : 'No single sentence stands out'}
