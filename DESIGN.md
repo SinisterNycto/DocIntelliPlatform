@@ -1,303 +1,255 @@
 ---
 name: DocIntelli
-description: "Exhibit File: a light documentation assistant where every claim points at a numbered exhibit."
+description: "Blue side rail: a light documentation assistant where every claim points at a numbered source, shown as a page beside the answer."
 colors:
   white: "#ffffff"
   ink: "#131a2b"
   muted: "#556079"
   line: "#d5dbe6"
+  faint: "#e9edf6"
   tint: "#eef1f7"
+  page: "#f4f6fc"
   blue: "#1b4fd8"
+  navy: "#12307f"
+  wash: "#e3eaff"
+  chip: "#eef2ff"
+  stack: "#cbd8ff"
+  pale: "#d5deff"
   mark: "#dbe6ff"
   highlight: "#ffe27a"
+  ok: "#0c6b47"
+  ok-wash: "#e3f6ec"
+  busy: "#7a5600"
+  busy-wash: "#fff4c9"
   danger: "#b42318"
+  danger-wash: "#fbeceb"
   warn: "#8a5300"
+  warn-wash: "#f8f1e5"
   control-border: "color-mix(in srgb, #556079 75%, white)"
 typography:
   display:
     fontFamily: "Public Sans Variable, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "2.25rem"
-    fontWeight: 700
-    lineHeight: 1.25
-    letterSpacing: "-0.025em"
+    fontSize: "clamp(2.25rem, 4vw, 3.75rem)"
+    fontWeight: 800
+    lineHeight: 1.02
+    letterSpacing: "-0.04em"
   headline:
     fontFamily: "Public Sans Variable, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "1.25rem"
-    fontWeight: 600
-    lineHeight: 1.375
+    fontSize: "1.625rem"
+    fontWeight: 800
+    lineHeight: 1.15
+    letterSpacing: "-0.025em"
   title:
     fontFamily: "Public Sans Variable, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "1.125rem"
-    fontWeight: 600
+    fontSize: "1rem"
+    fontWeight: 800
   body:
     fontFamily: "Public Sans Variable, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "0.9375rem"
+    fontSize: "0.875rem"
     fontWeight: 400
-    lineHeight: 1.55
+    lineHeight: 1.5
   answer:
     fontFamily: "Public Sans Variable, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "1.0625rem"
-    fontWeight: 400
-    lineHeight: 1.6
-  quote:
-    fontFamily: "Source Serif 4 Variable, ui-serif, Georgia, serif"
-    fontSize: "1.125rem"
+    fontSize: "0.96875rem"
     fontWeight: 400
     lineHeight: 1.7
+  quote:
+    fontFamily: "Source Serif 4 Variable, ui-serif, Georgia, serif"
+    fontSize: "0.96875rem"
+    fontWeight: 400
+    lineHeight: 1.65
   small:
     fontFamily: "Public Sans Variable, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "0.875rem"
-  data:
-    fontFamily: "Public Sans Variable, ui-sans-serif, system-ui, sans-serif"
-    fontSize: "0.8125rem"
-    lineHeight: 1.375
-    fontFeature: "tnum"
+    fontSize: "0.78rem"
   label:
     fontFamily: "Public Sans Variable, ui-sans-serif, system-ui, sans-serif"
     fontSize: "0.75rem"
+    fontWeight: 700
 rounded:
-  marker: "3px"
-  sm: "0.25rem"
-  md: "0.375rem"
-  lg: "0.5rem"
+  marker: "5px"
+  control: "10px"
+  chip: "0.75rem"
+  card: "1rem"
+  pill: "9999px"
 spacing:
   "1": "0.25rem"
-  "1.5": "0.375rem"
   "2": "0.5rem"
   "3": "0.75rem"
   "4": "1rem"
   "5": "1.25rem"
   "6": "1.5rem"
-  "8": "2rem"
-  "12": "3rem"
+  "9": "2.25rem"
 components:
   button-primary:
     backgroundColor: "{colors.blue}"
     textColor: "{colors.white}"
-    rounded: "{rounded.md}"
+    rounded: "{rounded.control}"
     padding: "0.375rem 1rem"
     height: "2.5rem"
   button-secondary:
     backgroundColor: "{colors.white}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.md}"
-    padding: "0.375rem 1rem"
+    rounded: "{rounded.control}"
     height: "2.5rem"
-  button-secondary-hover:
-    backgroundColor: "{colors.tint}"
   button-quiet:
     textColor: "{colors.blue}"
-    rounded: "{rounded.md}"
-    height: "2.5rem"
+    rounded: "{rounded.control}"
   button-danger:
     backgroundColor: "{colors.danger}"
     textColor: "{colors.white}"
-    rounded: "{rounded.md}"
-    padding: "0.375rem 1rem"
-    height: "2.5rem"
+    rounded: "{rounded.control}"
   input:
     backgroundColor: "{colors.white}"
     textColor: "{colors.ink}"
-    rounded: "{rounded.md}"
-    padding: "0.5rem 0.75rem"
+    rounded: "{rounded.control}"
     height: "2.5rem"
-  exhibit-marker:
-    textColor: "{colors.blue}"
-    typography: "{typography.label}"
-    rounded: "{rounded.marker}"
-    padding: "0 0.25rem"
-    height: "1.25rem"
-  exhibit-marker-active:
+  card:
+    backgroundColor: "{colors.white}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.card}"
+  rail:
     backgroundColor: "{colors.blue}"
     textColor: "{colors.white}"
-  exhibit-tab:
-    backgroundColor: "{colors.line}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.md}"
-    height: "3.5rem"
-  exhibit-tab-selected:
+    width: "14.5rem"
+  rail-link-current:
     backgroundColor: "{colors.white}"
+    textColor: "{colors.navy}"
+    rounded: "{rounded.control}"
+  question:
+    backgroundColor: "{colors.blue}"
+    textColor: "{colors.white}"
+    rounded: "{rounded.card}"
+  source-marker:
+    backgroundColor: "{colors.wash}"
     textColor: "{colors.blue}"
-  exhibit-row:
+    rounded: "{rounded.marker}"
+    height: "1.1875rem"
+  source-marker-active:
+    backgroundColor: "{colors.blue}"
+    textColor: "{colors.white}"
+  source-chip:
+    backgroundColor: "{colors.white}"
     textColor: "{colors.ink}"
-    padding: "0.5rem"
-    height: "2.5rem"
-  exhibit-row-active:
-    backgroundColor: "{colors.tint}"
-  used-tag:
-    backgroundColor: "{colors.mark}"
-    textColor: "{colors.ink}"
-    typography: "{typography.label}"
-    rounded: "{rounded.sm}"
-    padding: "0 0.25rem"
-  notice-info:
-    backgroundColor: "{colors.tint}"
-    textColor: "{colors.ink}"
-    rounded: "{rounded.md}"
-    padding: "0.75rem 1rem"
-  rail:
-    backgroundColor: "{colors.tint}"
-    textColor: "{colors.ink}"
-    width: "16.75rem"
+    rounded: "{rounded.chip}"
+  source-chip-selected:
+    backgroundColor: "{colors.chip}"
+  kind-pill-selected:
+    backgroundColor: "{colors.wash}"
+    textColor: "{colors.navy}"
+    rounded: "{rounded.pill}"
+  status-ready:
+    backgroundColor: "{colors.ok-wash}"
+    textColor: "{colors.ok}"
+    rounded: "{rounded.pill}"
+  status-reading:
+    backgroundColor: "{colors.busy-wash}"
+    textColor: "{colors.busy}"
+    rounded: "{rounded.pill}"
+  status-failed:
+    backgroundColor: "{colors.danger-wash}"
+    textColor: "{colors.danger}"
+    rounded: "{rounded.pill}"
 ---
 
 # Design System: DocIntelli
 
 ## Overview
 
-**Creative North Star: "Exhibit File"**
+**Creative North Star: "Blue side rail"**
 
-DocIntelli reads like an evidence bundle: an answer on a white page, and beside it the numbered exhibit it rests on. Every claim points at a number, and the same number appears on the inline marker, on the row under the answer and on the tab of the evidence sheet. A refusal is set with the same rules and weight as a cited answer.
+The same product on both sides of sign-in: the landing's blue, its yellow highlighter and its heavy headings. Inside, a solid blue rail holds where you are; the work sits on white cards over a pale ground; and the source of an answer is a white page floating beside it, with the matching sentence in yellow. Every claim points at a number, and the same number is on the inline marker, on the chip under the answer and on the button on the page.
 
-The system is light only and flat. A white work area sits against a cool tinted rail and evidence column, divided by hairlines. One blue carries every action and every pointer to evidence. Public Sans runs the interface; Source Serif 4 appears only where the words belong to a source document. It is not a chat-bubble column with footnote links, and not a dashboard of cards.
+The system is light only. Text is small and calm (14px, answers 15.5px, page titles 26px); the finish comes from depth, hierarchy and hover and focus states, not size.
 
 **Key Characteristics:**
-- Numbered exhibits as the one navigational device between answer and evidence.
-- Two tones of surface (white and tint), hairlines, and a 2 px ink rule to open a list.
-- One accent.
-- Plain copy that states limits.
+- Numbered sources as the one navigational device between answer and passage.
+- Blue rail, pale ground, white cards with a soft deep shadow.
+- One blue, one highlighter. Status colours only beside a word.
+- Plain words: no scores, model names, traces or developer terms.
 
 ## Colors
 
-A cool, near-neutral set with a single saturated blue. These are the only colours: Tailwind's default palette is cleared in the theme.
+The theme clears Tailwind's default palette; these are the only colours.
 
-### Primary
-- **Exhibit Blue** (`blue`): primary buttons, links, exhibit numbers, the selected tab, radio and caret accent, the focus ring.
-- **Mark Wash** (`mark`): the closest matching sentence, text selection, a chosen feedback button, marker hover.
-
-### Neutral
-- **White** (`white`): the work area and the evidence sheet.
-- **Filing Tint** (`tint`): rail, evidence column, side column of app pages, drawers, code blocks, hover and active rows.
-- **Ink** (`ink`): text and the 2 px list rule. At 40% it is the modal backdrop.
-- **Muted Slate** (`muted`): secondary text, placeholders, table headers.
-- **Hairline** (`line`): the default border colour of everything, the unselected exhibit tab, skeletons.
-- **Control Edge** (`control-border`): input, select and composer borders, darker than the hairline so the box reaches 3:1.
-
-### Status
-- **Danger** (`danger`): failures, field errors, destructive actions.
-- **Warn** (`warn`): stale data, an uncited or unfinished answer, skipped documents.
-
-Warn and error notices are a 5% wash of the colour with a 40% border and an icon; the words carry the meaning as well.
-
-### Named Rules
-**The One Blue Rule.** Blue means "act" or "this is the evidence". It is never decoration, and no second accent is added.
+- **Blue** (`blue`): rail, primary buttons, links, source numbers, the question bubble, focus ring.
+- **Highlight** (`highlight`): the closest matching sentence, the middle page of a project's stack, the account picture, an error line on the rail, and the landing's thread.
+- **Navy / Wash / Chip / Stack** (`navy`, `wash`, `chip`, `stack`): blue's family for the current item, number badges and icon tiles, the selected chip, and dashed borders.
+- **Pale** (`pale`): secondary text on solid blue only. On the white-tinted current row use white.
+- **White / Page / Faint** (`white`, `page`, `faint`): cards and the reading column, the ground behind them, rules inside a card.
+- **Ink / Muted / Line** (`ink`, `muted`, `line`): text, secondary text, default borders. `tint` is the ground of code.
+- **Control Edge** (`control-border`): input and composer borders, darker than `line` so the box reaches 3:1.
+- **Status** (`ok`, `busy`, `danger`, `warn`, each with a wash): Ready, Reading, Failed, and warnings. The word carries the meaning.
+- **Mark** (`mark`): text selection and hover on a number. Not the sentence highlight.
 
 ## Typography
 
-**Display and Body Font:** Public Sans Variable (with ui-sans-serif, system-ui)
-**Quotation Font:** Source Serif 4 Variable (with ui-serif, Georgia)
-**Code:** the default monospace stack, for code in answers, passages and run names only.
+Public Sans runs the interface; Source Serif 4 appears only where the words belong to a source document; the default monospace stack for code. Emphasis is by weight: 800 for headings and numbers, 700 for names and buttons, 400 for reading.
 
-**Character:** a sober civic sans for the product, and a book serif that marks where the product stops speaking and the document begins. Both are self-hosted through Fontsource.
-
-### Hierarchy
-- **Display** (800, `clamp(2.25rem, 4vw, 3.75rem)`, 1.02, -0.04em): the landing headline only. The landing's second heading is the same face at up to 2.5rem.
-- **Headline** (600, 1.25rem, 1.375): the asked question and app page titles. Standalone public and error pages use 1.5rem for their title.
-- **Title** (600, 1.125rem): section headings, dialog titles, empty states. The wordmark is the same size at 700.
-- **Answer** (400, 1.0625rem, 1.6, at most 68ch): the answer text.
-- **Quote** (serif 400, 1.0625rem on phones and 1.125rem from 640 px, 1.7): passage text.
-- **Body** (400, 0.9375rem, 1.55): everything else. Prose blocks cap at 62 to 65ch.
-- **Small** (0.875rem): source details, state lines.
-- **Data** (0.8125rem, tabular figures): code blocks.
-- **Label** (0.75rem): captions, hints under exhibits, tags.
-
-Emphasis is by weight: 600 for headings, labels and row names, 700 for the wordmark and exhibit numbers.
-
-### Named Rules
-**The Borrowed Words Rule.** The serif is for quoted source text and nothing else.
+- **Headline** (26px, 800): page titles in the app. **Display** is the landing headline only.
+- **Title** (16px, 800): card headings, dialog titles. The passage page's name is 15px.
+- **Body** (14px, 1.5): everything in the app (the `.app` class; the landing keeps 15px).
+- **Answer** (15.5px, 1.7, at most 62ch). **Quote** (serif, 15.5px, 1.65).
+- **Small** (12.5px): details, hints, captions. **Label** (12px): pills, rail headings.
 
 ## Layout
 
-The workspace is a full-height frame in which each column scrolls on its own.
+- **Rail:** 14.5rem from 1280 px, 13rem from 1024, 15rem from 768 (12rem on a short landscape screen). Wordmark, project switcher (when a project is chosen), Projects / Chat / Sources, on the chat screen the conversations, and the account at the foot. On a screen under 30rem tall the whole rail scrolls.
+- **Below 768 px:** a blue bar with a menu button, the conversation's name or the wordmark, and the account; the rail becomes a blue drawer; the passage a white bottom sheet (at most 85dvh).
+- **Projects:** a title row with "New project", then cards in one, two or three columns by the column's width (at most 65.5rem), with a dashed "New project" tile. The form opens in a dialog.
+- **Sources:** "Add a source" card, then one card of source rows, then "Documents" as the same kind of rows. Rows rearrange by the card's width, not the window's.
+- **Chat:** a white conversation column (centred, at most 52rem) and, from 1024 px or on a landscape screen, the passage column on the pale ground (up to 27.5rem); on an upright tablet it sits under the conversation (3:2).
 
-- **From 1280 px:** three columns. A 16.75rem tinted rail, the thread, and a tinted evidence column of `clamp(26rem, 39vw, 35rem)` holding the sheet.
-- **768 to 1279 px:** a 15rem rail, the thread and a narrower evidence column; on an upright screen the sheet sits under the thread (3:2 rows).
-- **Below 768 px:** one column. The rail is a left drawer, the exhibit a bottom sheet (at most 85dvh) with its tabs across the top.
-
-App pages use a 56 px header, then content with a 24rem tinted side column from 1024 px that stacks below on narrower screens. The landing page is the exception to the app's rules (see Landing).
-
-Spacing is a 4 px scale. Rows pad 8 to 16 px, page gutters are 16 px rising to 32 px, and exchanges in a thread are 48 px apart. Wide tables and code scroll inside their own box. On coarse pointers, buttons and rows grow to 44 px and inputs use 16px text.
+On coarse pointers, buttons and rows grow to 44 px and inputs use 16px text. Wide tables and code scroll in their own box; code on the passage page wraps.
 
 ## Elevation & Depth
 
-Flat. Depth is the step between white and tint plus 1 px hairlines. Only true overlays cast a shadow.
+- **Page** (`shadow-page`): every card, the passage page, dialogs and the bottom sheet.
+- **Float** (`shadow-float`): the composer.
+- Chips, pills and inputs are drawn with 1 to 1.5px rings, not shadows.
 
-### Shadow Vocabulary
-- **Overlay** (`box-shadow: 0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)`): modal dialogs and the bottom sheet.
-
-Inset shadows are drawn lines, not depth: the selected tab's 4 px blue edge, the 2 px underline of the marked sentence, and a 1 px edge on a sticky table column on phones.
-
-Motion is short and functional: 150 ms colour, margin and rotation changes, a 200 ms drawer slide on `cubic-bezier(0.22, 1, 0.36, 1)`, spinners and skeleton pulses. Reduced motion collapses all of it.
-
-### Named Rules
-**The Paper Rule.** Nothing at rest on the page casts a shadow.
+Motion is short: 150 ms colour changes, a project card lifting 2 px on hover, progress bars easing, a 200 ms drawer slide. Reduced motion collapses all of it.
 
 ## Shapes
 
-Small, firm corners: 3px on the inline marker, 0.25rem on tags and inline code, 0.375rem on buttons, inputs, notices and dialogs, 0.5rem on the bottom sheet's top corners. The evidence sheet is square-cornered, like paper. Exhibit tabs round only their outer side (left when beside the sheet, top when above it). Lists are not boxed: they are rows between hairlines.
+5px on number badges, 10px on buttons, inputs and rail rows, 12px on chips and notices, 16px on cards, dialogs and the sheet. Pills for the source kinds, statuses and the composer. The question bubble has one tight corner (bottom right).
 
 ## Landing
 
-The one page built to be noticed, not worked in. It may break the app's flat, tinted-white rules; the app may not borrow from it.
+The public page keeps its own look and shares only the tokens, `AnswerText` and `Passage`. Rules scoped to `.hero-answer` and `.hero-page` keep it as designed when those components change; check it with screenshots before and after.
 
 - **Blue field:** the first screen is solid `blue` with white text. A recorded question and answer sit beside the cited passage on one white page, which has a numbered button for each passage. No scores are shown.
 - **Thread:** from 1024 px a `highlight` line runs from the picked number, under its line of text, to the marked sentence. It never crosses the words. Narrower screens have no thread; picking a number brings the page into view.
-- **Highlight:** the closest matching sentence is marked in `highlight` (yellow) here only; the app keeps `mark`.
 - **Depth:** the page casts a large shadow and tilts one degree.
-- **Motion:** the page moves to the second exhibit once, after 4 s; the mark sweeps and the thread draws. Reduced motion: none of it.
-- **Copy for a first visit:** the answer stays short (220 characters at most, tested). No model name, scores or app terms such as "exhibit" in the visible text (user decision).
+- **Motion:** the page moves to the second source once, after 4 s; the mark sweeps and the thread draws. Reduced motion: none of it.
+- **Copy for a first visit:** the answer stays short (220 characters at most, tested). No model name or scores (user decision).
 - **Below:** a recorded refusal, then an `ink` footer. Links: Source code, Contact (a mail link; the address is not printed), Sign in.
 
 ## Components
 
-### Buttons
-Plain and solid; semibold label, 40 px tall (44 px on touch).
-- **Primary:** blue with white text. Hover dims to 90% brightness, press to 75%.
-- **Secondary:** white with a hairline border; hover tint, press hairline fill.
-- **Quiet:** text only in blue, with a faint ink wash on hover. Row-level Delete is quiet in danger red.
-- **Danger:** filled red, used to confirm a deletion.
-- **Busy and disabled:** busy keeps the label's width, shows a spinner and stays focusable; disabled is 50% opacity.
-- **Focus (all controls):** 2 px blue outline, offset 2 px.
-
-### Inputs / Fields
-Label in semibold above, muted hint, then a white control with the Control Edge border. Invalid turns the border red and adds an icon with the message below; disabled is tint with muted text. The composer is one bordered box holding a growing textarea and Send, and the whole box takes the focus ring.
-
-### Notices and States
-A bordered block with a leading icon and a semibold title: info on tint, warn and error as washes. Empty states are a title, one muted paragraph and at most one action, with no illustration. Loading is pulsing hairline bars; list skeletons start with the same 2 px ink rule as the list.
-
-### Navigation
-The rail holds the wordmark, a project select, threads, sources with a text status, and "Add a source" pinned at the bottom. The current thread is a white semibold row on the tint; rename and delete appear on hover, focus, the current row and touch screens. Page headers are a wordmark, a breadcrumb or a few text links, and a hairline.
-
-### Lists and Tables
-A 2 px ink rule on top, hairlines between rows, muted headers, right-aligned tabular figures. No zebra fill and no card around a row.
-
-### Exhibit marker, row and tab
-The signature, one number in three places.
-- **Marker:** a small blue-outlined button inline in the answer, with a larger hit area than its box. When it would start a sentence it reads "Exhibit n". Open is solid blue.
-- **Row:** under the answer, "Exhibit n" in bold blue in a 5.5rem column, then the document name, page and section.
-- **Tab:** beside the sheet, a hairline-filled tab that nudges out on hover. The selected one is white, joins the sheet and carries a **4 px blue side stripe** (a top stripe when the tabs run across on phones). The side stripe was chosen by the user for this tab.
-
-### Evidence sheet
-A white bordered sheet on the tint: "Exhibit n" with the document name, a rule, the heading path and page, then the passage in serif. The heading stays sticky when the passage scrolls. The closest matching sentence has a Mark Wash fill and a blue underline, and the caption below says exactly that, or that no sentence stands out.
-
-### Refusal
-Drawn as deliberately as a citation: the 2 px ink rule and a semibold row reading "No exhibit: the documents don't contain this".
+- **Buttons:** bold label, 40 px tall. Primary blue, secondary white with a ring, quiet text, danger red. Busy keeps its width, shows a spinner and stays focusable.
+- **Focus:** 2 px outline offset 2 px, blue; white on solid blue; blue again on a white box inside it (`.on-white`, dialogs).
+- **Rail:** the current place is a white row with navy text; the open conversation a white tint. Rename and delete show on the open row, on hover, on focus and on touch.
+- **Project card:** a stack of three pages with the project's first letter, name, description, created date, "Open". The whole card opens the chat; "Sources" and delete sit at the top right.
+- **Source row:** icon tile, name and details, status pill with a progress bar while reading, counts, and "More" which opens schedule, Sync now and Delete in a strip under the row (open by itself when the sync reported a problem; Escape closes it). Not a floating menu.
+- **Answer:** the question as a blue bubble at the right; the answer as plain text with number badges; source chips; "Was this helpful?" with Yes and No.
+- **Uncited:** one muted line, "No source cited. Check this before relying on it." **Refusal:** a dashed box, "Not found in your documents".
+- **Passage page:** name and section, a numbered button per source, a rule, the passage in serif, and at its foot "Closest matching sentence marked" (or "No single sentence stands out") with "Open original". Name and numbers stay put while the passage scrolls.
+- **Notices:** opaque washes with an icon and a bold title, so they read on white, pale and blue. **Empty states:** a dashed box with a title, one sentence and at most one action. **Loading:** pulsing bars in a card.
+- **Plain pages** (not found, sign-in not set up): the wordmark and one white card on blue. Sign-in is Clerk's card on blue.
 
 ## Do's and Don'ts
 
 ### Do:
-- **Do** give an exhibit the same number on its marker, row and tab.
+- **Do** give a source the same number on its marker, chip and page button.
 - **Do** call a marked sentence the "closest matching sentence"; citations are passage-level.
-- **Do** open a list or results table with the 2 px ink rule and separate rows with hairlines.
-- **Do** keep the rail and evidence column on the tint and the reading surfaces white.
+- **Do** say "Source 1", "Sources", "Conversations" and "New chat". Code may keep older names (`ExhibitSheet`, `ThreadList`).
 - **Do** pair every status colour with words.
 - **Do** keep keyboard focus visible, contrast at AA, touch targets at 44 px and reduced motion honoured.
 
 ### Don't:
+- **Don't** show "exhibit", scores, model names, traces or developer words in the interface.
+- **Don't** make text bigger to make the app look finished.
 - **Don't** set interface text in the serif.
 - **Don't** add colours outside the theme, a second accent or a dark variant without a deliberate change to the system.
-- **Don't** turn the conversation into chat bubbles or citations into footnote links.
-- **Don't** box content into a grid of cards or add SaaS furniture.
-- **Don't** put shadows on anything that is not an overlay.
-- **Don't** spread the blue side stripe to rows, notices or cards; it marks the selected exhibit tab only.
-- **Don't** invent numbers, users or testimonials.
+- **Don't** change how the landing looks as a side effect of changing the app.
+- **Don't** invent numbers, users or testimonials, or counts the API does not give.

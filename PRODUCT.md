@@ -38,9 +38,9 @@ Document text stays on infrastructure the user controls (MongoDB holds text, Pin
 ## Brand Commitments
 
 - Name: DocIntelli.
-- Calm light look with one blue accent.
+- Light look: one blue and one yellow highlighter, the same on the landing page and in the app (see `DESIGN.md`).
 - Phrase "cited or refused".
-- Copy is plain and states limits.
+- Copy is plain and states limits. The app says "Sources", "Conversations" and "New chat"; never "exhibit", scores, model names, traces or developer words (user decision, 2026-11-29).
 
 ## Evidence on Hand
 
