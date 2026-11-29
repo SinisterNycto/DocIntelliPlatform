@@ -305,10 +305,12 @@
   animation: sweep 0.9s 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
-/* A code name inside the marked sentence is highlighted with it, not boxed in grey. */
+/* A code name inside the marked sentence reads as part of it: same font, no box. */
 .hero-page .markdown mark code {
   background: transparent;
   padding: 0;
+  font-family: inherit;
+  font-size: inherit;
 }
 
 .thread path {
