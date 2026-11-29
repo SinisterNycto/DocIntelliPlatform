@@ -2,6 +2,10 @@
 
 Status: approved (2026-11-29), including the three decisions at the end. Product facts are in `PRODUCT.md`. Roadmap: `docs/roadmap.md`, phase 6.
 
+## Changed after the build (2026-11-29, user decision)
+
+The public pages below were replaced. The landing page is now a recorded answer beside its source with a thread to the marked sentence, one recorded refusal, and a footer with Source code and Contact. The `/eval` page, its data script and its CI check are deleted, and the app mentions no evaluation or first version. `eval/` is unchanged. See "Landing" in `DESIGN.md`. The parts of this spec about the replay, the trace on the landing page and the eval page no longer apply.
+
 ## Intent
 
 DocIntelli is a resume project. A judge with a few minutes should see that answers are grounded and that the system shows its work. A signed-in user should be able to add sources, ask, and check the passage behind a claim.

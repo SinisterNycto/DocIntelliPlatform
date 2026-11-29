@@ -22,8 +22,7 @@ describe('document titles', () => {
   })
 
   it.each([
-    ['/', 'Cited or refused answers · DocIntelli'],
-    ['/eval', 'Eval results · DocIntelli'],
+    ['/', 'Ask your docs, see the source · DocIntelli'],
     ['/sign-in', 'Sign in · DocIntelli'],
     ['/app', 'Projects · DocIntelli'],
     ['/app/p/p1', 'New thread · DocIntelli'],
@@ -36,8 +35,8 @@ describe('document titles', () => {
   })
 
   it('follows the reader from one page to the next', async () => {
-    const { router } = renderRoute('/eval')
-    await waitFor(() => expect(document.title).toBe('Eval results · DocIntelli'))
+    const { router } = renderRoute('/')
+    await waitFor(() => expect(document.title).toBe('Ask your docs, see the source · DocIntelli'))
     await router.navigate('/nope')
     await screen.findByRole('heading', { name: 'Page not found' })
     expect(document.title).toBe('Page not found · DocIntelli')

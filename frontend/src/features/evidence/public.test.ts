@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 
-// The public replay renders these components: they must not load the client or Clerk.
+// The public landing page renders some of these components: they must not load the client or Clerk.
 vi.mock('@clerk/clerk-react', () => {
   throw new Error('evidence components must not load Clerk')
 })

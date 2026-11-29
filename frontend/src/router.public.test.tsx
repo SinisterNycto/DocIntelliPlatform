@@ -11,8 +11,8 @@ vi.mock('@clerk/clerk-react', () => {
 
 describe('public routes', () => {
   it.each([
-    ['/', 'Answers from your documents, cited or refused'],
-    ['/eval', 'Evaluation'],
+    ['/', 'Ask your docs. See the source.'],
+    ['/eval', 'Page not found'],
     ['/nope', 'Page not found'],
   ])('renders %s without Clerk', async (path, heading) => {
     vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', '')

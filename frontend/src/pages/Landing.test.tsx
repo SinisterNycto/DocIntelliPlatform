@@ -2,9 +2,8 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import data from '@/data/eval.json'
-import { firstTokenMs, recordedRuns } from '@/demo/playback'
-import { screenWidth } from '@/test/screen'
+import { recordedRuns } from '@/demo/recording'
+import { NOT_FOUND } from '@/features/chat/turn'
 import licence from '../../public/licenses/httpx.txt?raw'
 import Landing from './Landing'
 
@@ -19,8 +18,8 @@ vi.mock('@/api/queries', () => {
 })
 
 const [cited, refused] = recordedRuns
-const GROUNDED = 'Grounded · 2 exhibits'
-const REFUSED = "No exhibit: the documents don't contain this"
+const REPOSITORY = 'https://github.com/SinisterNycto/DocIntelliPlatform'
+const EMAIL = 'swastik.negi2005@gmail.com'
 
 const fetch = vi.fn()
 
@@ -45,306 +44,136 @@ function open() {
 }
 
 const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms))
-const press = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
-const replay = () => screen.getByRole('region', { name: 'Recorded answers' })
-const skip = () => press('Skip')
-// The first button of that name is the marker in the answer.
 const marker = (n: number) => screen.getAllByRole('button', { name: `Exhibit ${n}` })[0]
 const evidence = () => screen.getByRole('region', { name: 'Evidence' })
+const pageTitle = () => within(evidence()).getByRole('heading', { level: 2 })
+const marked = () => [...evidence().querySelectorAll('mark')].map((m) => m.textContent).join('')
 
 function preferReducedMotion() {
   vi.stubGlobal('matchMedia', (query: string) => ({
-    matches: query.includes('prefers-reduced-motion') || query.includes('min-width'),
+    matches: query.includes('prefers-reduced-motion'),
     addEventListener: () => {},
     removeEventListener: () => {},
   }))
 }
 
-describe('the replay', () => {
-  it('says it is a recorded answer, by which model, when, and how long the first token took', () => {
+describe('the recorded answer', () => {
+  it('shows the question, the answer, and that it is a recording', () => {
     open()
 
-    const label = within(replay()).getByText(/^Recorded answer/)
-    expect(label).toHaveTextContent(cited.model)
-    expect(label).toHaveTextContent(cited.recorded_at.slice(0, 10))
-    const seconds = (firstTokenMs(cited) / 1000).toFixed(1)
-    expect(label).toHaveTextContent(`first token after ${seconds} s`)
-    expect(replay()).toHaveTextContent('Pauses are cut to 0.6 s')
+    expect(screen.getByText(cited.question)).toBeInTheDocument()
+    const answer = screen.getByRole('region', { name: 'Recorded answer' })
+    expect(answer).toHaveTextContent('does not follow redirects by default')
+    expect(answer).toHaveTextContent(`A recorded answer from ${cited.model}`)
   })
 
-  it('plays the events in order, waiting no longer than 0.6 s for any of them', () => {
-    open()
-    expect(screen.getByRole('heading', { name: cited.question })).toBeInTheDocument()
-    expect(screen.queryByText(/^Found/)).not.toBeInTheDocument()
-
-    advance(600)
-    expect(screen.getByText('Found 5 passages')).toBeInTheDocument()
-    expect(replay()).toHaveTextContent('Exhibits appear when the answer is finished.')
-    expect(replay()).toHaveTextContent('The trace appears when the answer is finished.')
-
-    // The first token took seconds; the rest follow at the pace they came.
-    advance(600)
-    advance(500)
-    expect(replay()).toHaveTextContent('states that')
-    expect(screen.queryByText(GROUNDED)).not.toBeInTheDocument()
-
-    advance(10_000)
-    expect(screen.getByText(GROUNDED)).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Play again' })).toBeInTheDocument()
-  })
-
-  it('jumps to the end with "Skip", and can be played again', () => {
+  it('opens on the first exhibit, with its closest sentence and rerank score', () => {
     open()
 
-    skip()
-    expect(screen.getByText(GROUNDED)).toBeInTheDocument()
-
-    press('Play again')
-    expect(screen.queryByText(GROUNDED)).not.toBeInTheDocument()
-    advance(10_000)
-    expect(screen.getByText(GROUNDED)).toBeInTheDocument()
-  })
-
-  it('shows the finished answer at once when motion is reduced', () => {
-    preferReducedMotion()
-    open()
-
-    expect(screen.getByText(GROUNDED)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Skip' })).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Play again' })).not.toBeInTheDocument()
-  })
-
-  it('announces nothing, playing by itself or by request', () => {
-    open()
-    const live = () => replay().querySelector('[aria-live], [role="status"], [role="alert"]')
-
-    for (const wait of [600, 600, 500, 10_000]) {
-      advance(wait)
-      expect(live()).toBeNull()
-    }
-    press('A refusal')
-    advance(600)
-    expect(live()).toBeNull()
-  })
-
-  it('names the pages by the end of their address', () => {
-    open()
-    skip()
-
-    expect(replay()).toHaveTextContent('quickstart.md')
-    expect(replay()).not.toHaveTextContent('raw.githubusercontent.com')
-  })
-
-  it('opens the exhibit of a clicked marker, with its closest sentence marked', () => {
-    open()
-    skip()
-    expect(within(evidence()).getByRole('tab', { name: 'Exhibit 1' })).toHaveAttribute(
-      'aria-selected',
-      'true',
+    expect(pageTitle()).toHaveTextContent('quickstart.md')
+    expect(evidence()).toHaveTextContent('QuickStart › Redirection and History')
+    expect(evidence()).not.toHaveTextContent('raw.githubusercontent.com')
+    expect(marked()).toContain('follow redirects')
+    expect(evidence()).toHaveTextContent('Closest matching sentence marked')
+    expect(evidence()).toHaveTextContent(
+      `Reranker ${cited.trace.candidates[0].rerank_score!.toFixed(2)}`,
     )
+    expect(marker(1)).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('shows the passage of the number that is picked', () => {
+    open()
 
     fireEvent.click(marker(2))
 
-    expect(within(evidence()).getByRole('tab', { name: 'Exhibit 2' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
-    expect(within(evidence()).getByRole('heading', { name: /^Exhibit 2 · / })).toBeInTheDocument()
-    expect(evidence()).toHaveTextContent('Requests Compatibility Guide › Redirects')
-    expect(evidence().querySelector('mark')).toHaveTextContent(
-      'You can still enable behaviour to automatically follow redirects',
-    )
-    expect(evidence()).toHaveTextContent('Marked: closest matching sentence')
+    expect(pageTitle()).toHaveTextContent('compatibility.md')
+    expect(marked()).toContain('instantiate a client')
     expect(marker(2)).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('shows how the answer was found beside the sheet on a wide screen', () => {
-    open()
-    skip()
-
-    expect(screen.getByRole('heading', { name: 'How this answer was found' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Candidate passages' })).toBeInTheDocument()
-    expect(replay()).toHaveTextContent(cited.trace.models.llm)
-  })
-
-  it('scrolls a long passage inside the sheet, so the trace stays close under it', () => {
-    open()
-    skip()
-
-    expect(within(evidence()).getByRole('tabpanel')).toHaveClass('overflow-y-auto')
-  })
-
-  it('names the exhibits in the trace, and their section in the list', () => {
-    open()
-    skip()
-
-    const table = screen.getByRole('region', { name: 'Candidate passages' })
-    expect(within(table).getByText('Exhibit 1')).toBeInTheDocument()
-    expect(within(table).getByText('Exhibit 2')).toBeInTheDocument()
-    expect(screen.getByRole('list', { name: 'Exhibits cited' })).toHaveTextContent(
-      'QuickStart › Redirection and History',
-    )
-  })
-
-  it('shows the used rows of the other run afresh when it is chosen', () => {
-    open()
-    skip()
-    press(/^Show all/)
-
-    press('A refusal')
-    advance(10_000)
-
-    expect(screen.getByRole('button', { name: /^Show all/ })).toHaveAttribute(
-      'aria-expanded',
-      'false',
-    )
-  })
-
-  it('keeps the trace behind "How this was found" below that width', () => {
-    screenWidth(1100)
-    open()
-    skip()
-    expect(screen.queryByRole('region', { name: 'Candidate passages' })).not.toBeInTheDocument()
-
-    press('How this was found')
-
-    expect(screen.getByRole('region', { name: 'Candidate passages' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'How this was found' })).toHaveAttribute(
-      'aria-expanded',
-      'true',
-    )
-  })
-
-  // Where the sheet is under the answer, or reaches past the screen, a press must show it.
-  it('brings the sheet into view when an exhibit is opened, and not by itself', () => {
+  // On a narrow screen the passage is under the answer: a press must show it.
+  it('brings the passage into view when a number is picked, and not by itself', () => {
     const scrolled = vi.fn()
     Element.prototype.scrollIntoView = scrolled
-    screenWidth(800)
     open()
-    skip()
+    advance(4_000)
     expect(scrolled).not.toHaveBeenCalled()
 
-    fireEvent.click(marker(2))
+    fireEvent.click(marker(1))
 
     expect(scrolled).toHaveBeenCalledWith({ block: 'nearest' })
-    expect(scrolled.mock.contexts[0]).toContainElement(evidence())
+    expect(scrolled.mock.contexts[0]).toBe(evidence())
     delete (Element.prototype as Partial<Element>).scrollIntoView
   })
 
-  it('opens the exhibit in a bottom sheet on a phone', () => {
-    screenWidth(390)
+  it('moves to the second exhibit once by itself, and then stays', () => {
     open()
-    skip()
-    expect(screen.queryByRole('region', { name: 'Evidence' })).not.toBeInTheDocument()
 
-    fireEvent.click(marker(2))
-
-    const sheet = screen.getByRole('dialog', { name: 'Exhibit' })
-    expect(within(sheet).getByRole('tab', { name: 'Exhibit 2' })).toHaveAttribute(
-      'aria-selected',
-      'true',
-    )
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Close' }))
-    expect(screen.queryByRole('dialog', { name: 'Exhibit' })).not.toBeInTheDocument()
+    advance(4_000)
+    expect(pageTitle()).toHaveTextContent('compatibility.md')
+    advance(60_000)
+    expect(pageTitle()).toHaveTextContent('compatibility.md')
   })
 
-  it('plays the refusal when it is chosen', () => {
+  it('does not move after the reader has picked a number', () => {
     open()
-    skip()
 
-    press('A refusal')
+    fireEvent.click(marker(1))
+    advance(60_000)
 
-    expect(screen.getByRole('button', { name: 'A refusal' })).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    )
-    expect(screen.getByRole('heading', { name: refused.question })).toBeInTheDocument()
-    expect(screen.queryByText(REFUSED)).not.toBeInTheDocument()
-    advance(10_000)
-    expect(screen.getByText(REFUSED)).toBeInTheDocument()
-    expect(evidence()).toHaveTextContent('This answer has no exhibit.')
-    expect(screen.getByRole('region', { name: 'Candidate passages' })).toBeInTheDocument()
+    expect(pageTitle()).toHaveTextContent('quickstart.md')
   })
 
-  it('credits the HTTPX documentation and ships its licence', () => {
+  it('does not move when motion is reduced', () => {
+    preferReducedMotion()
     open()
 
-    expect(replay()).toHaveTextContent('HTTPX documentation, © Encode OSS Ltd')
-    expect(screen.getByRole('link', { name: 'BSD-3-Clause licence' })).toHaveAttribute(
-      'href',
-      '/licenses/httpx.txt',
-    )
-    expect(licence).toContain('Encode OSS Ltd')
-    expect(licence).toContain('Redistributions in binary form must reproduce')
+    advance(60_000)
+
+    expect(pageTitle()).toHaveTextContent('quickstart.md')
   })
 })
 
 describe('the page', () => {
   beforeEach(open)
 
-  const links = () => screen.getAllByRole('link').map((a) => a.getAttribute('href'))
+  const links = () => screen.getAllByRole('link')
+  const hrefs = () => links().map((a) => a.getAttribute('href'))
 
-  it('has one headline and three points', () => {
+  it('has one headline', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1)
-    expect(screen.getByRole('heading', { level: 1, name: /cited or refused/i })).toBeInTheDocument()
-    const points = screen.getByRole('region', { name: 'How it behaves' })
-    expect(
-      within(points)
-        .getAllByRole('term')
-        .map((term) => term.textContent),
-    ).toEqual(['Self-hosted, your text stays home', 'Cited or refused', 'Measured'])
-  })
-
-  it('claims privacy only for running it yourself, and warns about a hosted demo', () => {
-    const points = screen.getByRole('region', { name: 'How it behaves' })
-    const [privacy] = within(points).getAllByRole('definition')
-    expect(privacy).toHaveTextContent('When you run DocIntelli yourself')
-    expect(privacy).toHaveTextContent('A hosted demo is different')
-    expect(privacy).toHaveTextContent('don’t upload private documents')
-    expect(privacy).toHaveTextContent('vectors can partly be turned back into text')
-  })
-
-  it('names the third outcome beside the headline', () => {
-    const intro = screen.getByRole('heading', { level: 1 }).parentElement!
-    expect(intro).toHaveTextContent('says they don’t contain the answer')
-    expect(intro).toHaveTextContent('does neither is marked “Not cited”')
-  })
-
-  it('links to the evaluation, to GitHub, and to sign-in exactly once', () => {
-    expect(links()).toContain('/eval')
-    expect(links()).toContain('https://github.com/SinisterNycto/DocIntelliPlatform')
-    expect(links().filter((href) => href?.startsWith('/sign-in'))).toEqual(['/sign-in'])
-    expect(links().filter((href) => href?.startsWith('/app'))).toEqual([])
-  })
-
-  it('quotes the eval results from data/eval.json', () => {
-    const table = screen.getByRole('table', { name: 'v1 and v2 over all questions' })
-    const row = (name: string) =>
-      within(within(table).getByRole('row', { name: new RegExp(`^${name}`) }))
-        .getAllByRole('cell')
-        .map((cell) => cell.textContent)
-    const { v1, current } = data
-    expect(row('Recall@5')).toEqual([
-      v1.overall['recall@5'].toFixed(3),
-      current.overall['recall@5'].toFixed(3),
-    ])
-    expect(row('Correctness')).toEqual([
-      v1.overall.correctness.toFixed(3),
-      current.overall.correctness.toFixed(3),
-    ])
-    expect(row('False refusals')).toEqual(['14.7%', '1.4%'])
-  })
-
-  it('states the limits beside the numbers', () => {
-    const { current, stream } = data
-    const section = screen.getByRole('region', { name: 'Measured against v1' })
-    expect(section).toHaveTextContent('judge is the model that wrote the answers')
-    expect(section).toHaveTextContent('not checked by hand')
-    expect(section).toHaveTextContent(
-      `${current.overall.errors} of ${current.items} questions got no answer`,
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+      'Ask your docs. See the source.',
     )
-    expect(section).toHaveTextContent(current.generator_model)
-    expect(section).toHaveTextContent(stream.generator_model)
-    expect(section).toHaveTextContent('chosen on the same questions')
+  })
+
+  it('shows a real refused question', () => {
+    const section = screen.getByRole('region', { name: /Not in there/ })
+    expect(section).toHaveTextContent(refused.question)
+    expect(section).toHaveTextContent(NOT_FOUND)
+    expect(section).toHaveTextContent('flagged as not cited')
+  })
+
+  it('links to the source code and to email without printing the address', () => {
+    const named = (name: string) => screen.getAllByRole('link', { name })
+    for (const link of named('Source code')) expect(link).toHaveAttribute('href', REPOSITORY)
+    for (const link of named('Contact')) {
+      expect(link).toHaveAttribute('href', `mailto:${EMAIL}`)
+    }
+    expect(named('Source code')).toHaveLength(2)
+    expect(named('Contact')).toHaveLength(2)
+    expect(document.body).not.toHaveTextContent(EMAIL)
+  })
+
+  it('links to sign-in and to nothing that no longer exists', () => {
+    expect(hrefs().filter((href) => href === '/sign-in')).toHaveLength(2)
+    expect(hrefs().some((href) => href?.startsWith('/eval'))).toBe(false)
+    expect(hrefs().some((href) => href?.startsWith('/app'))).toBe(false)
+    expect(document.body).not.toHaveTextContent(/evaluation|\bv1\b|first version/i)
+  })
+
+  it('ships the licence of the quoted documentation', () => {
+    expect(licence).toContain('Encode OSS Ltd')
+    expect(licence).toContain('Redistributions in binary form must reproduce')
   })
 })

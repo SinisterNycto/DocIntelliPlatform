@@ -98,7 +98,7 @@ function Quoted({
 
 /**
  * The evidence for one answer: a numbered tab per exhibit beside the quoted passage.
- * It takes its data as props, so the public replay can use it without the API.
+ * It takes its data as props, so the public pages can use it without the API.
  */
 export function ExhibitSheet({
   numbers,

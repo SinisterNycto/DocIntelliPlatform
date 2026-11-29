@@ -1,5 +1,4 @@
 import type { RouteObject } from 'react-router-dom'
-import Eval from './pages/Eval'
 import Landing from './pages/Landing'
 import NotFound from './pages/NotFound'
 import { RouteError, RouteLoading } from './pages/RouteStates'
@@ -17,7 +16,6 @@ export const routes: RouteObject[] = [
     HydrateFallback: RouteLoading,
     children: [
       { path: '/', Component: Landing },
-      { path: '/eval', Component: Eval },
       { path: '/sign-in/*', lazy: signIn },
       {
         path: '/app',

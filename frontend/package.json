@@ -10,8 +10,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "e2e": "playwright test",
-    "api": "openapi-typescript ../backend/openapi.json -o src/api/schema.d.ts",
-    "eval-data": "node scripts/build-eval-data.mjs"
+    "api": "openapi-typescript ../backend/openapi.json -o src/api/schema.d.ts"
   },
   "dependencies": {
     "@clerk/clerk-react": "^5.61.9",

@@ -1,5 +1,4 @@
-// One question and its answer, from props alone: no API, no Clerk. The public replay on the
-// landing page renders it too.
+// One question and its answer, from props alone: no API, no Clerk.
 import { LoaderCircle } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import type { Schema } from '@/api/client'
@@ -26,8 +25,6 @@ export type AnswerProps = {
   onRetry?: () => void
   /** Shown beside the state line, outside the live region. */
   footer?: ReactNode
-  /** False for an answer that plays by itself: a screen reader is not told about it. */
-  announce?: boolean
 }
 
 function Working({ children }: { children: ReactNode }) {
@@ -81,7 +78,6 @@ export function Answer({
   onOpen,
   onRetry,
   footer,
-  announce = true,
 }: AnswerProps) {
   const id = useId()
   const running = state === 'waiting' || state === 'streaming'
@@ -105,7 +101,7 @@ export function Answer({
       )}
       {/* Not inside the busy region below, which may hold back what it announces until the
           answer ends. Mounted empty: only changes inside a live region are announced. */}
-      <div role={announce ? 'status' : undefined}>
+      <div role="status">
         {found > 0 && (
           <p className="font-semibold">
             Found {found} {found === 1 ? 'passage' : 'passages'}
@@ -113,7 +109,7 @@ export function Answer({
         )}
       </div>
       {/* Mounted from the first moment, for the same reason. */}
-      <div aria-live={announce ? 'polite' : undefined} aria-busy={announce ? running : undefined}>
+      <div aria-live="polite" aria-busy={running}>
         {state === 'waiting' && <Found passages={passagesFound} />}
         {content && (
           <AnswerText content={content} citations={citations} active={active} onOpen={onOpen} />

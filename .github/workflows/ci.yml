@@ -70,8 +70,6 @@ jobs:
       - run: npm ci
       - name: API types match the backend schema
         run: npm run api && git diff --exit-code src/api/schema.d.ts
-      - name: Eval page data matches the committed results
-        run: npm run eval-data -- --check
       - run: npm test
       - run: npm run lint
       - run: npm run build

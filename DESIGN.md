@@ -9,6 +9,7 @@ colors:
   tint: "#eef1f7"
   blue: "#1b4fd8"
   mark: "#dbe6ff"
+  highlight: "#ffe27a"
   danger: "#b42318"
   warn: "#8a5300"
   control-border: "color-mix(in srgb, #556079 75%, white)"
@@ -190,7 +191,7 @@ Warn and error notices are a 5% wash of the colour with a 40% border and an icon
 **Character:** a sober civic sans for the product, and a book serif that marks where the product stops speaking and the document begins. Both are self-hosted through Fontsource.
 
 ### Hierarchy
-- **Display** (700, 1.875rem rising to 2.25rem from 640 px, 1.25, tight tracking): the landing headline only.
+- **Display** (800, `clamp(2.75rem, 5.4vw, 5.5rem)`, 0.98, -0.04em): the landing headline only. The landing's second heading is the same face at up to 3.5rem.
 - **Headline** (600, 1.25rem, 1.375): the asked question and app page titles. Standalone public and error pages use 1.5rem for their title.
 - **Title** (600, 1.125rem): section headings, dialog titles, empty states. The wordmark is the same size at 700.
 - **Answer** (400, 1.0625rem, 1.6, at most 68ch): the answer text.
@@ -213,7 +214,7 @@ The workspace is a full-height frame in which each column scrolls on its own.
 - **768 to 1279 px:** a 15rem rail, the thread and a narrower evidence column; on an upright screen the sheet sits under the thread (3:2 rows). The trace moves behind "How this was found".
 - **Below 768 px:** one column. The rail is a left drawer, the exhibit a bottom sheet (at most 85dvh) with its tabs across the top.
 
-App pages use a 56 px header, then content with a 24rem tinted side column from 1024 px that stacks below on narrower screens. Public pages are a single column: the landing page at most 82rem with prose sections at 48rem, the eval page at 48rem.
+App pages use a 56 px header, then content with a 24rem tinted side column from 1024 px that stacks below on narrower screens. The landing page is the exception to the app's rules (see Landing).
 
 Spacing is a 4 px scale. Rows pad 8 to 16 px, page gutters are 16 px rising to 32 px, and exchanges in a thread are 48 px apart. Wide tables and code scroll inside their own box. On coarse pointers, buttons and rows grow to 44 px and inputs use 16px text.
 
@@ -233,7 +234,18 @@ Motion is short and functional: 150 ms colour, margin and rotation changes, a 20
 
 ## Shapes
 
-Small, firm corners: 3px on the inline marker, 0.25rem on tags and inline code, 0.375rem on buttons, inputs, notices and dialogs, 0.5rem on the bottom sheet's top corners and the landing replay frame. The evidence sheet is square-cornered, like paper. Exhibit tabs round only their outer side (left when beside the sheet, top when above it). Lists are not boxed: they are rows between hairlines.
+Small, firm corners: 3px on the inline marker, 0.25rem on tags and inline code, 0.375rem on buttons, inputs, notices and dialogs, 0.5rem on the bottom sheet's top corners. The evidence sheet is square-cornered, like paper. Exhibit tabs round only their outer side (left when beside the sheet, top when above it). Lists are not boxed: they are rows between hairlines.
+
+## Landing
+
+The one page built to be noticed, not worked in. It may break the app's flat, tinted-white rules; the app may not borrow from it.
+
+- **Blue field:** the first screen is solid `blue` with white text. A recorded question and answer sit beside the cited passage on a white page, with a second page tilted behind it.
+- **Thread:** from 1024 px a `highlight` line runs from the picked number, under its line of text, to the marked sentence. It never crosses the words. Narrower screens have no thread; picking a number brings the page into view.
+- **Highlight:** the closest matching sentence is marked in `highlight` (yellow) here only; the app keeps `mark`.
+- **Depth:** the page casts a large shadow and tilts one degree.
+- **Motion:** the page moves to the second exhibit once, after 4 s; the mark sweeps and the thread draws. Reduced motion: none of it.
+- **Below:** a recorded refusal, then an `ink` footer. Links: Source code, Contact (a mail link; the address is not printed), Sign in.
 
 ## Components
 

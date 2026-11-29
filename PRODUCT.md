@@ -52,7 +52,7 @@ Document text stays on infrastructure the user controls (MongoDB holds text, Pin
 
 1. Show the evidence: every claim in an answer leads back to a passage.
 2. Never claim more than the system knows.
-3. App first; the landing page only shows the app.
+3. App first; the landing page only shows the app. It shows no evaluation scores and does not compare versions (user decision, 2026-11-29): a first-time visitor has no context for them.
 4. Simple over complete: no SaaS furniture (product menus, repeated sign-up buttons, FAQ, big footer).
 
 ## Accessibility & Inclusion

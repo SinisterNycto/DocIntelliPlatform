@@ -5,7 +5,7 @@ import { Answer, type AnswerProps } from './Answer'
 import { citation, passage } from './fixtures'
 import { NOT_FOUND } from './turn'
 
-// The public landing replay renders Answer: it must not load the client or Clerk.
+// Answer renders from props alone: it must not load the client or Clerk.
 vi.mock('@clerk/clerk-react', () => {
   throw new Error('Answer must not load Clerk')
 })
@@ -46,26 +46,6 @@ describe('Answer', () => {
     expect(within(found).getByText('compatibility.md')).toHaveAttribute('title', label)
     expect(found).not.toHaveTextContent('https://')
   })
-
-  // The landing page's replay plays by itself: it must not talk over the page.
-  it.each(['waiting', 'streaming', 'grounded', 'refused', 'uncited', 'error'] as const)(
-    'announces nothing when told not to, while %s',
-    (state) => {
-      const { container } = show({
-        announce: false,
-        state,
-        content: state === 'waiting' ? '' : 'A 204 response has none.',
-        passagesFound: [passage(1)],
-        error: { message: 'model down' },
-      })
-      expect(
-        container.querySelector('[aria-live], [aria-busy], [role="status"], [role="alert"]'),
-      ).toBeNull()
-      expect(container).toHaveTextContent(
-        state === 'waiting' ? 'Found 1 passage' : 'A 204 response has none.',
-      )
-    },
-  )
 
   it('shows the question, the answer and its exhibits', async () => {
     const onOpen = vi.fn()

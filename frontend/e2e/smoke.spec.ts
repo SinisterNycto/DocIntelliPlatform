@@ -219,13 +219,13 @@ test('add a source, ask, and read the passage behind the answer', async ({ page,
 
   const answer = page.getByRole('article', { name: run.question })
   await expect(answer).toContainText('Grounded · 2 exhibits')
-  await expect(answer).toContainText('also mentions that you can enable behaviour')
+  await expect(answer).toContainText('instantiate a client with redirect following enabled')
   expect(network.sent.question).toEqual({ content: run.question })
 
   // The sheet opens on Exhibit 1 by itself, so go to the other one first.
   const sheet = page.getByRole('region', { name: 'Evidence' })
   const marker = (n: number) =>
-    answer.getByRole('button', { name: `Exhibit ${n}`, exact: true })
+    answer.getByRole('button', { name: `Exhibit ${n}`, exact: true }).first()
   await marker(2).click()
   await expect(sheet.getByRole('heading', { name: 'Exhibit 2 · compatibility.md' })).toBeVisible()
   await marker(1).click()
@@ -233,21 +233,21 @@ test('add a source, ask, and read the passage behind the answer', async ({ page,
   await expect(sheet.getByRole('tabpanel')).toContainText('HTTPX will not follow redirects')
   await expect(sheet.locator('mark').first()).toBeVisible()
   expect((await sheet.locator('mark').allTextContents()).join('')).toContain(
-    'You can modify the default redirection handling',
+    'follow redirects for all HTTP methods',
   )
 })
 
-test('the landing and evaluation pages ask the API for nothing', async ({ page, network }) => {
+test('the landing page asks the API for nothing', async ({ page, network }) => {
   await page.goto('/')
   await expect(
-    page.getByRole('heading', { level: 1, name: 'Answers from your documents, cited or refused' }),
+    page.getByRole('heading', { level: 1, name: 'Ask your docs. See the source.' }),
   ).toBeVisible()
-  // The whole replay, exhibits included. It plays at the recorded pace, with long waits cut.
-  await expect(page.getByText('Grounded · 2 exhibits')).toBeVisible({ timeout: 20_000 })
-  await page.waitForLoadState('networkidle')
-
-  await page.goto('/eval')
-  await expect(page.getByRole('heading', { level: 1, name: 'Evaluation' })).toBeVisible()
+  const sheet = page.getByRole('region', { name: 'Evidence' })
+  await expect(sheet.locator('mark').first()).toBeVisible()
+  await page.getByRole('button', { name: 'Exhibit 2' }).click()
+  await expect(sheet.getByRole('heading', { level: 2 })).toContainText('compatibility.md')
+  // The thread from the number to the sentence is drawn on a wide screen.
+  await expect(page.locator('svg.thread path')).toBeAttached()
   await page.waitForLoadState('networkidle')
 
   expect(network.apiCalls).toEqual([])

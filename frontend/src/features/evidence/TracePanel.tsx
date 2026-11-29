@@ -1,5 +1,4 @@
-// How one answer was found, from props alone: no API, no Clerk. The public replay on the
-// landing page renders it too.
+// How one answer was found, from props alone: no API, no Clerk.
 import { useId, useState } from 'react'
 import type { Schema } from '@/api/client'
 import { Button } from '@/ui/Button'

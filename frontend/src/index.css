@@ -11,6 +11,8 @@
   --color-tint: #eef1f7;
   --color-blue: #1b4fd8;
   --color-mark: #dbe6ff;
+  /* The landing page's highlighter, on the quoted passage and the thread. */
+  --color-highlight: #ffe27a;
   --color-danger: #b42318;
   --color-warn: #8a5300;
 
@@ -260,5 +262,77 @@
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+}
+
+/* The landing page. Unlayered, so these beat the utilities of the components it reuses. */
+.on-blue :focus-visible {
+  outline-color: var(--color-white);
+}
+
+.hero-answer .markdown {
+  max-width: 40ch;
+  font-size: clamp(1.125rem, 1.6vw, 1.45rem);
+  font-weight: 500;
+  line-height: 1.55;
+}
+
+.hero-answer .markdown code {
+  background: rgb(255 255 255 / 0.16);
+}
+
+.hero-answer button[data-exhibit] {
+  height: 1.4em;
+  min-width: 1.4em;
+  margin: 0 0.18em;
+  border: 0;
+  background: var(--color-white);
+  color: var(--color-blue);
+  font-size: 0.62em;
+}
+
+.hero-answer button[data-exhibit][aria-pressed="true"] {
+  background: var(--color-highlight);
+  color: var(--color-ink);
+}
+
+.hero-page .markdown mark {
+  border: 0;
+  background: linear-gradient(var(--color-highlight), var(--color-highlight)) 0 0 / 100% 100%
+    no-repeat;
+  box-shadow: none;
+  text-decoration: none;
+  animation: sweep 0.9s 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.thread path {
+  fill: none;
+  stroke: var(--color-highlight);
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-dasharray: 1;
+  animation: draw 0.7s cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.thread circle {
+  fill: var(--color-highlight);
+}
+
+@keyframes sweep {
+  from {
+    background-size: 0 100%;
+  }
+}
+
+@keyframes draw {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hero-page .markdown mark,
+  .thread path {
+    animation: none;
   }
 }
