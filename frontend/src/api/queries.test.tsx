@@ -10,7 +10,6 @@ import {
   useProjects,
   useSources,
   useThreads,
-  useTrace,
 } from './queries'
 
 vi.mock('@/auth/provider', () => import('@/auth/provider.stub'))
@@ -30,7 +29,6 @@ describe('query hooks', () => {
     ['useSources', () => useSources('p1'), '/api/projects/p1/sources', ['sources', 'p1']],
     ['useDocuments', () => useDocuments('p1'), '/api/projects/p1/documents', ['documents', 'p1']],
     ['useChunk', () => useChunk('c1'), '/api/chunks/c1', ['chunk', 'c1']],
-    ['useTrace', () => useTrace('m1'), '/api/messages/m1/trace', ['trace', 'm1']],
   ])('%s reads its endpoint under its key', async (_name, hook, path, key) => {
     // The polled lists are looked through, so they have to be lists.
     const body = key[0] === 'sources' || key[0] === 'documents' ? [] : { id: 'x' }
@@ -43,7 +41,6 @@ describe('query hooks', () => {
 
   it.each<[string, () => { fetchStatus: string }]>([
     ['useChunk', () => useChunk(null)],
-    ['useTrace', () => useTrace(null)],
     ['useThreads', () => useThreads(null)],
     ['useMessages', () => useMessages(null)],
   ])('%s waits until there is an id', (_name, hook) => {

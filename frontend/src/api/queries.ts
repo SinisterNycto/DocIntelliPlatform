@@ -179,20 +179,3 @@ export function useChunk(chunkId: string | null) {
             ),
   })
 }
-
-export function useTrace(messageId: string | null) {
-  const api = useApi()
-  return useQuery({
-    queryKey: ['trace', messageId],
-    queryFn:
-      messageId === null
-        ? skipToken
-        : ({ signal }) =>
-            unwrap(
-              api.GET('/api/messages/{message_id}/trace', {
-                params: { path: { message_id: messageId } },
-                signal,
-              }),
-            ),
-  })
-}

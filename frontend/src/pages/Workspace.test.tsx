@@ -10,10 +10,9 @@ import {
   passage,
   project,
   thread,
-  trace,
   userMessage,
 } from '@/features/chat/fixtures'
-import { NOT_FOUND, NO_DOCUMENTS } from '@/features/chat/turn'
+import { NOT_FOUND } from '@/features/chat/turn'
 import { document as doc, source } from '@/features/sources/fixtures'
 import { fakeApi, json, type Routes } from '@/test/fakeApi'
 import { fakeStream } from '@/test/fakeStream'
@@ -60,7 +59,6 @@ function setup(path: string, state: State = {}, routes: Routes = {}) {
     'POST /api/threads/t9/messages': stream.respond,
     'GET /api/chunks/c1': () => json(chunk(1)),
     'GET /api/chunks/c2': () => json(chunk(2)),
-    'GET /api/messages/a1/trace': () => json(trace()),
     ...routes,
   })
   const view = renderRoute(path)
@@ -917,186 +915,21 @@ describe('Workspace: feedback', () => {
   })
 })
 
-const TRACE = 'GET /api/messages/a1/trace'
-const traceHeading = () => screen.queryByRole('heading', { name: 'How this answer was found' })
-// Each answer's own control, named after its question.
-const howButtons = () => screen.queryAllByRole('button', { name: /^How this was found/ })
-const how = (question: string) =>
-  screen.findByRole('button', { name: `How this was found: ${question}` })
-const tracePanel = (question: string) =>
-  screen.getByRole('region', { name: `How this answer was found ${question}` })
 const history = () => ({ messages: { t1: exchange(1) } })
 
-describe('Workspace: how an answer was found, on a wide screen', () => {
-  it('shows the latest answer’s trace under the sheet', async () => {
+describe('Workspace: how an answer was found', () => {
+  it.each([390, 1100, 1440])('is not shown or asked for at %i px', async (width) => {
+    screenWidth(width)
     const { api } = setup('/app/p/p1/t/t1', history())
-    expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
-    expect(traceHeading()).toBeInTheDocument()
-    expect(api.made(TRACE)).toHaveLength(1)
-    expect(tracePanel('Question 1?')).toBeInTheDocument()
-    expect(howButtons()).toHaveLength(1)
-    expect(howButtons()[0]).toHaveAttribute('aria-current', 'true')
-  })
+    await screen.findByRole('button', { name: 'Exhibit 2' })
 
-  it('names the cited candidates by their exhibit', async () => {
-    setup('/app/p/p1/t/t1', history())
-    const table = await screen.findByRole('table')
-    expect(within(table).getByText('Exhibit 1')).toBeInTheDocument()
-    expect(within(table).getByText('Exhibit 2')).toBeInTheDocument()
-    expect(within(table).queryByText('used')).not.toBeInTheDocument()
-  })
-
-  it('shows the trace of a refusal, which has no exhibit', async () => {
-    const [question, answer] = exchange(1)
-    setup('/app/p/p1/t/t1', {
-      messages: { t1: [question, { ...answer, content: NOT_FOUND, citations: [] }] },
-    })
-    expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
-    expect(evidence()).toHaveTextContent('The latest answer has no exhibit.')
-  })
-
-  it('follows the answer whose exhibit is open', async () => {
-    const { user, api } = setup(
-      '/app/p/p1/t/t1',
-      { messages: { t1: [...exchange(1), ...exchange(2)] } },
-      { 'GET /api/messages/a2/trace': () => json(trace({ query: 'Second question' })) },
-    )
-    expect(await screen.findByText('Second question')).toBeInTheDocument()
-    expect(api.made(TRACE)).toHaveLength(0)
-    await user.click(screen.getAllByRole('button', { name: 'Exhibit 1' })[0])
-    expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
-    expect(screen.queryByText('Second question')).not.toBeInTheDocument()
-  })
-
-  /** An older answer without an exhibit, and a cited one after it. */
-  const olderThenCited = (content: string) => ({
-    messages: {
-      t1: [userMessage('u0', 'Lost?'), answerMessage('a0', content), ...exchange(1)],
-    },
-  })
-  const oldTrace = { 'GET /api/messages/a0/trace': () => json(trace({ query: 'The old one' })) }
-
-  it.each([
-    ['refusal', NOT_FOUND],
-    ['uncited answer', 'Trust me.'],
-    ['no-documents reply', NO_DOCUMENTS],
-  ])('shows the trace of an older %s when asked', async (_kind, content) => {
-    const { user, api } = setup('/app/p/p1/t/t1', olderThenCited(content), oldTrace)
-    const button = await how('Lost?')
-    expect(api.made('GET /api/messages/a0/trace')).toHaveLength(0)
-    await user.click(button)
-
-    expect(await screen.findByText('The old one')).toBeInTheDocument()
-    expect(tracePanel('Lost?')).toHaveTextContent('The old one')
-    expect(screen.getByRole('heading', { name: 'How this answer was found' })).toHaveFocus()
-    expect(button).toHaveAttribute('aria-current', 'true')
-    expect(await how('Question 1?')).not.toHaveAttribute('aria-current')
-  })
-
-  it('follows the sheet again once an exhibit is opened', async () => {
-    const { user } = setup('/app/p/p1/t/t1', olderThenCited(NOT_FOUND), oldTrace)
-    await user.click(await how('Lost?'))
-    await screen.findByText('The old one')
-    await user.click(screen.getByRole('button', { name: 'Exhibit 2' }))
-    expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
-    expect(tracePanel('Question 1?')).toBeInTheDocument()
-    expect(screen.queryByText('The old one')).not.toBeInTheDocument()
-  })
-
-  it('can go back to an uncited latest answer after an older exhibit was opened', async () => {
-    const { user } = setup(
-      '/app/p/p1/t/t1',
-      {
-        messages: {
-          t1: [...exchange(1), userMessage('u2', 'And?'), answerMessage('a2', 'Trust me.')],
-        },
-      },
-      { 'GET /api/messages/a2/trace': () => json(trace({ query: 'The latest one' })) },
-    )
-    expect(await screen.findByText('The latest one')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: 'Exhibit 1' }))
-    expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
-
-    await user.click(await how('And?'))
-    expect(await screen.findByText('The latest one')).toBeInTheDocument()
-    expect(tracePanel('And?')).toBeInTheDocument()
-    // The sheet keeps the exhibit that was opened.
-    expect(within(evidence()).getByRole('tab', { name: 'Exhibit 1' })).toBeInTheDocument()
-  })
-
-  it('says how long traces are kept when the trace is gone', async () => {
-    setup('/app/p/p1/t/t1', history(), {
-      [TRACE]: () => json({ detail: 'trace not found' }, 404),
-    })
-    expect(await screen.findByText(/Traces are kept for 30 days/)).toBeInTheDocument()
-  })
-
-  it('names any other failure to read the trace, and retries', async () => {
-    let fail = true
-    const { user } = setup('/app/p/p1/t/t1', history(), {
-      [TRACE]: () => (fail ? json({ detail: 'slow down' }, 429) : json(trace())),
-    })
-    expect(await screen.findByText('Too many requests')).toBeInTheDocument()
-    fail = false
-    await user.click(screen.getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
-  })
-
-  it('does not ask for a trace the history says is not there', async () => {
-    const [question, answer] = exchange(1)
-    const { api } = setup('/app/p/p1/t/t1', {
-      messages: { t1: [question, { ...answer, has_trace: false }] },
-    })
-    expect(await screen.findByText(/No trace is stored for this answer/)).toBeInTheDocument()
-    expect(api.made(TRACE)).toHaveLength(0)
-  })
-
-  it('waits for the answer to finish before asking for its trace', async () => {
-    const { api, stream, user } = setup(
-      '/app/p/p1/t/t1',
-      {},
-      { 'GET /api/messages/a5/trace': () => json(trace({ query: 'standalone' })) },
-    )
-    await ask(user, 'What is a 204?')
-    await stream.send('retrieval', retrieval())
-    await stream.send('token', { text: 'A 204 ' })
-    expect(screen.getByText('The trace appears when the answer is finished.')).toBeInTheDocument()
-    expect(api.made('GET /api/messages/a5/trace')).toHaveLength(0)
-    expect(howButtons()).toHaveLength(0)
-
-    await stream.send('citations', finalAnswer)
-    await stream.send('done', done)
-    await stream.close()
-    expect(await screen.findByText('standalone')).toBeInTheDocument()
-  })
-
-  it('has no trace section before anything is asked', async () => {
-    setup('/app/p/p1')
-    await screen.findByRole('heading', { name: 'Ask about these documents' })
-    expect(traceHeading()).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /how this was found/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: /how this/i })).not.toBeInTheDocument()
+    expect(api.made('GET /api/messages/a1/trace')).toHaveLength(0)
   })
 })
 
 describe('Workspace: between 768 and 1280 px', () => {
-  it('keeps the trace behind "How this was found" and reads it only then', async () => {
-    screenWidth(1100)
-    const { user, api } = setup('/app/p/p1/t/t1', history())
-    const button = await how('Question 1?')
-    expect(button).toHaveAttribute('aria-expanded', 'false')
-    expect(traceHeading()).not.toBeInTheDocument()
-    expect(screen.queryByRole('table')).not.toBeInTheDocument()
-    expect(api.made(TRACE)).toHaveLength(0)
-
-    await user.click(button)
-    expect(button).toHaveAttribute('aria-expanded', 'true')
-    expect(await screen.findByText('Which status codes forbid a body?')).toBeInTheDocument()
-    expect(
-      screen.getByRole('region', { name: 'How this was found: Question 1?' }),
-    ).toHaveTextContent('Which status codes forbid a body?')
-    await user.click(button)
-    expect(screen.queryByText('Which status codes forbid a body?')).not.toBeInTheDocument()
-  })
-
   it('keeps the rail and the exhibit sheet on the page', async () => {
     screenWidth(800)
     const { user } = setup('/app/p/p1/t/t1', history())
@@ -1124,16 +957,6 @@ describe('Workspace: between 768 and 1280 px', () => {
     expect(within(evidence()).getByRole('tabpanel')).toHaveClass('overflow-y-auto')
   })
 
-  it('offers no trace for an answer still being written, nor for a bare question', async () => {
-    screenWidth(1100)
-    const { stream, user } = setup('/app/p/p1/t/t1', {
-      messages: { t1: [userMessage('u0', 'Lost?')] },
-    })
-    await screen.findByText('No answer was stored for this question.')
-    await ask(user, 'What is a 204?')
-    await stream.send('retrieval', retrieval())
-    expect(howButtons()).toHaveLength(0)
-  })
 })
 
 describe('Workspace: on a phone', () => {
@@ -1257,10 +1080,4 @@ describe('Workspace: on a phone', () => {
     expect(sheet()).not.toBeInTheDocument()
   })
 
-  it('keeps the trace behind "How this was found"', async () => {
-    screenWidth(390)
-    const { user } = setup('/app/p/p1/t/t1', history())
-    await user.click(await how('Question 1?'))
-    expect(await screen.findByRole('table')).toBeInTheDocument()
-  })
 })

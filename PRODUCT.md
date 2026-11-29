@@ -24,7 +24,7 @@ Document text stays on infrastructure the user controls (MongoDB holds text, Pin
 - Projects hold sources (web page, sitemap, Git repository) and uploads (PDF, Markdown, text).
 - Ingestion is a visible state machine; the UI polls while any document is unfinished.
 - Chat is thread-scoped and streams over server-sent events. The first token can take around 8 seconds on the local model.
-- Every answer stores a trace: candidates, ranks, rerank scores, timings, models, tokens. Users can rate answers.
+- Every answer stores a trace in the backend; the app does not show it (user decision, 2026-11-29: it is a developer's view). Users can rate answers.
 - Identity is Clerk.
 
 ## Capabilities and Constraints

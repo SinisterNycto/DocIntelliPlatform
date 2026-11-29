@@ -21,8 +21,7 @@ describe('evidence components', () => {
         import('./Passage'),
         import('./markers'),
         import('./closestSentence'),
-        import('./TracePanel'),
       ]),
-    ).resolves.toHaveLength(7)
+    ).resolves.toHaveLength(6)
   })
 })

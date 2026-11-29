@@ -154,7 +154,7 @@ The system is light only and flat. A white work area sits against a cool tinted 
 **Key Characteristics:**
 - Numbered exhibits as the one navigational device between answer and evidence.
 - Two tones of surface (white and tint), hairlines, and a 2 px ink rule to open a list.
-- One accent. Dense, tabular figures for the retrieval trace.
+- One accent.
 - Plain copy that states limits.
 
 ## Colors
@@ -163,7 +163,7 @@ A cool, near-neutral set with a single saturated blue. These are the only colour
 
 ### Primary
 - **Exhibit Blue** (`blue`): primary buttons, links, exhibit numbers, the selected tab, radio and caret accent, the focus ring.
-- **Mark Wash** (`mark`): the closest matching sentence, text selection, the "used" and exhibit tags in the trace, a chosen feedback button, marker hover.
+- **Mark Wash** (`mark`): the closest matching sentence, text selection, a chosen feedback button, marker hover.
 
 ### Neutral
 - **White** (`white`): the work area and the evidence sheet.
@@ -197,8 +197,8 @@ Warn and error notices are a 5% wash of the colour with a 40% border and an icon
 - **Answer** (400, 1.0625rem, 1.6, at most 68ch): the answer text.
 - **Quote** (serif 400, 1.0625rem on phones and 1.125rem from 640 px, 1.7): passage text.
 - **Body** (400, 0.9375rem, 1.55): everything else. Prose blocks cap at 62 to 65ch.
-- **Small** (0.875rem): trace, source details, state lines.
-- **Data** (0.8125rem, tabular figures): the trace table, stage times, code blocks.
+- **Small** (0.875rem): source details, state lines.
+- **Data** (0.8125rem, tabular figures): code blocks.
 - **Label** (0.75rem): captions, hints under exhibits, tags.
 
 Emphasis is by weight: 600 for headings, labels and row names, 700 for the wordmark and exhibit numbers.
@@ -210,8 +210,8 @@ Emphasis is by weight: 600 for headings, labels and row names, 700 for the wordm
 
 The workspace is a full-height frame in which each column scrolls on its own.
 
-- **From 1280 px:** three columns. A 16.75rem tinted rail, the thread, and a tinted evidence column of `clamp(26rem, 39vw, 35rem)` holding the sheet with the trace below it.
-- **768 to 1279 px:** a 15rem rail, the thread and a narrower evidence column; on an upright screen the sheet sits under the thread (3:2 rows). The trace moves behind "How this was found".
+- **From 1280 px:** three columns. A 16.75rem tinted rail, the thread, and a tinted evidence column of `clamp(26rem, 39vw, 35rem)` holding the sheet.
+- **768 to 1279 px:** a 15rem rail, the thread and a narrower evidence column; on an upright screen the sheet sits under the thread (3:2 rows).
 - **Below 768 px:** one column. The rail is a left drawer, the exhibit a bottom sheet (at most 85dvh) with its tabs across the top.
 
 App pages use a 56 px header, then content with a 24rem tinted side column from 1024 px that stacks below on narrower screens. The landing page is the exception to the app's rules (see Landing).
@@ -279,9 +279,6 @@ The signature, one number in three places.
 
 ### Evidence sheet
 A white bordered sheet on the tint: "Exhibit n" with the document name, a rule, the heading path and page, then the passage in serif. The heading stays sticky when the passage scrolls. The closest matching sentence has a Mark Wash fill and a blue underline, and the caption below says exactly that, or that no sentence stands out.
-
-### Retrieval trace
-The searched query, a one-line timing summary, a dense table of candidates (used ones first, tagged in Mark Wash), stage times in a hairline grid and model facts as a two-column list. Each carries a short note on how to read it.
 
 ### Refusal
 Drawn as deliberately as a citation: the 2 px ink rule and a semibold row reading "No exhibit: the documents don't contain this".

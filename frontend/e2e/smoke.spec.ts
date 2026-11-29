@@ -146,7 +146,6 @@ function fakeApi() {
         headers: { 'access-control-allow-origin': '*' },
       })
     },
-    [`GET /api/messages/${retrieval.message_id}/trace`]: (route) => json(route, run.trace),
   }
 
   return { endpoints, sent, finishSync: () => void (state.synced = true) }
