@@ -3,55 +3,13 @@
 import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import data from '@/data/eval.json'
+import { MEASURES, percent, score } from '@/data/measures'
 
 const { v1, current, stream } = data
 const { retrieval } = current
 
-const score = (value: number) => value.toFixed(3)
-const percent = (value: number) => `${(value * 100).toFixed(1)}%`
 const seconds = (value: number) => `${value.toFixed(1)} s`
 const day = (timestamp: string) => timestamp.slice(0, 10)
-
-type Scores = typeof v1.overall
-
-const MEASURES: { name: string; short?: string; help: string; value: (s: Scores) => string }[] = [
-  {
-    name: 'Recall@5',
-    help: 'Share of the needed quotes found in the top 5 search results',
-    value: (s) => score(s['recall@5']),
-  },
-  {
-    name: 'MRR',
-    help: 'How high the first useful search result ranks; 1 means always first',
-    value: (s) => score(s.mrr),
-  },
-  {
-    name: 'Correctness',
-    help: 'Judged against a reference answer; a partial answer counts half',
-    value: (s) => score(s.correctness),
-  },
-  {
-    name: 'Faithfulness',
-    help: 'Share of claims supported by the passages the model was given',
-    value: (s) => score(s.faithfulness),
-  },
-  {
-    name: 'Refusal accuracy',
-    help: 'Share of unanswerable questions that were declined',
-    value: (s) => score(s.refusal_accuracy),
-  },
-  {
-    name: 'False refusals',
-    help: 'Share of answerable questions that were declined; lower is better',
-    value: (s) => percent(s.false_refusal_rate),
-  },
-  {
-    name: 'Questions with no answer',
-    short: 'No answer',
-    help: 'Errors, left out of every other score',
-    value: (s) => String(s.errors),
-  },
-]
 
 const CORPORA = [
   ['handbook', 'Company handbook (fictional)'],
@@ -108,8 +66,8 @@ export default function Eval() {
         <h1 className="text-2xl font-semibold">Evaluation</h1>
         <p className="mt-3 max-w-[70ch]">
           v1 is the first version of DocIntelli and v2 is the rebuild. Both were asked the same{' '}
-          {v1.items} questions about three sets of documents, with the same model writing and judging
-          the answers, so the two columns compare directly.
+          {v1.items} questions about three sets of documents, with the same model writing and
+          judging the answers, so the two columns compare directly.
         </p>
 
         <Section title="v1 and v2">
@@ -151,9 +109,8 @@ export default function Eval() {
         <Section title="Limits of these numbers">
           <ul className="mt-3 max-w-[70ch] list-disc space-y-2 pl-5">
             <li>
-              In both v1 and v2 the judge is the model that wrote the answers (
-              {current.judge_model}), so it may favour its own writing. Its labels were not checked
-              by hand.
+              In both v1 and v2 the judge is the model that wrote the answers ({current.judge_model}
+              ), so it may favour its own writing. Its labels were not checked by hand.
             </li>
             <li>
               {current.overall.errors} of {current.items} questions got no answer in the v2 run, all
@@ -242,8 +199,8 @@ export default function Eval() {
         <Section title="Streaming on the local model">
           <div className="mt-2 max-w-[70ch] space-y-3">
             <p>
-              A separate run of {stream.items} questions from the company handbook only, sent through
-              the app’s own streaming API, written by {stream.generator_model} and judged by{' '}
+              A separate run of {stream.items} questions from the company handbook only, sent
+              through the app’s own streaming API, written by {stream.generator_model} and judged by{' '}
               {stream.judge_model}. Errors: {stream.overall.errors}.
             </p>
             <p>
@@ -251,8 +208,8 @@ export default function Eval() {
               run’s labels were not checked by hand either.
             </p>
             <p className="font-semibold">
-              The first-token target was missed: 95th percentile{' '}
-              {seconds(stream.overall.ttft_p95)}, target under 6 s.
+              The first-token target was missed: 95th percentile {seconds(stream.overall.ttft_p95)},
+              target under 6 s.
             </p>
             <p>
               The target is for a local 8B model on an M-series Mac. This run’s Mac was on battery

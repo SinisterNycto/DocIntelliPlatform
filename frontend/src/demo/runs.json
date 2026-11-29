@@ -1,0 +1,1422 @@
+[
+  {
+    "id": "cited",
+    "question": "How can I make httpx follow redirects?",
+    "recorded_at": "2026-11-29T06:43:54+00:00",
+    "model": "llama3.1:8b",
+    "corpus": "httpx",
+    "events": [
+      {
+        "t_ms": 1583.2,
+        "event": "retrieval",
+        "data": {
+          "thread_id": "6b0bc9aadcabec966de204c9",
+          "user_message_id": "6b0bc9aadcabec966de204ca",
+          "message_id": "6b0bc9aadcabec966de204cb",
+          "query": "How can I make httpx follow redirects?",
+          "passages": [
+            {
+              "n": 1,
+              "chunk_id": "6b0a84999844f5d0e5f1c7b3:1:25",
+              "document_id": "6b0a84999844f5d0e5f1c7b3",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/quickstart.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/quickstart.md",
+              "page": null,
+              "heading_path": [
+                "QuickStart",
+                "Redirection and History"
+              ],
+              "text": "By default, HTTPX will **not** follow redirects for all HTTP methods, although\nthis can be explicitly enabled.\n\nFor example, GitHub redirects all HTTP requests to HTTPS.\n\n```pycon\n>>> r = httpx.get('http://github.com/')\n>>> r.status_code\n301\n>>> r.history\n[]\n>>> r.next_request\n<Request('GET', 'https://github.com/')>\n```\n\nYou can modify the default redirection handling with the `follow_redirects` parameter:\n\n```pycon\n>>> r = httpx.get('http://github.com/', follow_redirects=True)\n>>> r.url\nURL('https://github.com/')\n>>> r.status_code\n200\n>>> r.history\n[<Response [301 Moved Permanently]>]\n```"
+            },
+            {
+              "n": 2,
+              "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:1",
+              "document_id": "6b0a84989844f5d0e5f1c7ae",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md",
+              "page": null,
+              "heading_path": [
+                "Requests Compatibility Guide",
+                "Redirects"
+              ],
+              "text": "Unlike `requests`, HTTPX does **not follow redirects by default**.\n\nWe differ in behaviour here [because auto-redirects can easily mask unnecessary network\ncalls being made](https://github.com/encode/httpx/discussions/1785).\n\nYou can still enable behaviour to automatically follow redirects, but you need to\ndo so explicitly...\n\n```python\nresponse = client.get(url, follow_redirects=True)\n```\n\nOr else instantiate a client, with redirect following enabled by default...\n\n```python\nclient = httpx.Client(follow_redirects=True)\n```"
+            },
+            {
+              "n": 3,
+              "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:17",
+              "document_id": "6b0a84989844f5d0e5f1c7ae",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md",
+              "page": null,
+              "heading_path": [
+                "Requests Compatibility Guide",
+                "Request instantiation"
+              ],
+              "text": "There is no notion of [prepared requests](https://requests.readthedocs.io/en/stable/user/advanced/#prepared-requests) in HTTPX. If you need to customize request instantiation, see [Request instances](advanced/clients.md#request-instances).\n\nBesides, `httpx.Request()` does not support the `auth`, `timeout`, `follow_redirects`, `mounts`, `verify` and `cert` parameters. However these are available in `httpx.request`, `httpx.get`, `httpx.post` etc., as well as on [`Client` instances](advanced/clients.md#client-instances)."
+            },
+            {
+              "n": 4,
+              "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:4",
+              "document_id": "6b0a84989844f5d0e5f1c7ae",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md",
+              "page": null,
+              "heading_path": [
+                "Requests Compatibility Guide",
+                "Determining the next redirect request"
+              ],
+              "text": "The `requests` library exposes an attribute `response.next`, which can be used to obtain the next redirect request.\n\n```python\nsession = requests.Session()\nrequest = requests.Request(\"GET\", ...).prepare()\nwhile request is not None:\n    response = session.send(request, allow_redirects=False)\n    request = response.next\n```\n\nIn HTTPX, this attribute is instead named `response.next_request`. For example:\n\n```python\nclient = httpx.Client()\nrequest = client.build_request(\"GET\", ...)\nwhile request is not None:\n    response = client.send(request)\n    request = response.next_request\n```"
+            },
+            {
+              "n": 5,
+              "chunk_id": "6b0a845d9844f5d0e5f1c7ab:1:11",
+              "document_id": "6b0a845d9844f5d0e5f1c7ab",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/transports.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/transports.md",
+              "page": null,
+              "heading_path": [
+                "Custom transports"
+              ],
+              "text": "Or this example, which uses a custom transport and `httpx.Mounts` to always redirect `http://` requests.\n\n```python\nclass HTTPSRedirect(httpx.BaseTransport):\n    \"\"\"\n    A transport that always redirects to HTTPS.\n    \"\"\"\n    def handle_request(self, request):\n        url = request.url.copy_with(scheme=\"https\")\n        return httpx.Response(303, headers={\"Location\": str(url)})\n\n# A client where any `http` requests are always redirected to `https`\ntransport = httpx.Mounts({\n    'http://': HTTPSRedirect()\n    'https://': httpx.HTTPTransport()\n})\nclient = httpx.Client(transport=transport)\n```\n\nA useful pattern here is custom transport classes that wrap the default HTTP implementation. For example..."
+            }
+          ]
+        }
+      },
+      {
+        "t_ms": 6828.9,
+        "event": "token",
+        "data": {
+          "text": "["
+        }
+      },
+      {
+        "t_ms": 6879.6,
+        "event": "token",
+        "data": {
+          "text": "1"
+        }
+      },
+      {
+        "t_ms": 6931.0,
+        "event": "token",
+        "data": {
+          "text": "]"
+        }
+      },
+      {
+        "t_ms": 6981.3,
+        "event": "token",
+        "data": {
+          "text": " states"
+        }
+      },
+      {
+        "t_ms": 7031.1,
+        "event": "token",
+        "data": {
+          "text": " that"
+        }
+      },
+      {
+        "t_ms": 7082.5,
+        "event": "token",
+        "data": {
+          "text": " you"
+        }
+      },
+      {
+        "t_ms": 7132.1,
+        "event": "token",
+        "data": {
+          "text": " can"
+        }
+      },
+      {
+        "t_ms": 7183.0,
+        "event": "token",
+        "data": {
+          "text": " modify"
+        }
+      },
+      {
+        "t_ms": 7233.1,
+        "event": "token",
+        "data": {
+          "text": " the"
+        }
+      },
+      {
+        "t_ms": 7288.0,
+        "event": "token",
+        "data": {
+          "text": " default"
+        }
+      },
+      {
+        "t_ms": 7344.1,
+        "event": "token",
+        "data": {
+          "text": " redirection"
+        }
+      },
+      {
+        "t_ms": 7403.7,
+        "event": "token",
+        "data": {
+          "text": " handling"
+        }
+      },
+      {
+        "t_ms": 7453.5,
+        "event": "token",
+        "data": {
+          "text": " with"
+        }
+      },
+      {
+        "t_ms": 7503.3,
+        "event": "token",
+        "data": {
+          "text": " the"
+        }
+      },
+      {
+        "t_ms": 7552.8,
+        "event": "token",
+        "data": {
+          "text": " `"
+        }
+      },
+      {
+        "t_ms": 7602.6,
+        "event": "token",
+        "data": {
+          "text": "follow"
+        }
+      },
+      {
+        "t_ms": 7653.2,
+        "event": "token",
+        "data": {
+          "text": "_redirect"
+        }
+      },
+      {
+        "t_ms": 7702.8,
+        "event": "token",
+        "data": {
+          "text": "s"
+        }
+      },
+      {
+        "t_ms": 7752.6,
+        "event": "token",
+        "data": {
+          "text": "`"
+        }
+      },
+      {
+        "t_ms": 7802.6,
+        "event": "token",
+        "data": {
+          "text": " parameter"
+        }
+      },
+      {
+        "t_ms": 7853.6,
+        "event": "token",
+        "data": {
+          "text": "."
+        }
+      },
+      {
+        "t_ms": 7903.4,
+        "event": "token",
+        "data": {
+          "text": " For"
+        }
+      },
+      {
+        "t_ms": 7952.4,
+        "event": "token",
+        "data": {
+          "text": " example"
+        }
+      },
+      {
+        "t_ms": 8000.9,
+        "event": "token",
+        "data": {
+          "text": ","
+        }
+      },
+      {
+        "t_ms": 8049.9,
+        "event": "token",
+        "data": {
+          "text": " you"
+        }
+      },
+      {
+        "t_ms": 8098.9,
+        "event": "token",
+        "data": {
+          "text": " can"
+        }
+      },
+      {
+        "t_ms": 8147.0,
+        "event": "token",
+        "data": {
+          "text": " use"
+        }
+      },
+      {
+        "t_ms": 8195.8,
+        "event": "token",
+        "data": {
+          "text": " `"
+        }
+      },
+      {
+        "t_ms": 8247.9,
+        "event": "token",
+        "data": {
+          "text": "http"
+        }
+      },
+      {
+        "t_ms": 8296.8,
+        "event": "token",
+        "data": {
+          "text": "x"
+        }
+      },
+      {
+        "t_ms": 8345.4,
+        "event": "token",
+        "data": {
+          "text": ".get"
+        }
+      },
+      {
+        "t_ms": 8392.7,
+        "event": "token",
+        "data": {
+          "text": "('"
+        }
+      },
+      {
+        "t_ms": 8441.7,
+        "event": "token",
+        "data": {
+          "text": "http"
+        }
+      },
+      {
+        "t_ms": 8493.7,
+        "event": "token",
+        "data": {
+          "text": "://"
+        }
+      },
+      {
+        "t_ms": 8541.8,
+        "event": "token",
+        "data": {
+          "text": "github"
+        }
+      },
+      {
+        "t_ms": 8591.0,
+        "event": "token",
+        "data": {
+          "text": ".com"
+        }
+      },
+      {
+        "t_ms": 8639.6,
+        "event": "token",
+        "data": {
+          "text": "/',"
+        }
+      },
+      {
+        "t_ms": 8687.5,
+        "event": "token",
+        "data": {
+          "text": " follow"
+        }
+      },
+      {
+        "t_ms": 8735.9,
+        "event": "token",
+        "data": {
+          "text": "_redirect"
+        }
+      },
+      {
+        "t_ms": 8784.5,
+        "event": "token",
+        "data": {
+          "text": "s"
+        }
+      },
+      {
+        "t_ms": 8832.9,
+        "event": "token",
+        "data": {
+          "text": "=True"
+        }
+      },
+      {
+        "t_ms": 8881.2,
+        "event": "token",
+        "data": {
+          "text": ")"
+        }
+      },
+      {
+        "t_ms": 8929.3,
+        "event": "token",
+        "data": {
+          "text": "`."
+        }
+      },
+      {
+        "t_ms": 8977.9,
+        "event": "token",
+        "data": {
+          "text": " \n\n"
+        }
+      },
+      {
+        "t_ms": 9027.5,
+        "event": "token",
+        "data": {
+          "text": "["
+        }
+      },
+      {
+        "t_ms": 9074.9,
+        "event": "token",
+        "data": {
+          "text": "2"
+        }
+      },
+      {
+        "t_ms": 9123.2,
+        "event": "token",
+        "data": {
+          "text": "]"
+        }
+      },
+      {
+        "t_ms": 9171.1,
+        "event": "token",
+        "data": {
+          "text": " also"
+        }
+      },
+      {
+        "t_ms": 9219.3,
+        "event": "token",
+        "data": {
+          "text": " mentions"
+        }
+      },
+      {
+        "t_ms": 9267.4,
+        "event": "token",
+        "data": {
+          "text": " that"
+        }
+      },
+      {
+        "t_ms": 9316.4,
+        "event": "token",
+        "data": {
+          "text": " you"
+        }
+      },
+      {
+        "t_ms": 9365.1,
+        "event": "token",
+        "data": {
+          "text": " can"
+        }
+      },
+      {
+        "t_ms": 9413.4,
+        "event": "token",
+        "data": {
+          "text": " enable"
+        }
+      },
+      {
+        "t_ms": 9461.5,
+        "event": "token",
+        "data": {
+          "text": " behaviour"
+        }
+      },
+      {
+        "t_ms": 9508.8,
+        "event": "token",
+        "data": {
+          "text": " to"
+        }
+      },
+      {
+        "t_ms": 9558.2,
+        "event": "token",
+        "data": {
+          "text": " automatically"
+        }
+      },
+      {
+        "t_ms": 9606.9,
+        "event": "token",
+        "data": {
+          "text": " follow"
+        }
+      },
+      {
+        "t_ms": 9655.8,
+        "event": "token",
+        "data": {
+          "text": " redirects"
+        }
+      },
+      {
+        "t_ms": 9706.5,
+        "event": "token",
+        "data": {
+          "text": ","
+        }
+      },
+      {
+        "t_ms": 9756.2,
+        "event": "token",
+        "data": {
+          "text": " but"
+        }
+      },
+      {
+        "t_ms": 9804.0,
+        "event": "token",
+        "data": {
+          "text": " you"
+        }
+      },
+      {
+        "t_ms": 9853.1,
+        "event": "token",
+        "data": {
+          "text": " need"
+        }
+      },
+      {
+        "t_ms": 9905.5,
+        "event": "token",
+        "data": {
+          "text": " to"
+        }
+      },
+      {
+        "t_ms": 9955.4,
+        "event": "token",
+        "data": {
+          "text": " do"
+        }
+      },
+      {
+        "t_ms": 10004.8,
+        "event": "token",
+        "data": {
+          "text": " so"
+        }
+      },
+      {
+        "t_ms": 10052.2,
+        "event": "token",
+        "data": {
+          "text": " explicitly"
+        }
+      },
+      {
+        "t_ms": 10100.9,
+        "event": "token",
+        "data": {
+          "text": " by"
+        }
+      },
+      {
+        "t_ms": 10149.8,
+        "event": "token",
+        "data": {
+          "text": " passing"
+        }
+      },
+      {
+        "t_ms": 10198.2,
+        "event": "token",
+        "data": {
+          "text": " `"
+        }
+      },
+      {
+        "t_ms": 10246.8,
+        "event": "token",
+        "data": {
+          "text": "follow"
+        }
+      },
+      {
+        "t_ms": 10295.2,
+        "event": "token",
+        "data": {
+          "text": "_redirect"
+        }
+      },
+      {
+        "t_ms": 10343.1,
+        "event": "token",
+        "data": {
+          "text": "s"
+        }
+      },
+      {
+        "t_ms": 10392.2,
+        "event": "token",
+        "data": {
+          "text": "=True"
+        }
+      },
+      {
+        "t_ms": 10440.4,
+        "event": "token",
+        "data": {
+          "text": "`"
+        }
+      },
+      {
+        "t_ms": 10490.0,
+        "event": "token",
+        "data": {
+          "text": " to"
+        }
+      },
+      {
+        "t_ms": 10537.1,
+        "event": "token",
+        "data": {
+          "text": " the"
+        }
+      },
+      {
+        "t_ms": 10586.6,
+        "event": "token",
+        "data": {
+          "text": " `"
+        }
+      },
+      {
+        "t_ms": 10634.9,
+        "event": "token",
+        "data": {
+          "text": "get"
+        }
+      },
+      {
+        "t_ms": 10682.8,
+        "event": "token",
+        "data": {
+          "text": "`"
+        }
+      },
+      {
+        "t_ms": 10732.2,
+        "event": "token",
+        "data": {
+          "text": " method"
+        }
+      },
+      {
+        "t_ms": 10780.7,
+        "event": "token",
+        "data": {
+          "text": " or"
+        }
+      },
+      {
+        "t_ms": 10829.0,
+        "event": "token",
+        "data": {
+          "text": " by"
+        }
+      },
+      {
+        "t_ms": 10877.4,
+        "event": "token",
+        "data": {
+          "text": " instant"
+        }
+      },
+      {
+        "t_ms": 10926.0,
+        "event": "token",
+        "data": {
+          "text": "iating"
+        }
+      },
+      {
+        "t_ms": 10974.7,
+        "event": "token",
+        "data": {
+          "text": " a"
+        }
+      },
+      {
+        "t_ms": 11023.4,
+        "event": "token",
+        "data": {
+          "text": " client"
+        }
+      },
+      {
+        "t_ms": 11072.1,
+        "event": "token",
+        "data": {
+          "text": " with"
+        }
+      },
+      {
+        "t_ms": 11120.3,
+        "event": "token",
+        "data": {
+          "text": " redirect"
+        }
+      },
+      {
+        "t_ms": 11168.4,
+        "event": "token",
+        "data": {
+          "text": " following"
+        }
+      },
+      {
+        "t_ms": 11217.2,
+        "event": "token",
+        "data": {
+          "text": " enabled"
+        }
+      },
+      {
+        "t_ms": 11265.7,
+        "event": "token",
+        "data": {
+          "text": " by"
+        }
+      },
+      {
+        "t_ms": 11314.0,
+        "event": "token",
+        "data": {
+          "text": " default"
+        }
+      },
+      {
+        "t_ms": 11362.2,
+        "event": "token",
+        "data": {
+          "text": "."
+        }
+      },
+      {
+        "t_ms": 11417.3,
+        "event": "citations",
+        "data": {
+          "content": "[1] states that you can modify the default redirection handling with the `follow_redirects` parameter. For example, you can use `httpx.get('http://github.com/', follow_redirects=True)`. \n\n[2] also mentions that you can enable behaviour to automatically follow redirects, but you need to do so explicitly by passing `follow_redirects=True` to the `get` method or by instantiating a client with redirect following enabled by default.",
+          "citations": [
+            {
+              "n": 1,
+              "chunk_id": "6b0a84999844f5d0e5f1c7b3:1:25",
+              "document_id": "6b0a84999844f5d0e5f1c7b3",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/quickstart.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/quickstart.md",
+              "page": null
+            },
+            {
+              "n": 2,
+              "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:1",
+              "document_id": "6b0a84989844f5d0e5f1c7ae",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md",
+              "page": null
+            }
+          ]
+        }
+      },
+      {
+        "t_ms": 11427.6,
+        "event": "done",
+        "data": {
+          "message_id": "6b0bc9aadcabec966de204cb",
+          "grounded": true,
+          "refused": false
+        }
+      }
+    ],
+    "trace": {
+      "message_id": "6b0bc9aadcabec966de204cb",
+      "query": "How can I make httpx follow redirects?",
+      "retrieval_mode": "hybrid",
+      "created_at": "2026-11-29T06:44:05.526000Z",
+      "timings": {
+        "condense": 0.015415993402712047,
+        "embed": 33.80095800093841,
+        "dense": 1197.5691260013264,
+        "lexical": 20.224250001774635,
+        "fuse": 0.13512499572243541,
+        "fetch": 2.831290999893099,
+        "rerank": 328.97870799934026,
+        "ttft": 6816.802795001422,
+        "total": 11405.287339002825
+      },
+      "candidates": [
+        {
+          "chunk_id": "6b0a84999844f5d0e5f1c7b3:1:25",
+          "document_id": "6b0a84999844f5d0e5f1c7b3",
+          "dense_rank": 2,
+          "lexical_rank": 2,
+          "fused_score": 0.03225806451612903,
+          "rerank_score": 7.280810356140137,
+          "final_rank": 1,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/quickstart.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:1",
+          "document_id": "6b0a84989844f5d0e5f1c7ae",
+          "dense_rank": 1,
+          "lexical_rank": 1,
+          "fused_score": 0.03278688524590164,
+          "rerank_score": 6.635361671447754,
+          "final_rank": 2,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:17",
+          "document_id": "6b0a84989844f5d0e5f1c7ae",
+          "dense_rank": 21,
+          "lexical_rank": 4,
+          "fused_score": 0.02797067901234568,
+          "rerank_score": 2.5716397762298584,
+          "final_rank": 3,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:4",
+          "document_id": "6b0a84989844f5d0e5f1c7ae",
+          "dense_rank": 7,
+          "lexical_rank": 7,
+          "fused_score": 0.029850746268656716,
+          "rerank_score": 2.2496066093444824,
+          "final_rank": 4,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7ab:1:11",
+          "document_id": "6b0a845d9844f5d0e5f1c7ab",
+          "dense_rank": 4,
+          "lexical_rank": 17,
+          "fused_score": 0.028612012987012988,
+          "rerank_score": 1.9847989082336426,
+          "final_rank": 5,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/transports.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7ab:1:16",
+          "document_id": "6b0a845d9844f5d0e5f1c7ab",
+          "dense_rank": 6,
+          "lexical_rank": 12,
+          "fused_score": 0.02904040404040404,
+          "rerank_score": 0.27178213000297546,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/transports.md"
+        },
+        {
+          "chunk_id": "6b0a84999844f5d0e5f1c7b3:1:26",
+          "document_id": "6b0a84999844f5d0e5f1c7b3",
+          "dense_rank": 15,
+          "lexical_rank": 14,
+          "fused_score": 0.02684684684684685,
+          "rerank_score": -1.400085687637329,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/quickstart.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7b0:1:0",
+          "document_id": "6b0a84989844f5d0e5f1c7b0",
+          "dense_rank": 18,
+          "lexical_rank": 13,
+          "fused_score": 0.02651914295749912,
+          "rerank_score": -5.710317611694336,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/exceptions.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7ab:1:7",
+          "document_id": "6b0a845d9844f5d0e5f1c7ab",
+          "dense_rank": 36,
+          "lexical_rank": 9,
+          "fused_score": 0.024909420289855072,
+          "rerank_score": -6.264145851135254,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/transports.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7a6:1:0",
+          "document_id": "6b0a845d9844f5d0e5f1c7a6",
+          "dense_rank": 20,
+          "lexical_rank": 21,
+          "fused_score": 0.02484567901234568,
+          "rerank_score": -3.9846577644348145,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/proxies.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7ab:1:17",
+          "document_id": "6b0a845d9844f5d0e5f1c7ab",
+          "dense_rank": 27,
+          "lexical_rank": 18,
+          "fused_score": 0.02431476569407604,
+          "rerank_score": -6.890447616577148,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/transports.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7aa:1:5",
+          "document_id": "6b0a845d9844f5d0e5f1c7aa",
+          "dense_rank": 40,
+          "lexical_rank": 40,
+          "fused_score": 0.02,
+          "rerank_score": -7.749369144439697,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/timeouts.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7ab:1:19",
+          "document_id": "6b0a845d9844f5d0e5f1c7ab",
+          "dense_rank": 3,
+          "lexical_rank": null,
+          "fused_score": 0.015873015873015872,
+          "rerank_score": -4.6030473709106445,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/transports.md"
+        },
+        {
+          "chunk_id": "6b0a84999844f5d0e5f1c7b3:1:0",
+          "document_id": "6b0a84999844f5d0e5f1c7b3",
+          "dense_rank": null,
+          "lexical_rank": 3,
+          "fused_score": 0.015873015873015872,
+          "rerank_score": 0.6444360017776489,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/quickstart.md"
+        },
+        {
+          "chunk_id": "6b0a84999844f5d0e5f1c7b4:1:0",
+          "document_id": "6b0a84999844f5d0e5f1c7b4",
+          "dense_rank": 5,
+          "lexical_rank": null,
+          "fused_score": 0.015384615384615385,
+          "rerank_score": -6.948391914367676,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/troubleshooting.md"
+        },
+        {
+          "chunk_id": "6b0a84999844f5d0e5f1c7b3:1:2",
+          "document_id": "6b0a84999844f5d0e5f1c7b3",
+          "dense_rank": null,
+          "lexical_rank": 5,
+          "fused_score": 0.015384615384615385,
+          "rerank_score": -4.678086280822754,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/quickstart.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7a6:1:7",
+          "document_id": "6b0a845d9844f5d0e5f1c7a6",
+          "dense_rank": null,
+          "lexical_rank": 6,
+          "fused_score": 0.015151515151515152,
+          "rerank_score": -5.8199005126953125,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/proxies.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:0",
+          "document_id": "6b0a84989844f5d0e5f1c7ae",
+          "dense_rank": 8,
+          "lexical_rank": null,
+          "fused_score": 0.014705882352941176,
+          "rerank_score": -7.691859722137451,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7b0:1:3",
+          "document_id": "6b0a84989844f5d0e5f1c7b0",
+          "dense_rank": null,
+          "lexical_rank": 8,
+          "fused_score": 0.014705882352941176,
+          "rerank_score": -5.764808177947998,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/exceptions.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7a5:1:11",
+          "document_id": "6b0a845d9844f5d0e5f1c7a5",
+          "dense_rank": 9,
+          "lexical_rank": null,
+          "fused_score": 0.014492753623188406,
+          "rerank_score": -6.853263854980469,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/extensions.md"
+        }
+      ],
+      "models": {
+        "llm": "llama3.1:8b",
+        "embedder": "sentence-transformers/all-MiniLM-L6-v2",
+        "reranker": "cross-encoder/ms-marco-MiniLM-L-6-v2"
+      },
+      "tokens": {
+        "input": 1120,
+        "output": 94
+      }
+    }
+  },
+  {
+    "id": "refused",
+    "question": "How do I enable HTTP/3 over QUIC in httpx?",
+    "recorded_at": "2026-11-29T06:44:33+00:00",
+    "model": "llama3.1:8b",
+    "corpus": "httpx",
+    "events": [
+      {
+        "t_ms": 1557.5,
+        "event": "retrieval",
+        "data": {
+          "thread_id": "6b0bc9d1dcabec966de204cd",
+          "user_message_id": "6b0bc9d1dcabec966de204ce",
+          "message_id": "6b0bc9d1dcabec966de204cf",
+          "query": "How do I enable HTTP/3 over QUIC in httpx?",
+          "passages": [
+            {
+              "n": 1,
+              "chunk_id": "6b0a84989844f5d0e5f1c7b1:1:1",
+              "document_id": "6b0a84989844f5d0e5f1c7b1",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/http2.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/http2.md",
+              "page": null,
+              "heading_path": [
+                "HTTP/2",
+                "Enabling HTTP/2"
+              ],
+              "text": "When using the `httpx` client, HTTP/2 support is not enabled by default, because\nHTTP/1.1 is a mature, battle-hardened transport layer, and our HTTP/1.1\nimplementation may be considered the more robust option at this point in time.\nIt is possible that a future version of `httpx` may enable HTTP/2 support by default.\n\nIf you're issuing highly concurrent requests you might want to consider\ntrying out our HTTP/2 support. You can do so by first making sure to install\nthe optional HTTP/2 dependencies...\n\n```shell\n$ pip install httpx[http2]\n```\n\nAnd then instantiating a client with HTTP/2 support enabled:\n\n```python\nclient = httpx.AsyncClient(http2=True)\n...\n```\n\nYou can also instantiate a client as a context manager, to ensure that all\nHTTP connections are nicely scoped, and will be closed once the context block\nis exited.\n\n```python\nasync with httpx.AsyncClient(http2=True) as client:\n    ...\n```"
+            },
+            {
+              "n": 2,
+              "chunk_id": "6b0a84959844f5d0e5f1c7ac:1:0",
+              "document_id": "6b0a84959844f5d0e5f1c7ac",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/api.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/api.md",
+              "page": null,
+              "heading_path": [
+                "Developer Interface",
+                "Helper Functions"
+              ],
+              "text": "!!! note\n    Only use these functions if you're testing HTTPX in a console\n    or making a small number of requests. Using a `Client` will\n    enable HTTP/2 and connection pooling for more efficient and\n    long-lived connections.\n\n::: httpx.request\n    :docstring:\n\n::: httpx.get\n    :docstring:\n\n::: httpx.options\n    :docstring:\n\n::: httpx.head\n    :docstring:\n\n::: httpx.post\n    :docstring:\n\n::: httpx.put\n    :docstring:\n\n::: httpx.patch\n    :docstring:\n\n::: httpx.delete\n    :docstring:\n\n::: httpx.stream\n    :docstring:"
+            },
+            {
+              "n": 3,
+              "chunk_id": "6b0a845d9844f5d0e5f1c7a8:1:0",
+              "document_id": "6b0a845d9844f5d0e5f1c7a8",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/ssl.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/ssl.md",
+              "page": null,
+              "heading_path": [],
+              "text": "When making a request over HTTPS, HTTPX needs to verify the identity of the requested host. To do this, it uses a bundle of SSL certificates (a.k.a. CA bundle) delivered by a trusted certificate authority (CA)."
+            },
+            {
+              "n": 4,
+              "chunk_id": "6b0a84989844f5d0e5f1c7b2:1:7",
+              "document_id": "6b0a84989844f5d0e5f1c7b2",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/index.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/index.md",
+              "page": null,
+              "heading_path": [
+                "Installation"
+              ],
+              "text": "Install with pip:\n\n```shell\n$ pip install httpx\n```\n\nOr, to include the optional HTTP/2 support, use:\n\n```shell\n$ pip install httpx[http2]\n```\n\nTo include the optional brotli and zstandard decoders support, use:\n\n```shell\n$ pip install httpx[brotli,zstd]\n```\n\nHTTPX requires Python 3.9+\n\n[sync-support]: https://github.com/encode/httpx/issues/572"
+            },
+            {
+              "n": 5,
+              "chunk_id": "6b0a845d9844f5d0e5f1c7a6:1:0",
+              "document_id": "6b0a845d9844f5d0e5f1c7a6",
+              "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/proxies.md",
+              "url": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/proxies.md",
+              "page": null,
+              "heading_path": [],
+              "text": "HTTPX supports setting up [HTTP proxies](https://en.wikipedia.org/wiki/Proxy_server#Web_proxy_servers) via the `proxy` parameter to be passed on client initialization or top-level API functions like `httpx.get(..., proxy=...)`.\n\n<div align=\"center\">\n    <img src=\"https://upload.wikimedia.org/wikipedia/commons/thumb/2/27/Open_proxy_h2g2bob.svg/480px-Open_proxy_h2g2bob.svg.png\"/>\n    <figcaption><em>Diagram of how a proxy works (source: Wikipedia). The left hand side \"Internet\" blob may be your HTTPX client requesting <code>example.com</code> through a proxy.</em></figcaption>\n</div>"
+            }
+          ]
+        }
+      },
+      {
+        "t_ms": 4966.8,
+        "event": "token",
+        "data": {
+          "text": "The"
+        }
+      },
+      {
+        "t_ms": 5016.1,
+        "event": "token",
+        "data": {
+          "text": " answer"
+        }
+      },
+      {
+        "t_ms": 5064.8,
+        "event": "token",
+        "data": {
+          "text": " to"
+        }
+      },
+      {
+        "t_ms": 5113.3,
+        "event": "token",
+        "data": {
+          "text": " this"
+        }
+      },
+      {
+        "t_ms": 5163.6,
+        "event": "token",
+        "data": {
+          "text": " question"
+        }
+      },
+      {
+        "t_ms": 5213.2,
+        "event": "token",
+        "data": {
+          "text": " was"
+        }
+      },
+      {
+        "t_ms": 5260.5,
+        "event": "token",
+        "data": {
+          "text": " not"
+        }
+      },
+      {
+        "t_ms": 5310.0,
+        "event": "token",
+        "data": {
+          "text": " found"
+        }
+      },
+      {
+        "t_ms": 5358.6,
+        "event": "token",
+        "data": {
+          "text": " in"
+        }
+      },
+      {
+        "t_ms": 5407.3,
+        "event": "token",
+        "data": {
+          "text": " the"
+        }
+      },
+      {
+        "t_ms": 5455.6,
+        "event": "token",
+        "data": {
+          "text": " ing"
+        }
+      },
+      {
+        "t_ms": 5504.6,
+        "event": "token",
+        "data": {
+          "text": "ested"
+        }
+      },
+      {
+        "t_ms": 5551.6,
+        "event": "token",
+        "data": {
+          "text": " documentation"
+        }
+      },
+      {
+        "t_ms": 5602.3,
+        "event": "token",
+        "data": {
+          "text": "."
+        }
+      },
+      {
+        "t_ms": 5652.0,
+        "event": "citations",
+        "data": {
+          "content": "The answer to this question was not found in the ingested documentation.",
+          "citations": []
+        }
+      },
+      {
+        "t_ms": 5659.3,
+        "event": "done",
+        "data": {
+          "message_id": "6b0bc9d1dcabec966de204cf",
+          "grounded": false,
+          "refused": true
+        }
+      }
+    ],
+    "trace": {
+      "message_id": "6b0bc9d1dcabec966de204cf",
+      "query": "How do I enable HTTP/3 over QUIC in httpx?",
+      "retrieval_mode": "hybrid",
+      "created_at": "2026-11-29T06:44:39.174000Z",
+      "timings": {
+        "condense": 0.00720900425221771,
+        "embed": 35.6990419968497,
+        "dense": 1153.5581670032116,
+        "lexical": 15.11045900406316,
+        "fuse": 0.16670900367898867,
+        "fetch": 3.9783329993952066,
+        "rerank": 352.70991700235754,
+        "ttft": 4961.440794002556,
+        "total": 5646.564170005149
+      },
+      "candidates": [
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7b1:1:1",
+          "document_id": "6b0a84989844f5d0e5f1c7b1",
+          "dense_rank": null,
+          "lexical_rank": 2,
+          "fused_score": 0.016129032258064516,
+          "rerank_score": 3.279010772705078,
+          "final_rank": 1,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/http2.md"
+        },
+        {
+          "chunk_id": "6b0a84959844f5d0e5f1c7ac:1:0",
+          "document_id": "6b0a84959844f5d0e5f1c7ac",
+          "dense_rank": 1,
+          "lexical_rank": 3,
+          "fused_score": 0.032266458495966696,
+          "rerank_score": 1.6595337390899658,
+          "final_rank": 2,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/api.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7a8:1:0",
+          "document_id": "6b0a845d9844f5d0e5f1c7a8",
+          "dense_rank": 7,
+          "lexical_rank": 5,
+          "fused_score": 0.030309988518943745,
+          "rerank_score": -0.2636624574661255,
+          "final_rank": 3,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/ssl.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7b2:1:7",
+          "document_id": "6b0a84989844f5d0e5f1c7b2",
+          "dense_rank": 4,
+          "lexical_rank": 23,
+          "fused_score": 0.027673192771084338,
+          "rerank_score": -1.8256083726882935,
+          "final_rank": 4,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/index.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7a6:1:0",
+          "document_id": "6b0a845d9844f5d0e5f1c7a6",
+          "dense_rank": 12,
+          "lexical_rank": 16,
+          "fused_score": 0.027046783625730993,
+          "rerank_score": -2.588376522064209,
+          "final_rank": 5,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/proxies.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7b0:1:0",
+          "document_id": "6b0a84989844f5d0e5f1c7b0",
+          "dense_rank": 24,
+          "lexical_rank": 15,
+          "fused_score": 0.02523809523809524,
+          "rerank_score": -6.6878509521484375,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/exceptions.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:7",
+          "document_id": "6b0a84989844f5d0e5f1c7ae",
+          "dense_rank": 33,
+          "lexical_rank": 11,
+          "fused_score": 0.02483719521429653,
+          "rerank_score": -4.0771484375,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7a9:1:0",
+          "document_id": "6b0a845d9844f5d0e5f1c7a9",
+          "dense_rank": 21,
+          "lexical_rank": 21,
+          "fused_score": 0.024691358024691357,
+          "rerank_score": -8.33686637878418,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/text-encodings.md"
+        },
+        {
+          "chunk_id": "6b0a84999844f5d0e5f1c7b3:1:4",
+          "document_id": "6b0a84999844f5d0e5f1c7b3",
+          "dense_rank": 16,
+          "lexical_rank": 27,
+          "fused_score": 0.024652147610405323,
+          "rerank_score": -5.96821403503418,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/quickstart.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7b2:1:1",
+          "document_id": "6b0a84989844f5d0e5f1c7b2",
+          "dense_rank": 22,
+          "lexical_rank": 22,
+          "fused_score": 0.024390243902439025,
+          "rerank_score": -3.493144989013672,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/index.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7b2:1:4",
+          "document_id": "6b0a84989844f5d0e5f1c7b2",
+          "dense_rank": 31,
+          "lexical_rank": 19,
+          "fused_score": 0.023647238837112255,
+          "rerank_score": -2.8673369884490967,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/index.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:10",
+          "document_id": "6b0a84989844f5d0e5f1c7ae",
+          "dense_rank": 26,
+          "lexical_rank": 36,
+          "fused_score": 0.02204457364341085,
+          "rerank_score": -5.764617919921875,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7ab:1:14",
+          "document_id": "6b0a845d9844f5d0e5f1c7ab",
+          "dense_rank": 25,
+          "lexical_rank": 39,
+          "fused_score": 0.021865715983363045,
+          "rerank_score": -8.706554412841797,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/transports.md"
+        },
+        {
+          "chunk_id": "6b0a845d9844f5d0e5f1c7a5:1:9",
+          "document_id": "6b0a845d9844f5d0e5f1c7a5",
+          "dense_rank": 39,
+          "lexical_rank": 33,
+          "fused_score": 0.020853698273053112,
+          "rerank_score": -7.883366107940674,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/extensions.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:1",
+          "document_id": "6b0a84989844f5d0e5f1c7ae",
+          "dense_rank": null,
+          "lexical_rank": 1,
+          "fused_score": 0.01639344262295082,
+          "rerank_score": -2.943270206451416,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7b2:1:5",
+          "document_id": "6b0a84989844f5d0e5f1c7b2",
+          "dense_rank": 2,
+          "lexical_rank": null,
+          "fused_score": 0.016129032258064516,
+          "rerank_score": -4.797836780548096,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/index.md"
+        },
+        {
+          "chunk_id": "6b0a84999844f5d0e5f1c7b4:1:0",
+          "document_id": "6b0a84999844f5d0e5f1c7b4",
+          "dense_rank": 3,
+          "lexical_rank": null,
+          "fused_score": 0.015873015873015872,
+          "rerank_score": -9.302253723144531,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/troubleshooting.md"
+        },
+        {
+          "chunk_id": "6b0a84599844f5d0e5f1c7a2:1:10",
+          "document_id": "6b0a84599844f5d0e5f1c7a2",
+          "dense_rank": null,
+          "lexical_rank": 4,
+          "fused_score": 0.015625,
+          "rerank_score": -4.199699401855469,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/advanced/authentication.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:20",
+          "document_id": "6b0a84989844f5d0e5f1c7ae",
+          "dense_rank": 5,
+          "lexical_rank": null,
+          "fused_score": 0.015384615384615385,
+          "rerank_score": -5.263119697570801,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md"
+        },
+        {
+          "chunk_id": "6b0a84989844f5d0e5f1c7ae:1:19",
+          "document_id": "6b0a84989844f5d0e5f1c7ae",
+          "dense_rank": 6,
+          "lexical_rank": null,
+          "fused_score": 0.015151515151515152,
+          "rerank_score": -5.874691009521484,
+          "final_rank": null,
+          "label": "https://raw.githubusercontent.com/encode/httpx/7cff5f79bc78649bbcd3fd9aa7a74c86e0f63016/docs/compatibility.md"
+        }
+      ],
+      "models": {
+        "llm": "llama3.1:8b",
+        "embedder": "sentence-transformers/all-MiniLM-L6-v2",
+        "reranker": "cross-encoder/ms-marco-MiniLM-L-6-v2"
+      },
+      "tokens": {
+        "input": 1066,
+        "output": 15
+      }
+    }
+  }
+]

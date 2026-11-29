@@ -37,7 +37,8 @@ def project_suffix() -> str:
     return os.environ.get("EVAL_PROJECT_SUFFIX", "")
 
 
-def _client() -> ApiClient:
+def client_from_env() -> ApiClient:
+    """A client with the eval token, for the API at EVAL_API_URL."""
     token = os.environ.get("EVAL_AUTH_TOKEN")
     if not token:
         sys.exit("EVAL_AUTH_TOKEN is not set")
@@ -58,7 +59,7 @@ def _git_sha() -> str:
 def cmd_setup(_args: argparse.Namespace) -> None:
     try:
         state = setup(
-            _client(),
+            client_from_env(),
             load_manifest(MANIFEST),
             load_items(DATASET),
             state_path(),
@@ -74,7 +75,7 @@ def cmd_setup(_args: argparse.Namespace) -> None:
 
 
 def cmd_teardown(_args: argparse.Namespace) -> None:
-    teardown(_client(), state_path())
+    teardown(client_from_env(), state_path())
     print("eval projects deleted")
 
 
@@ -125,7 +126,7 @@ def cmd_run(args: argparse.Namespace) -> None:
         total = len(kept)
         for n, record in enumerate(
             run_items(
-                _client(),
+                client_from_env(),
                 items,
                 state,
                 SEARCH_TOP_K,

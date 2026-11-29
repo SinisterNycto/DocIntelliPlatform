@@ -11,7 +11,7 @@ vi.mock('@clerk/clerk-react', () => {
 
 describe('public routes', () => {
   it.each([
-    ['/', 'DocIntelli'],
+    ['/', 'Answers from your documents, cited or refused'],
     ['/eval', 'Evaluation'],
     ['/nope', 'Page not found'],
   ])('renders %s without Clerk', async (path, heading) => {

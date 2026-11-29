@@ -148,6 +148,29 @@ class ApiClient:
             self._sleep(BACKOFF_S[failures])
             failures += 1
 
+    def stream_events(self, thread_id: str, content: str) -> list[tuple[float, str, dict]]:
+        """Ask once and keep every event: (milliseconds since the question was sent, name, data).
+
+        No retries: a recording is one request, and any error status raises.
+        """
+        path = f"/api/threads/{thread_id}/messages"
+        started = self._clock()
+        try:
+            with self._http.stream("POST", path, json={"content": content}) as response:
+                if response.status_code >= 400:
+                    response.read()
+                    raise ApiError(response.status_code, response.text)
+                return [
+                    (round((self._clock() - started) * 1000, 1), name, data)
+                    for name, data in _events(response.iter_lines())
+                ]
+        except httpx.TransportError as exc:
+            raise ApiError(0, f"stream broke: {type(exc).__name__}: {exc}") from exc
+
+    def get_trace(self, message_id: str) -> dict:
+        response, _ = self._request("GET", f"/api/messages/{message_id}/trace")
+        return response.json()
+
     def _read_stream(
         self, response: httpx.Response, started: float
     ) -> tuple[dict, float, float | None]:
