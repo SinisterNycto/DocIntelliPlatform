@@ -1,0 +1,362 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-29T00:00:00Z",
+  "title": "Design System: DocIntelli",
+  "extensions": {
+    "colorMeta": {
+      "white": {
+        "role": "neutral",
+        "displayName": "White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.002 265)",
+          "oklch(26% 0.003 265)",
+          "oklch(37% 0.004 265)",
+          "oklch(48% 0.004 265)",
+          "oklch(60% 0.004 265)",
+          "oklch(72% 0.003 265)",
+          "oklch(84% 0.002 265)",
+          "oklch(95% 0.001 265)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#131a2b",
+        "tonalRamp": [
+          "oklch(15% 0.018 267)",
+          "oklch(26% 0.026 267)",
+          "oklch(37% 0.035 267)",
+          "oklch(48% 0.035 267)",
+          "oklch(60% 0.035 267)",
+          "oklch(72% 0.028 267)",
+          "oklch(84% 0.018 267)",
+          "oklch(95% 0.007 267)"
+        ]
+      },
+      "muted": {
+        "role": "neutral",
+        "displayName": "Muted Slate",
+        "canonical": "#556079",
+        "tonalRamp": [
+          "oklch(15% 0.021 267)",
+          "oklch(26% 0.032 267)",
+          "oklch(37% 0.042 267)",
+          "oklch(48% 0.042 267)",
+          "oklch(60% 0.042 267)",
+          "oklch(72% 0.034 267)",
+          "oklch(84% 0.021 267)",
+          "oklch(95% 0.008 267)"
+        ]
+      },
+      "line": {
+        "role": "neutral",
+        "displayName": "Hairline",
+        "canonical": "#d5dbe6",
+        "tonalRamp": [
+          "oklch(15% 0.009 262)",
+          "oklch(26% 0.013 262)",
+          "oklch(37% 0.018 262)",
+          "oklch(48% 0.018 262)",
+          "oklch(60% 0.018 262)",
+          "oklch(72% 0.014 262)",
+          "oklch(84% 0.009 262)",
+          "oklch(95% 0.004 262)"
+        ]
+      },
+      "tint": {
+        "role": "neutral",
+        "displayName": "Filing Tint",
+        "canonical": "#eef1f7",
+        "tonalRamp": [
+          "oklch(15% 0.006 265)",
+          "oklch(26% 0.009 265)",
+          "oklch(37% 0.012 265)",
+          "oklch(48% 0.012 265)",
+          "oklch(60% 0.012 265)",
+          "oklch(72% 0.01 265)",
+          "oklch(84% 0.006 265)",
+          "oklch(95% 0.002 265)"
+        ]
+      },
+      "blue": {
+        "role": "primary",
+        "displayName": "Exhibit Blue",
+        "canonical": "#1b4fd8",
+        "tonalRamp": [
+          "oklch(15% 0.105 264)",
+          "oklch(26% 0.158 264)",
+          "oklch(37% 0.21 264)",
+          "oklch(48% 0.21 264)",
+          "oklch(60% 0.21 264)",
+          "oklch(72% 0.168 264)",
+          "oklch(84% 0.105 264)",
+          "oklch(95% 0.042 264)"
+        ]
+      },
+      "mark": {
+        "role": "primary",
+        "displayName": "Mark Wash",
+        "canonical": "#dbe6ff",
+        "tonalRamp": [
+          "oklch(15% 0.05 265)",
+          "oklch(26% 0.075 265)",
+          "oklch(37% 0.1 265)",
+          "oklch(48% 0.1 265)",
+          "oklch(60% 0.1 265)",
+          "oklch(72% 0.08 265)",
+          "oklch(84% 0.05 265)",
+          "oklch(95% 0.02 265)"
+        ]
+      },
+      "danger": {
+        "role": "status",
+        "displayName": "Danger",
+        "canonical": "#b42318",
+        "tonalRamp": [
+          "oklch(15% 0.09 29)",
+          "oklch(26% 0.135 29)",
+          "oklch(37% 0.18 29)",
+          "oklch(48% 0.18 29)",
+          "oklch(60% 0.18 29)",
+          "oklch(72% 0.144 29)",
+          "oklch(84% 0.09 29)",
+          "oklch(95% 0.036 29)"
+        ]
+      },
+      "warn": {
+        "role": "status",
+        "displayName": "Warn",
+        "canonical": "#8a5300",
+        "tonalRamp": [
+          "oklch(15% 0.055 68)",
+          "oklch(26% 0.083 68)",
+          "oklch(37% 0.11 68)",
+          "oklch(48% 0.11 68)",
+          "oklch(60% 0.11 68)",
+          "oklch(72% 0.088 68)",
+          "oklch(84% 0.055 68)",
+          "oklch(95% 0.022 68)"
+        ]
+      },
+      "control-border": {
+        "role": "neutral",
+        "displayName": "Control Edge",
+        "canonical": "color-mix(in srgb, #556079 75%, white)",
+        "tonalRamp": [
+          "oklch(15% 0.018 267)",
+          "oklch(26% 0.026 267)",
+          "oklch(37% 0.035 267)",
+          "oklch(48% 0.035 267)",
+          "oklch(60% 0.035 267)",
+          "oklch(72% 0.028 267)",
+          "oklch(84% 0.018 267)",
+          "oklch(95% 0.007 267)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The landing headline only."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "The asked question and app page titles."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "Section headings, dialog titles, empty states."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "Default interface text."
+      },
+      "answer": {
+        "displayName": "Answer",
+        "purpose": "Answer text, at most 68ch."
+      },
+      "quote": {
+        "displayName": "Quote",
+        "purpose": "Quoted source text only."
+      },
+      "small": {
+        "displayName": "Small",
+        "purpose": "Trace, source details, state lines."
+      },
+      "data": {
+        "displayName": "Data",
+        "purpose": "Trace table, stage times, code blocks."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Captions, hints, tags."
+      }
+    },
+    "shadows": [
+      {
+        "name": "overlay",
+        "value": "0 20px 25px -5px rgb(0 0 0 / 0.1), 0 8px 10px -6px rgb(0 0 0 / 0.1)",
+        "purpose": "Modal dialogs and the bottom sheet only."
+      },
+      {
+        "name": "selected-tab-stripe",
+        "value": "inset 4px 0 #1b4fd8",
+        "purpose": "User-chosen mark of the selected exhibit tab; inset 0 4px when tabs run across."
+      },
+      {
+        "name": "marked-sentence",
+        "value": "inset 0 -2px #1b4fd8",
+        "purpose": "Underline of the closest matching sentence."
+      }
+    ],
+    "motion": [
+      {
+        "name": "state",
+        "value": "150ms",
+        "purpose": "Colour, margin and rotation changes."
+      },
+      {
+        "name": "drawer",
+        "value": "200ms cubic-bezier(0.22, 1, 0.36, 1)",
+        "purpose": "Drawer and bottom sheet slide-in."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "sm",
+        "value": "40rem"
+      },
+      {
+        "name": "md",
+        "value": "48rem"
+      },
+      {
+        "name": "lg",
+        "value": "64rem"
+      },
+      {
+        "name": "xl",
+        "value": "80rem"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary Button",
+      "kind": "button",
+      "description": "The one main action of a view.",
+      "html": "<button class=\"ds-btn-primary\">Send</button>",
+      "css": ".ds-btn-primary{font-family:\"Public Sans Variable\",ui-sans-serif,system-ui,sans-serif;font-size:.9375rem;font-weight:600;min-height:2.5rem;padding:.375rem 1rem;border-radius:.375rem;border:1px solid transparent;cursor:pointer;transition:background-color .15s,filter .15s;background:var(--color-blue,#1b4fd8);color:#fff}.ds-btn-primary:hover{filter:brightness(.9)}.ds-btn-primary:active{filter:brightness(.75)}.ds-btn-primary:focus-visible{outline:2px solid var(--color-blue,#1b4fd8);outline-offset:2px;}",
+      "refersTo": "button-primary"
+    },
+    {
+      "name": "Secondary Button",
+      "kind": "button",
+      "description": "Supporting actions.",
+      "html": "<button class=\"ds-btn-secondary\">Sync now</button>",
+      "css": ".ds-btn-secondary{font-family:\"Public Sans Variable\",ui-sans-serif,system-ui,sans-serif;font-size:.9375rem;font-weight:600;min-height:2.5rem;padding:.375rem 1rem;border-radius:.375rem;border:1px solid transparent;cursor:pointer;transition:background-color .15s,filter .15s;background:#fff;color:var(--color-ink,#131a2b);border-color:var(--color-line,#d5dbe6)}.ds-btn-secondary:hover{background:var(--color-tint,#eef1f7)}.ds-btn-secondary:active{background:var(--color-line,#d5dbe6)}.ds-btn-secondary:focus-visible{outline:2px solid var(--color-blue,#1b4fd8);outline-offset:2px;}",
+      "refersTo": "button-secondary"
+    },
+    {
+      "name": "Quiet Button",
+      "kind": "button",
+      "description": "Low-weight actions inside rows and headers.",
+      "html": "<button class=\"ds-btn-quiet\">Show all candidates</button>",
+      "css": ".ds-btn-quiet{font-family:\"Public Sans Variable\",ui-sans-serif,system-ui,sans-serif;font-size:.9375rem;font-weight:600;min-height:2.5rem;padding:.375rem 1rem;border-radius:.375rem;border:1px solid transparent;cursor:pointer;transition:background-color .15s,filter .15s;background:transparent;color:var(--color-blue,#1b4fd8)}.ds-btn-quiet:hover{background:rgb(19 26 43/.05)}.ds-btn-quiet:focus-visible{outline:2px solid var(--color-blue,#1b4fd8);outline-offset:2px;}",
+      "refersTo": "button-quiet"
+    },
+    {
+      "name": "Text Field",
+      "kind": "input",
+      "description": "Labelled input with a muted hint.",
+      "html": "<label class=\"ds-field\"><b>Address</b><span>A web page, PDF, Markdown or text file.</span><input type=\"url\"></label>",
+      "css": ".ds-field{font-family:\"Public Sans Variable\",ui-sans-serif,system-ui,sans-serif;display:flex;flex-direction:column;gap:.25rem;font-size:.9375rem;color:var(--color-ink,#131a2b)}.ds-field b{font-weight:600}.ds-field span{font-size:.875rem;color:var(--color-muted,#556079)}.ds-field input{min-height:2.5rem;border:1px solid color-mix(in srgb,var(--color-muted,#556079) 75%,white);border-radius:.375rem;padding:.5rem .75rem;font:inherit}.ds-field input:focus-visible{outline:2px solid var(--color-blue,#1b4fd8);outline-offset:2px;}",
+      "refersTo": "input"
+    },
+    {
+      "name": "Exhibit Marker",
+      "kind": "chip",
+      "description": "Inline pointer from a claim to its exhibit.",
+      "html": "<p class=\"ds-claim\">Redirects are not followed by default <button class=\"ds-marker\">1</button></p>",
+      "css": ".ds-claim{font-family:\"Public Sans Variable\",ui-sans-serif,system-ui,sans-serif;font-size:1.0625rem;line-height:1.6;color:var(--color-ink,#131a2b)}.ds-marker{font-family:\"Public Sans Variable\",ui-sans-serif,system-ui,sans-serif;display:inline-flex;align-items:center;justify-content:center;height:1.25rem;min-width:1.25rem;padding:0 .25rem;border:1px solid var(--color-blue,#1b4fd8);border-radius:3px;background:transparent;color:var(--color-blue,#1b4fd8);font-size:.75rem;font-weight:700;cursor:pointer;transition:background-color .15s}.ds-marker:hover{background:var(--color-mark,#dbe6ff)}.ds-marker:active{background:var(--color-blue,#1b4fd8);color:#fff}.ds-marker:focus-visible{outline:2px solid var(--color-blue,#1b4fd8);outline-offset:2px;}",
+      "refersTo": "exhibit-marker"
+    },
+    {
+      "name": "Exhibit List",
+      "kind": "custom",
+      "description": "The exhibits under an answer, below the 2 px ink rule.",
+      "html": "<ol class=\"ds-exhibits\"><li><button><b>Exhibit 1</b><span>quickstart.md</span></button></li><li><button><b>Exhibit 2</b><span>compatibility.md</span></button></li></ol>",
+      "css": ".ds-exhibits{font-family:\"Public Sans Variable\",ui-sans-serif,system-ui,sans-serif;list-style:none;margin:0;padding:0;border-top:2px solid var(--color-ink,#131a2b);color:var(--color-ink,#131a2b)}.ds-exhibits li{border-bottom:1px solid var(--color-line,#d5dbe6)}.ds-exhibits button{display:grid;grid-template-columns:5.5rem 1fr;gap:.5rem;width:100%;min-height:2.5rem;padding:.5rem;border:0;background:transparent;font:inherit;color:inherit;text-align:left;cursor:pointer}.ds-exhibits b{color:var(--color-blue,#1b4fd8)}.ds-exhibits button:hover{background:var(--color-tint,#eef1f7)}.ds-exhibits button:focus-visible{outline:2px solid var(--color-blue,#1b4fd8);outline-offset:2px;}",
+      "refersTo": "exhibit-row"
+    },
+    {
+      "name": "Tabbed Evidence Sheet",
+      "kind": "custom",
+      "description": "Numbered tabs joined to the serif passage; the selected tab has the blue side stripe.",
+      "html": "<div class=\"ds-sheet\"><div class=\"ds-tabs\"><button class=\"ds-tab ds-on\">1</button><button class=\"ds-tab\">2</button></div><div class=\"ds-paper\"><h4>Exhibit 1 · quickstart.md</h4><p>By default, HTTPX will not follow redirects. <mark>You can modify the default redirection handling.</mark></p><small>Marked: closest matching sentence</small></div></div>",
+      "css": ".ds-sheet{font-family:\"Public Sans Variable\",ui-sans-serif,system-ui,sans-serif;display:grid;grid-template-columns:3.25rem 1fr;align-items:start;background:var(--color-tint,#eef1f7);padding:.75rem;color:var(--color-ink,#131a2b)}.ds-tabs{display:flex;flex-direction:column;gap:.375rem;padding-top:2.75rem}.ds-tab{height:3.5rem;margin-left:.75rem;border:1px solid transparent;border-right:0;border-radius:.375rem 0 0 .375rem;background:var(--color-line,#d5dbe6);color:var(--color-ink,#131a2b);font-weight:700;cursor:pointer;transition:margin .15s,background-color .15s}.ds-tab:hover{margin-left:.5rem}.ds-tab.ds-on{position:relative;z-index:1;margin:0 -1px 0 .25rem;background:#fff;border-color:var(--color-line,#d5dbe6);color:var(--color-blue,#1b4fd8);box-shadow:inset 4px 0 var(--color-blue,#1b4fd8)}.ds-tab:focus-visible{outline:2px solid var(--color-blue,#1b4fd8);outline-offset:2px;}.ds-paper{background:#fff;border:1px solid var(--color-line,#d5dbe6);padding:1.25rem 1.5rem}.ds-paper h4{margin:0;padding-bottom:.625rem;border-bottom:1px solid var(--color-line,#d5dbe6);font-size:.9375rem;font-weight:600}.ds-paper p{font-family:\"Source Serif 4 Variable\",ui-serif,Georgia,serif;font-size:1.125rem;line-height:1.7}.ds-paper mark{background:var(--color-mark,#dbe6ff);box-shadow:inset 0 -2px var(--color-blue,#1b4fd8);color:inherit}.ds-paper small{font-size:.75rem;color:var(--color-muted,#556079)}",
+      "refersTo": "exhibit-tab-selected"
+    },
+    {
+      "name": "Trace Table",
+      "kind": "custom",
+      "description": "Dense tabular view of how an answer was found.",
+      "html": "<table class=\"ds-trace\"><thead><tr><th>Passage</th><th>Dense</th><th>Rerank</th></tr></thead><tbody><tr><th><b>quickstart.md</b> <i>Exhibit 1</i></th><td>2</td><td>7.28</td></tr></tbody></table>",
+      "css": ".ds-trace{font-family:\"Public Sans Variable\",ui-sans-serif,system-ui,sans-serif;width:100%;border-collapse:collapse;font-size:.8125rem;font-variant-numeric:tabular-nums;color:var(--color-ink,#131a2b)}.ds-trace tr{border-bottom:1px solid var(--color-line,#d5dbe6)}.ds-trace th,.ds-trace td{padding:.375rem .25rem;text-align:right;font-weight:400}.ds-trace th:first-child{text-align:left}.ds-trace thead th{color:var(--color-muted,#556079);font-weight:500}.ds-trace b{font-weight:600}.ds-trace i{font-style:normal;font-size:.75rem;background:var(--color-mark,#dbe6ff);border-radius:.25rem;padding:0 .25rem}",
+      "refersTo": "used-tag"
+    },
+    {
+      "name": "Rail Navigation",
+      "kind": "nav",
+      "description": "Threads and sources on the tint.",
+      "html": "<nav class=\"ds-rail\"><strong>DocIntelli</strong><h5>Threads</h5><a aria-current=\"page\" href=\"#\">How can I follow redirects?</a><a href=\"#\">What is the default timeout?</a></nav>",
+      "css": ".ds-rail{font-family:\"Public Sans Variable\",ui-sans-serif,system-ui,sans-serif;display:flex;flex-direction:column;gap:.25rem;width:16.75rem;padding:1rem 1.25rem;background:var(--color-tint,#eef1f7);border-right:1px solid var(--color-line,#d5dbe6);color:var(--color-ink,#131a2b);font-size:.9375rem}.ds-rail strong{font-size:1.125rem}.ds-rail h5{margin:.75rem 0 0;font-size:.9375rem;font-weight:600}.ds-rail a{padding:.375rem .5rem;margin:0 -.5rem;border-radius:.375rem;color:inherit;text-decoration:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.ds-rail a:hover{background:rgb(255 255 255/.6)}.ds-rail a[aria-current]{background:#fff;font-weight:600}.ds-rail a:focus-visible{outline:2px solid var(--color-blue,#1b4fd8);outline-offset:2px;}",
+      "refersTo": "rail"
+    }
+  ],
+  "narrative": {
+    "northStar": "Exhibit File",
+    "overview": "DocIntelli reads like an evidence bundle: an answer on a white page, and beside it the numbered exhibit it rests on. Every claim points at a number, and the same number appears on the inline marker, on the row under the answer and on the tab of the evidence sheet. A refusal is set with the same rules and weight as a cited answer.\n\nThe system is light only and flat. A white work area sits against a cool tinted rail and evidence column, divided by hairlines. One blue carries every action and every pointer to evidence. Public Sans runs the interface; Source Serif 4 appears only where the words belong to a source document. It is not a chat-bubble column with footnote links, and not a dashboard of cards.",
+    "keyCharacteristics": [
+      "Numbered exhibits as the one navigational device between answer and evidence.",
+      "Two tones of surface (white and tint), hairlines, and a 2 px ink rule to open a list.",
+      "One accent. Dense, tabular figures for the retrieval trace.",
+      "Plain copy that states limits."
+    ],
+    "rules": [
+      {
+        "name": "The One Blue Rule",
+        "body": "Blue means \"act\" or \"this is the evidence\". It is never decoration, and no second accent is added.",
+        "section": "colors"
+      },
+      {
+        "name": "The Borrowed Words Rule",
+        "body": "The serif is for quoted source text and nothing else.",
+        "section": "typography"
+      },
+      {
+        "name": "The Paper Rule",
+        "body": "Nothing at rest on the page casts a shadow.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do give an exhibit the same number on its marker, row and tab.",
+      "Do call a marked sentence the \"closest matching sentence\"; citations are passage-level.",
+      "Do open a list or results table with the 2 px ink rule and separate rows with hairlines.",
+      "Do keep the rail and evidence column on the tint and the reading surfaces white.",
+      "Do pair every status colour with words.",
+      "Do keep keyboard focus visible, contrast at AA, touch targets at 44 px and reduced motion honoured."
+    ],
+    "donts": [
+      "Don't set interface text in the serif.",
+      "Don't add colours outside the theme, a second accent or a dark variant without a deliberate change to the system.",
+      "Don't turn the conversation into chat bubbles or citations into footnote links.",
+      "Don't box content into a grid of cards or add SaaS furniture.",
+      "Don't put shadows on anything that is not an overlay.",
+      "Don't spread the blue side stripe to rows, notices or cards; it marks the selected exhibit tab only.",
+      "Don't invent numbers, users or testimonials."
+    ]
+  }
+}
