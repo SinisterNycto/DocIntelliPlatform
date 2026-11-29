@@ -204,7 +204,8 @@ async def test_message_fields(client, db, login):
     [message] = (await client.get(f"/api/threads/{tid}/messages")).json()["items"]
 
     assert message["thread_id"] == tid and "_id" not in message
-    assert message["citations"] == [citation]
+    # Stored before citations kept their section: it reads back as empty.
+    assert message["citations"] == [{**citation, "heading_path": []}]
     assert message["grounded"] is True and message["status"] == "error"
     assert message["error"] == {"code": "llm_error", "message": "boom"}
     assert message["feedback"]["rating"] == "up" and message["feedback"]["comment"] is None

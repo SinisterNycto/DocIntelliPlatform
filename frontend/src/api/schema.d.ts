@@ -384,6 +384,11 @@ export interface components {
             chunk_id: string;
             /** Document Id */
             document_id: string;
+            /**
+             * Heading Path
+             * @default []
+             */
+            heading_path: string[];
             /** Label */
             label: string;
             /** N */

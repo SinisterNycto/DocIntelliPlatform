@@ -107,6 +107,14 @@
             "title": "Document Id",
             "type": "string"
           },
+          "heading_path": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Heading Path",
+            "type": "array"
+          },
           "label": {
             "title": "Label",
             "type": "string"

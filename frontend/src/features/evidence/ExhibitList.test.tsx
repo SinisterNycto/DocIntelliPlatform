@@ -5,8 +5,22 @@ import type { Schema } from '@/api/client'
 import { ExhibitList } from './ExhibitList'
 
 const citations: Schema['CitationOut'][] = [
-  { n: 2, chunk_id: 'c2', document_id: 'd', label: 'rfc9110.pdf (page 151)', page: 151 },
-  { n: 1, chunk_id: 'c1', document_id: 'e', label: 'https://example.com/guide', page: null },
+  {
+    n: 2,
+    chunk_id: 'c2',
+    document_id: 'd',
+    label: 'rfc9110.pdf (page 151)',
+    page: 151,
+    heading_path: [],
+  },
+  {
+    n: 1,
+    chunk_id: 'c1',
+    document_id: 'e',
+    label: 'https://example.com/guide',
+    page: null,
+    heading_path: [],
+  },
 ]
 
 describe('ExhibitList', () => {
@@ -35,6 +49,12 @@ describe('ExhibitList', () => {
       'aria-pressed',
       'true',
     )
+  })
+
+  it('adds the section stored with a citation', () => {
+    const stored = [{ ...citations[0], heading_path: ['Timeouts', 'Setting timeouts'] }]
+    render(<ExhibitList citations={stored} active={null} onOpen={() => {}} />)
+    expect(screen.getByRole('button')).toHaveTextContent('Timeouts › Setting timeouts')
   })
 
   it('adds the section of a passage it already has', () => {

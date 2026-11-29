@@ -28,6 +28,7 @@ class Citation:
     label: str
     url: str | None
     page: int | None
+    heading_path: list[str]
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -61,6 +62,7 @@ def validate_citations(answer: str, chunks: Sequence[RetrievedChunk]) -> tuple[s
                     label=chunk.source["label"],
                     url=chunk.source["url"],
                     page=chunk.source["page"],
+                    heading_path=list(chunk.heading_path),
                 )
         if not valid:
             return ""

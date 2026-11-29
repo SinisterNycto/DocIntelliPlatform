@@ -234,7 +234,15 @@ async def test_cited_answer_is_grounded_with_citations_and_sources(db, services,
     assert result["answer"] == "Use cluster.fork() [1]. Bogus."  # the invalid [9] is gone
     assert result["grounded"] is True
     assert [c["n"] for c in result["citations"]] == [1]
-    assert set(result["citations"][0]) == {"n", "chunk_id", "document_id", "label", "url", "page"}
+    assert set(result["citations"][0]) == {
+        "n",
+        "chunk_id",
+        "document_id",
+        "label",
+        "url",
+        "page",
+        "heading_path",
+    }
     assert result["sources"] == [
         {
             "label": result["citations"][0]["label"],

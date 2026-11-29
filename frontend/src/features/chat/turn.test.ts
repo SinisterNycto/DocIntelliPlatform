@@ -23,7 +23,13 @@ const passage: Schema['PassageOut'] = {
   heading_path: ['Intro'],
   text: 'Text.',
 }
-const citation: Schema['CitationOut'] = { n: 1, chunk_id: 'c1', document_id: 'd1', label: 'Guide' }
+const citation: Schema['CitationOut'] = {
+  n: 1,
+  chunk_id: 'c1',
+  document_id: 'd1',
+  label: 'Guide',
+  heading_path: [],
+}
 
 const retrieval: StreamEvent = {
   type: 'retrieval',

@@ -31,8 +31,22 @@ def test_valid_markers_become_citations_in_order_of_first_appearance():
     assert cleaned == answer
     assert numbers(citations) == [2, 3, 1]
     assert citations[0] == Citation(
-        n=2, chunk_id="doc2:1:0", document_id="doc2", label="label 2", url="https://x.dev/2", page=2
+        n=2,
+        chunk_id="doc2:1:0",
+        document_id="doc2",
+        label="label 2",
+        url="https://x.dev/2",
+        page=2,
+        heading_path=[],
     )
+
+
+def test_a_citation_keeps_the_section_of_its_passage():
+    chunks = [chunk(1, heading_path=("Timeouts", "Setting timeouts")), chunk(2)]
+
+    _, citations = validate_citations("One [1]. Two [2].", chunks)
+
+    assert [c.heading_path for c in citations] == [["Timeouts", "Setting timeouts"], []]
 
 
 def test_marker_groups_are_read():

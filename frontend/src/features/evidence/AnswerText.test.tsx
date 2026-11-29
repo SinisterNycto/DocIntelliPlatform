@@ -10,6 +10,7 @@ const cite = (n: number): Schema['CitationOut'] => ({
   chunk_id: `c${n}`,
   document_id: `d${n}`,
   label: `Doc ${n}`,
+  heading_path: [],
 })
 
 function show(content: string, numbers = [1], active: number | null = null) {

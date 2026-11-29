@@ -39,6 +39,7 @@ export const citation = (n: number): Schema['CitationOut'] => ({
   label: `Section ${n}`,
   url: null,
   page: null,
+  heading_path: [],
 })
 
 export const chunk = (

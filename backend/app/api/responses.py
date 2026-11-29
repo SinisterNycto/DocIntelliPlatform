@@ -92,6 +92,8 @@ class CitationOut(BaseModel):
     label: str
     url: str | None = None
     page: int | None = None
+    # Empty for answers stored before the section was kept.
+    heading_path: list[str] = []
 
 
 class FeedbackOut(BaseModel):
