@@ -240,7 +240,7 @@ Small, firm corners: 3px on the inline marker, 0.25rem on tags and inline code, 
 
 The one page built to be noticed, not worked in. It may break the app's flat, tinted-white rules; the app may not borrow from it.
 
-- **Blue field:** the first screen is solid `blue` with white text. A recorded question and answer sit beside the cited passage on a white page, with a second page tilted behind it.
+- **Blue field:** the first screen is solid `blue` with white text. A recorded question and answer sit beside the cited passage on one white page, which has a numbered button for each passage. No scores are shown.
 - **Thread:** from 1024 px a `highlight` line runs from the picked number, under its line of text, to the marked sentence. It never crosses the words. Narrower screens have no thread; picking a number brings the page into view.
 - **Highlight:** the closest matching sentence is marked in `highlight` (yellow) here only; the app keeps `mark`.
 - **Depth:** the page casts a large shadow and tilts one degree.

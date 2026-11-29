@@ -28,7 +28,6 @@ function pageFor(n: number) {
     section: passage.heading_path.join(' › '),
     text: passage.text,
     range: closestSentence(claimBefore(turn.content, n), passage.text),
-    score: run.trace.candidates.find((c) => c.chunk_id === citation.chunk_id)?.rerank_score,
   }
 }
 
@@ -120,21 +119,28 @@ export function Thread({ children }: { children?: React.ReactNode }) {
       </section>
 
       <div className="relative min-w-0 lg:mt-4">
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 translate-x-3 translate-y-3 rotate-2 rounded-2xl bg-white/45 lg:translate-x-6 lg:translate-y-6 lg:rotate-3"
-        />
         <section
           ref={sheet}
           aria-label="Evidence"
           className="hero-page relative flex max-h-[30rem] flex-col rounded-2xl bg-white px-6 py-7 text-ink shadow-2xl lg:h-[40rem] lg:max-h-none lg:-rotate-1 lg:px-11 lg:py-10"
         >
-          <h2 className="flex items-center gap-2.5 text-lg font-extrabold">
-            <span className="grid size-5 place-items-center rounded-[3px] bg-blue text-xs text-white">
-              {selected}
-            </span>
-            {page.title}
-          </h2>
+          <div className="flex items-start justify-between gap-4">
+            <h2 className="min-w-0 text-lg font-extrabold wrap-anywhere">{page.title}</h2>
+            <div className="flex shrink-0 gap-1.5">
+              {turn.citations.map(({ n }) => (
+                <button
+                  key={n}
+                  type="button"
+                  aria-label={`Read passage ${n}`}
+                  aria-pressed={selected === n}
+                  onClick={() => open(n)}
+                  className="grid size-8 place-items-center rounded-md border border-blue text-sm font-extrabold text-blue hover:bg-mark aria-pressed:bg-blue aria-pressed:text-white pointer-coarse:size-11"
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+          </div>
           <p className="mt-1 border-b pb-4 text-sm text-muted">{page.section}</p>
           <div
             ref={body}
@@ -146,9 +152,8 @@ export function Thread({ children }: { children?: React.ReactNode }) {
           >
             <Passage text={page.text} range={page.range} />
           </div>
-          <p className="flex flex-wrap justify-between gap-x-4 border-t pt-3 text-sm text-muted">
-            <span>{page.range ? 'Closest matching sentence marked' : 'No single sentence stands out'}</span>
-            {page.score != null && <span>Reranker {page.score.toFixed(2)}</span>}
+          <p className="border-t pt-3 text-sm text-muted">
+            {page.range ? 'Closest matching sentence marked' : 'No single sentence stands out'}
           </p>
         </section>
       </div>

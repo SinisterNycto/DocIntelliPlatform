@@ -70,7 +70,7 @@ describe('the recorded answer', () => {
     expect(finalTurn(cited).content.length).toBeLessThanOrEqual(220)
   })
 
-  it('opens on the first exhibit, with its closest sentence and rerank score', () => {
+  it('opens on the first passage, with its closest sentence and no scores', () => {
     open()
 
     expect(pageTitle()).toHaveTextContent('compatibility.md')
@@ -78,10 +78,25 @@ describe('the recorded answer', () => {
     expect(evidence()).not.toHaveTextContent('raw.githubusercontent.com')
     expect(marked()).toContain('not follow redirects by default')
     expect(evidence()).toHaveTextContent('Closest matching sentence marked')
-    const first = finalTurn(cited).citations[0].chunk_id
-    const { rerank_score } = cited.trace.candidates.find((c) => c.chunk_id === first)!
-    expect(evidence()).toHaveTextContent(`Reranker ${rerank_score!.toFixed(2)}`)
+    expect(document.body).not.toHaveTextContent(/rerank/i)
     expect(marker(1)).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('has a button on the page for each passage', () => {
+    open()
+    const tab = (n: number) =>
+      within(evidence()).getByRole('button', { name: `Read passage ${n}` })
+    expect(tab(1)).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(tab(2))
+
+    expect(pageTitle()).toHaveTextContent('quickstart.md')
+    expect(tab(2)).toHaveAttribute('aria-pressed', 'true')
+    expect(marker(2)).toHaveAttribute('aria-pressed', 'true')
+    // The reader chose: it does not move by itself afterwards.
+    fireEvent.click(tab(1))
+    advance(60_000)
+    expect(pageTitle()).toHaveTextContent('compatibility.md')
   })
 
   it('shows the passage of the number that is picked, with a sentence marked', () => {
