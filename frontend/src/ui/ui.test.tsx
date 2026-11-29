@@ -7,18 +7,29 @@ import { Field } from './Field'
 import { Notice } from './Notice'
 
 describe('Button', () => {
-  it('cannot be pressed while busy and keeps its name', async () => {
+  it('cannot be pressed while busy, and keeps its name and focus', async () => {
     const onClick = vi.fn()
-    render(
-      <Button busy onClick={onClick}>
-        Send
-      </Button>,
+    const onSubmit = vi.fn((event: { preventDefault: () => void }) => event.preventDefault())
+    const form = (busy: boolean) => (
+      <form onSubmit={onSubmit}>
+        <Button type="submit" busy={busy} onClick={onClick}>
+          Send
+        </Button>
+      </form>
     )
+    const { rerender } = render(form(false))
     const button = screen.getByRole('button', { name: 'Send' })
-    expect(button).toBeDisabled()
+    button.focus()
+    rerender(form(true))
+    // A natively disabled button would drop the keyboard user's place.
+    expect(button).toBeEnabled()
+    expect(button).toHaveFocus()
+    expect(button).toHaveAttribute('aria-disabled', 'true')
     expect(button).toHaveAttribute('aria-busy', 'true')
     await userEvent.click(button)
+    await userEvent.keyboard('{Enter}')
     expect(onClick).not.toHaveBeenCalled()
+    expect(onSubmit).not.toHaveBeenCalled()
   })
 })
 

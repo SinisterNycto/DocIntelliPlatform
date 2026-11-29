@@ -24,6 +24,8 @@ const RUNS = [
 
 const head = 'py-2 pl-3 font-semibold'
 const cell = 'py-2 pl-3 text-right whitespace-nowrap'
+// A column that stays while the table scrolls sideways; on a phone, with an edge to say so.
+const stuck = 'sticky left-0 bg-white pr-2 max-sm:shadow-[inset_-1px_0_var(--color-line)]'
 
 /** A table wider than a phone scrolls inside this box, by touch or keyboard. */
 function ScrollTable({
@@ -58,13 +60,16 @@ export default function Eval() {
   return (
     <div className="min-h-dvh">
       <header className="flex min-h-14 items-center border-b px-4 py-2 sm:px-8">
-        <Link to="/" className="text-lg font-bold text-ink no-underline">
+        <Link
+          to="/"
+          className="text-lg font-bold text-ink no-underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+        >
           DocIntelli
         </Link>
       </header>
       <main className="mx-auto max-w-3xl px-4 py-8 sm:px-8">
         <h1 className="text-2xl font-semibold">Evaluation</h1>
-        <p className="mt-3 max-w-[70ch]">
+        <p className="mt-3 max-w-[62ch]">
           v1 is the first version of DocIntelli and v2 is the rebuild. Both were asked the same{' '}
           {v1.items} questions about three sets of documents, with the same model writing and
           judging the answers, so the two columns compare directly.
@@ -107,7 +112,7 @@ export default function Eval() {
         </Section>
 
         <Section title="Limits of these numbers">
-          <ul className="mt-3 max-w-[70ch] list-disc space-y-2 pl-5">
+          <ul className="mt-3 max-w-[62ch] list-disc space-y-2 pl-5">
             <li>
               In both v1 and v2 the judge is the model that wrote the answers ({current.judge_model}
               ), so it may favour its own writing. Its labels were not checked by hand.
@@ -148,17 +153,14 @@ export default function Eval() {
         </Section>
 
         <Section title="By set of documents">
-          <p className="mt-2 max-w-[70ch]">
+          <p className="mt-2 max-w-[62ch]">
             Each set has {v1.corpora.handbook.n} questions, so a single question moves a score by
             several points.
           </p>
-          <ScrollTable label="Scores by corpus" className="min-w-[44rem]">
+          <ScrollTable label="Scores by corpus" className="min-w-[40rem]">
             <thead className="align-bottom text-muted">
               <tr className="border-b">
-                <th scope="col" className="py-2 text-left font-semibold">
-                  Documents
-                </th>
-                <th scope="col" className={`${head} text-left`}>
+                <th scope="col" className={`${stuck} py-2 text-left font-semibold`}>
                   Version
                 </th>
                 {MEASURES.map((measure) => (
@@ -170,22 +172,23 @@ export default function Eval() {
             </thead>
             {CORPORA.map(([key, title]) => (
               <tbody key={key} className="border-b">
-                {RUNS.map(([name, run], index) => (
+                <tr>
+                  <th
+                    scope="rowgroup"
+                    colSpan={MEASURES.length + 1}
+                    className="pt-3 pb-1 text-left font-semibold"
+                  >
+                    {/* Stays in view while the scores scroll sideways under it. */}
+                    <span className="sticky left-0">{title}</span>
+                  </th>
+                </tr>
+                {RUNS.map(([name, run]) => (
                   <tr key={name} className="align-top">
-                    {index === 0 && (
-                      <th
-                        scope="rowgroup"
-                        rowSpan={RUNS.length}
-                        className="w-36 py-2 text-left font-semibold"
-                      >
-                        {title}
-                      </th>
-                    )}
-                    <th scope="row" className={`${head} text-left`}>
+                    <th scope="row" className={`${stuck} py-1.5 text-left font-semibold`}>
                       {name}
                     </th>
                     {MEASURES.map((measure) => (
-                      <td key={measure.name} className={cell}>
+                      <td key={measure.name} className="py-1.5 pl-3 text-right whitespace-nowrap">
                         {measure.value(run.corpora[key])}
                       </td>
                     ))}
@@ -197,7 +200,7 @@ export default function Eval() {
         </Section>
 
         <Section title="Streaming on the local model">
-          <div className="mt-2 max-w-[70ch] space-y-3">
+          <div className="mt-2 max-w-[62ch] space-y-3">
             <p>
               A separate run of {stream.items} questions from the company handbook only, sent
               through the app’s own streaming API, written by {stream.generator_model} and judged by{' '}
@@ -248,7 +251,7 @@ export default function Eval() {
               </tr>
             </tbody>
           </ScrollTable>
-          <p className="mt-3 max-w-[70ch]">
+          <p className="mt-3 max-w-[62ch]">
             Quality in the same run: correctness {score(stream.overall.correctness)}, faithfulness{' '}
             {score(stream.overall.faithfulness)}, refusal accuracy{' '}
             {score(stream.overall.refusal_accuracy)}, false refusals{' '}
@@ -257,7 +260,7 @@ export default function Eval() {
         </Section>
 
         <footer className="mt-12 border-t pt-4 text-sm text-muted">
-          <p className="max-w-[70ch]">
+          <p className="max-w-[62ch]">
             A script copies the scores from <code>eval/results/</code> in the repository, and CI
             fails if this page’s copy is out of date. <code>eval/README.md</code> explains each
             measure and run.

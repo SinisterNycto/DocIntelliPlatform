@@ -136,10 +136,10 @@ function ThreadRow({
   }
 
   // Shown on the open thread, on hover, on focus and on touch screens; always reachable by
-  // keyboard.
+  // keyboard. While hidden they take no width, so the title has it.
   const reveal = current
     ? ''
-    : 'opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100'
+    : 'pointer-fine:w-0 pointer-fine:overflow-hidden pointer-fine:opacity-0 pointer-fine:group-focus-within:w-8 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:w-8 pointer-fine:group-hover:opacity-100'
 
   return (
     <li
@@ -149,7 +149,7 @@ function ThreadRow({
         to={`/app/p/${thread.project_id}/t/${thread.id}`}
         aria-current={current ? 'page' : undefined}
         title={thread.title}
-        className={`min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-ink no-underline pointer-coarse:py-2.5 ${current ? 'font-semibold' : ''}`}
+        className={`min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-ink no-underline pointer-coarse:py-3 ${current ? 'font-semibold' : ''}`}
       >
         {thread.title}
       </Link>

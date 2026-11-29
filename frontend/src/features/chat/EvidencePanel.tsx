@@ -19,6 +19,7 @@ export type EvidencePanelProps = {
   /** For the phone's bottom sheet. */
   onClose?: () => void
   tabs?: 'side' | 'top'
+  bounded?: boolean
 }
 
 export function EvidencePanel({
@@ -29,6 +30,7 @@ export function EvidencePanel({
   onSelect,
   onClose,
   tabs,
+  bounded,
 }: EvidencePanelProps) {
   const citation = citations.find((c) => c.n === selected) ?? citations[0]
   const { n, chunk_id, label, url, page } = citation
@@ -72,6 +74,7 @@ export function EvidencePanel({
       onSelect={onSelect}
       onClose={onClose}
       tabs={tabs}
+      bounded={bounded}
     />
   )
 }

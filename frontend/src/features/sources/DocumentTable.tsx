@@ -32,7 +32,7 @@ function DocumentRow({ doc, onDelete }: { doc: Doc; onDelete: () => void }) {
             title={wholeLabel(name)}
             target="_blank"
             rel="noreferrer noopener"
-            className="text-blue underline"
+            className="text-blue underline pointer-coarse:-my-3 pointer-coarse:inline-block pointer-coarse:py-3"
           >
             {shortLabel(name)}
           </a>
@@ -117,7 +117,7 @@ export function DocumentTable({ projectId, query }: DocumentTableProps) {
             onRetry={() => void query.refetch()}
           />
         ) : query.data.length ? (
-          <div className="overflow-x-auto">
+          <div className="-mx-1 overflow-x-auto px-1 py-1">
             <table className="w-full border-t-2 border-ink text-sm">
               <caption className="sr-only">Documents</caption>
               <thead className="text-left text-muted">

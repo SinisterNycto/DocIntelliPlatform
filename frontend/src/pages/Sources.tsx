@@ -30,7 +30,10 @@ function ProjectSources({ projectId }: { projectId: string }) {
         /
       </span>
       {project.data && (
-        <Link to={`/app/p/${projectId}`} className="truncate text-blue underline">
+        <Link
+          to={`/app/p/${projectId}`}
+          className="truncate text-blue underline pointer-coarse:py-3"
+        >
           {project.data.name}
         </Link>
       )}

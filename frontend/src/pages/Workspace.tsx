@@ -103,7 +103,10 @@ function NothingYet({
     <EmptyState
       title="No documents ready yet"
       action={
-        <Link to={`/app/p/${projectId}/sources`} className="font-semibold text-blue underline">
+        <Link
+          to={`/app/p/${projectId}/sources`}
+          className="font-semibold text-blue underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+        >
           Go to sources
         </Link>
       }
@@ -298,6 +301,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
       selected={of.n}
       onSelect={(n) => select(of.exchange, n)}
       tabs={inDrawer ? 'top' : 'side'}
+      // The wide screen has the trace under the sheet.
+      bounded={layout === 'wide'}
       onClose={inDrawer ? () => setSheetOpen(false) : undefined}
     />
   )

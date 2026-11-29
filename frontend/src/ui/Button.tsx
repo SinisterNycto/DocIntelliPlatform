@@ -20,13 +20,18 @@ export function Button({
   disabled,
   className,
   children,
+  onClick,
   ...props
 }: ButtonProps) {
   return (
     <button
       {...props}
-      disabled={disabled || busy}
+      // Busy is not `disabled`, which would drop focus. The press is refused instead, which
+      // also stops a form from being sent again.
+      disabled={disabled && !busy}
+      aria-disabled={busy || undefined}
       aria-busy={busy || undefined}
+      onClick={busy ? (event) => event.preventDefault() : onClick}
       className={cn(
         'relative inline-flex min-h-10 items-center justify-center rounded-md border border-transparent px-4 py-1.5 font-semibold transition-[background-color,filter] duration-150 pointer-coarse:min-h-11',
         variants[variant],

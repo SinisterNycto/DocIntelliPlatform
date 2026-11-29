@@ -52,7 +52,7 @@ export default function Landing() {
           <h1 className="text-3xl leading-tight font-bold tracking-tight sm:text-4xl">
             Answers from your documents, cited or refused
           </h1>
-          <p className="mt-3 max-w-[70ch] text-base">
+          <p className="mt-3 max-w-[62ch] text-base">
             DocIntelli reads the web pages, repositories and files you add. It answers from them and
             shows the passages it used, or says they don’t contain the answer. An answer that does
             neither is marked “Not cited”. Open a number to read its passage.

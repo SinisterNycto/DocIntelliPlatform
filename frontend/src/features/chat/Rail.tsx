@@ -74,13 +74,17 @@ export function Rail({
   const navigate = useNavigate()
   const projects = useProjects()
   const list = rows(sources.data ?? [], documents.data ?? [])
-  const options = projects.data ?? [{ id: projectId, name: projectName ?? 'Loading' }]
+  const unnamed = projects.isError ? 'This project' : 'Loading'
+  const options = projects.data ?? [{ id: projectId, name: projectName ?? unnamed }]
   const sourcesPage = `/app/p/${projectId}/sources`
 
   return (
     <nav aria-label="Workspace" className={cn('flex min-h-0 flex-col bg-tint', className)}>
       <div className="flex items-center justify-between gap-2 px-5 pt-4">
-        <Link to="/app" className="text-lg font-bold text-ink no-underline">
+        <Link
+          to="/app"
+          className="text-lg font-bold text-ink no-underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+        >
           DocIntelli
         </Link>
         {onClose ? (

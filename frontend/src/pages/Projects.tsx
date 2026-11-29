@@ -84,7 +84,10 @@ function ProjectRow({ project, onDelete }: { project: Project; onDelete: () => v
   return (
     <li className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b py-3">
       <div className="min-w-0 flex-1 basis-56 wrap-anywhere">
-        <Link to={`/app/p/${project.id}`} className="font-semibold text-blue underline">
+        <Link
+          to={`/app/p/${project.id}`}
+          className="font-semibold text-blue underline pointer-coarse:-my-3 pointer-coarse:inline-block pointer-coarse:py-3"
+        >
           {project.name}
         </Link>
         {project.description && <p>{project.description}</p>}

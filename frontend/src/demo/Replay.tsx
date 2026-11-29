@@ -175,11 +175,11 @@ export function Replay() {
         <div className="order-last basis-full text-sm lg:order-none lg:basis-auto">
           <p>
             Recorded answer · {run.model} · {run.recorded_at.slice(0, 10)} · first token after{' '}
-            {seconds} s
+            {`${seconds}\u00a0s`}
           </p>
           <p className="text-muted">
-            A real run, picked as an example. Pauses are cut to {MAX_GAP_MS / 1000} s; the times
-            shown are the recorded ones.
+            A real run, picked as an example. Pauses are cut to {`${MAX_GAP_MS / 1000}\u00a0s`}; the
+            times shown are the recorded ones.
           </p>
         </div>
         {!still && (

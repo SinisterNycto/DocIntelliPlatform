@@ -1,5 +1,6 @@
 import { X } from 'lucide-react'
 import {
+  useEffect,
   useId,
   useLayoutEffect,
   useMemo,
@@ -41,11 +42,22 @@ export type ExhibitSheetProps = {
   onClose?: () => void
   /** `top`: the numbers run across, and the sheet scrolls inside a box of limited height. */
   tabs?: 'side' | 'top'
+  /** With tabs at the side: the passage scrolls in its own box, so what is below stays near. */
+  bounded?: boolean
 }
 
 const STEPS: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }
 
-function Quoted({ exhibit, claim }: { exhibit: Exhibit; claim: string }) {
+function Quoted({
+  exhibit,
+  claim,
+  scrolls,
+}: {
+  exhibit: Exhibit
+  claim: string
+  /** The panel scrolls by itself, so the label stays at its bottom edge. */
+  scrolls: boolean
+}) {
   const range = useMemo(() => closestSentence(claim, exhibit.text), [claim, exhibit.text])
   // The caption says what was rendered, not what was asked for.
   const quote = useRef<HTMLDivElement>(null)
@@ -53,12 +65,8 @@ function Quoted({ exhibit, claim }: { exhibit: Exhibit; claim: string }) {
   useLayoutEffect(() => {
     setMarked(quote.current?.querySelector('mark') != null)
   }, [range, exhibit.text])
-  const where = [exhibit.headingPath.join(' › '), exhibit.page ? `p. ${exhibit.page}` : '']
-    .filter(Boolean)
-    .join(' · ')
   return (
     <>
-      {where && <p className="mt-2 text-xs wrap-anywhere">{where}</p>}
       {!exhibit.active && (
         <div className="mt-3">
           <Notice tone="warn" title="This source has changed since the answer">
@@ -69,7 +77,12 @@ function Quoted({ exhibit, claim }: { exhibit: Exhibit; claim: string }) {
       <div ref={quote} className="mt-4">
         <Passage text={exhibit.text} range={range} />
       </div>
-      <p className="mt-4 text-xs text-muted">
+      <p
+        className={cn(
+          'text-xs text-muted',
+          scrolls ? 'sticky bottom-0 mt-1 bg-white pt-3 pb-4' : 'mt-4',
+        )}
+      >
         {marked
           ? 'Marked: closest matching sentence'
           : 'No single sentence stands out. Read the whole passage.'}
@@ -92,19 +105,48 @@ export function ExhibitSheet({
   onSelect,
   onClose,
   tabs = 'side',
+  bounded = false,
 }: ExhibitSheetProps) {
   const top = tabs === 'top'
+  const scrolls = top || bounded
   const id = useId()
   const tabId = (n: number) => `${id}tab-${n}`
   const panelId = `${id}panel`
   const shown = status === 'ready' && exhibit?.n === selected ? exhibit : null
   const url = shown?.url && /^https?:\/\//i.test(shown.url) ? shown.url : null
+  const where = shown
+    ? [shown.headingPath.join(' › '), shown.page ? `p. ${shown.page}` : '']
+        .filter(Boolean)
+        .join(' · ')
+    : ''
+  const heading = useRef<HTMLDivElement>(null)
 
   // Another exhibit is read from its top, where the panel scrolls by itself.
   const panel = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
     if (panel.current) panel.current.scrollTop = 0
   }, [selected])
+
+  // Then from the marked sentence, if that is further down than the box shows.
+  const text = shown?.text
+  useEffect(() => {
+    // A frame later: a drawer opens in an effect, and has no size before that.
+    const frame = requestAnimationFrame(() => {
+      const box = panel.current
+      const mark = box?.querySelector('mark')
+      if (!box || !mark) return
+      const at = mark.getBoundingClientRect()
+      const view = box.getBoundingClientRect()
+      // How far the sentence is below what shows; the label covers the box's last 44 px.
+      const below = at.bottom - (view.top + box.clientHeight - 44)
+      if (below <= 0) return
+      // A little further, for what follows it, but never past its own first line.
+      const context = Math.min(below, box.clientHeight / 3)
+      const covered = (heading.current?.offsetHeight ?? 0) + 8
+      box.scrollTop += Math.min(below + context, at.top - view.top - covered)
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [selected, text, claim])
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     const index = numbers.indexOf(selected)
@@ -177,46 +219,54 @@ export function ExhibitSheet({
         tabIndex={0}
         className={cn(
           'min-w-0 bg-white px-4 sm:px-7',
+          // What takes focus is not left under the heading or the label.
+          scrolls && 'scroll-pt-20 scroll-pb-12',
           top
-            ? 'min-h-0 overflow-y-auto border-t pb-6 focus-visible:-outline-offset-2'
-            : 'min-h-64 border py-5 sm:py-6',
+            ? 'min-h-0 overflow-y-auto border-t focus-visible:-outline-offset-2'
+            : 'min-h-64 border',
+          !top && (bounded ? 'max-h-[max(22rem,64dvh)] overflow-y-auto' : 'py-5 sm:py-6'),
         )}
       >
         <div
+          ref={heading}
           className={cn(
-            'flex items-start gap-3 border-b pb-2.5',
-            // Close stays in reach however long the passage is.
-            top && 'sticky top-0 z-10 bg-white pt-4',
+            // The number, name, place and Close stay in reach however long the passage is.
+            scrolls && 'sticky top-0 z-10 bg-white pb-1',
+            top && 'pt-4',
+            !top && bounded && 'pt-5 sm:pt-6',
           )}
         >
-          <h2
-            title={shown ? exhibitAddress(shown.label, shown.page) : undefined}
-            className="min-w-0 flex-1 font-semibold wrap-anywhere"
-          >
-            Exhibit {selected}
-            {shown && ` · ${exhibitTitle(shown.label, shown.page)}`}
-          </h2>
-          {url && (
-            <a
-              href={url}
-              target="_blank"
-              rel="noreferrer noopener"
-              className="-my-1 shrink-0 py-1 text-xs text-blue underline"
+          <div className="flex items-start gap-3 border-b pb-2.5">
+            <h2
+              title={shown ? exhibitAddress(shown.label, shown.page) : undefined}
+              className="min-w-0 flex-1 font-semibold wrap-anywhere"
             >
-              Open original
-            </a>
-          )}
-          {onClose && (
-            <Button
-              type="button"
-              variant="quiet"
-              aria-label="Close"
-              onClick={onClose}
-              className="-my-2 -mr-2 w-10 shrink-0 px-0 text-muted pointer-coarse:w-11"
-            >
-              <X aria-hidden="true" className="size-5" />
-            </Button>
-          )}
+              Exhibit {selected}
+              {shown && ` · ${exhibitTitle(shown.label, shown.page)}`}
+            </h2>
+            {url && (
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="-my-1 shrink-0 py-1 text-xs text-blue underline pointer-coarse:-my-3.5 pointer-coarse:py-3.5"
+              >
+                Open original
+              </a>
+            )}
+            {onClose && (
+              <Button
+                type="button"
+                variant="quiet"
+                aria-label="Close"
+                onClick={onClose}
+                className="-my-2 -mr-2 w-10 shrink-0 px-0 text-muted pointer-coarse:w-11"
+              >
+                <X aria-hidden="true" className="size-5" />
+              </Button>
+            )}
+          </div>
+          {where && <p className="mt-2 text-xs wrap-anywhere">{where}</p>}
         </div>
         {failure ? (
           <div className="mt-4">{failure}</div>
@@ -227,7 +277,7 @@ export function ExhibitSheet({
             </Notice>
           </div>
         ) : shown ? (
-          <Quoted exhibit={shown} claim={claim} />
+          <Quoted exhibit={shown} claim={claim} scrolls={scrolls} />
         ) : (
           <div role="status" className="mt-4 space-y-3">
             <span className="sr-only">Loading the passage</span>

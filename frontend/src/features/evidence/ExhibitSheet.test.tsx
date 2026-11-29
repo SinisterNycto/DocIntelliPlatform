@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -210,6 +210,20 @@ describe('ExhibitSheet with its tabs across the top', () => {
     })
     view.rerender(<ExhibitSheet {...props} selected={2} exhibit={{ ...exhibit, n: 2 }} />)
     expect(top).toBe(0)
+  })
+
+  it('opens a long passage at the marked sentence', async () => {
+    const rect = (top: number) => ({ top, bottom: top + 20 }) as DOMRect
+    // The panel is 400 px tall from the top of the screen; the mark is far below it.
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (
+      this: Element,
+    ) {
+      return rect(this.tagName === 'MARK' ? 900 : 0)
+    })
+    vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400)
+    show({ tabs: 'top' })
+    // Brought up above the label, with a third of the box below it for what follows.
+    await waitFor(() => expect(screen.getByRole('tabpanel').scrollTop).toBeCloseTo(920 - (400 - 44) + 400 / 3, 0))
   })
 
   it('is vertical beside the sheet by default', () => {

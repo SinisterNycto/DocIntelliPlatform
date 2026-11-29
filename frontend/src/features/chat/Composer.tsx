@@ -47,7 +47,7 @@ export function Composer({ onSend, running, inputRef }: ComposerProps) {
 
   return (
     <form onSubmit={submit}>
-      <div className="flex items-end gap-2 rounded-md border border-muted/75 bg-white p-2 focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-blue">
+      <div className="flex items-end gap-2 rounded-md border border-muted/75 bg-white p-2 has-[textarea:focus]:outline-2 has-[textarea:focus]:outline-offset-2 has-[textarea:focus]:outline-blue">
         <label htmlFor={id} className="sr-only">
           Your question
         </label>
@@ -60,7 +60,7 @@ export function Composer({ onSend, running, inputRef }: ComposerProps) {
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
-          className="field-sizing-content max-h-40 min-h-10 min-w-0 flex-1 resize-none px-2 py-2 leading-normal focus-visible:outline-none pointer-coarse:text-base"
+          className="field-sizing-content max-h-40 min-h-10 min-w-0 flex-1 resize-none px-2 py-2 leading-normal focus-visible:outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
         />
         <Button type="submit" disabled={blocked}>
           Send
