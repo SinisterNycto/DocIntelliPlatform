@@ -1,16 +1,17 @@
-// What a source or document is doing, in words. The workspace rail uses these too.
+// What a source or document is doing, in words.
 import type { Schema } from '@/api/client'
 import { shortLabel } from '@/ui/shortLabel'
+import type { Tone } from '@/ui/StatusPill'
 
 type Source = Schema['SourceOut']
 type Doc = Schema['DocumentOut']
 
 export const STATUS_LABEL: Record<Doc['status'], string> = {
   queued: 'Queued',
-  fetching: 'Fetching',
-  parsing: 'Parsing',
-  embedding: 'Embedding',
-  indexing: 'Indexing',
+  fetching: 'Downloading',
+  parsing: 'Reading',
+  embedding: 'Preparing',
+  indexing: 'Saving',
   ready: 'Ready',
   failed: 'Failed',
   deleting: 'Deleting',
@@ -29,7 +30,7 @@ export function isWorking(sources: Source[], documents: Doc[]): boolean {
   )
 }
 
-/** "Embedding 14 of 22" while there is something to count, else the label. */
+/** "Preparing 14 of 22" while there is something to count, else the label. */
 export function statusText({ status, progress }: Doc): string {
   const counting = !finished(status) && status !== 'deleting' && progress.total > 0
   return counting
@@ -37,11 +38,28 @@ export function statusText({ status, progress }: Doc): string {
     : STATUS_LABEL[status]
 }
 
-export function syncStatusText({ sync }: Source): string {
-  if (sync.status === 'queued') return 'Queued'
-  if (sync.status === 'running') return 'Syncing'
-  if (sync.status === 'failed') return 'Failed'
-  return sync.last_synced_at ? 'Synced' : 'Not synced yet'
+export function documentTone(status: Doc['status']): Tone {
+  if (status === 'ready') return 'ok'
+  if (status === 'failed') return 'failed'
+  return status === 'deleting' ? 'idle' : 'busy'
+}
+
+/** A source in a word, and how far it has been read while that can be counted. */
+export function sourceState({ sync, documents }: Source): {
+  label: string
+  tone: Tone
+  progress: { done: number; total: number } | null
+} {
+  const progress = documents.total > 0 ? { done: documents.ready, total: documents.total } : null
+  if (sync.status === 'queued') return { label: 'Queued', tone: 'busy', progress }
+  if (sync.status === 'running' || documents.working > 0) {
+    return { label: 'Reading', tone: 'busy', progress }
+  }
+  const done = (label: string, tone: Tone) => ({ label, tone, progress: null })
+  const allFailed = documents.total > 0 && documents.failed === documents.total
+  if (sync.status === 'failed' || allFailed) return done('Failed', 'failed')
+  if (!sync.last_synced_at) return done('Not synced yet', 'idle')
+  return documents.total === 0 ? done('Empty', 'idle') : done('Ready', 'ok')
 }
 
 const SYNC_ERRORS: Record<string, string> = {

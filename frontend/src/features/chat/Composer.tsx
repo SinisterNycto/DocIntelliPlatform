@@ -1,3 +1,4 @@
+import { ArrowUp } from 'lucide-react'
 import {
   useId,
   useImperativeHandle,
@@ -47,7 +48,8 @@ export function Composer({ onSend, running, inputRef }: ComposerProps) {
 
   return (
     <form onSubmit={submit}>
-      <div className="flex items-end gap-2 rounded-md border border-muted/75 bg-white p-2 has-[textarea:focus]:outline-2 has-[textarea:focus]:outline-offset-2 has-[textarea:focus]:outline-blue">
+      {/* A pill while it is one line; the corners stay when the question grows. */}
+      <div className="flex items-end gap-2 rounded-[1.75rem] border border-muted/75 bg-white py-1.5 pr-1.5 pl-3 shadow-float has-[textarea:focus]:outline-2 has-[textarea:focus]:outline-offset-2 has-[textarea:focus]:outline-blue">
         <label htmlFor={id} className="sr-only">
           Your question
         </label>
@@ -56,18 +58,23 @@ export function Composer({ onSend, running, inputRef }: ComposerProps) {
           id={id}
           rows={1}
           maxLength={MAX_CHARS}
-          placeholder="Ask about this project"
+          placeholder="Ask about your documents"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
           onKeyDown={onKeyDown}
-          className="field-sizing-content max-h-40 min-h-10 min-w-0 flex-1 resize-none px-2 py-2 leading-normal focus-visible:outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
+          className="field-sizing-content max-h-40 min-h-9 min-w-0 flex-1 resize-none px-2 py-2 leading-normal focus-visible:outline-none pointer-coarse:min-h-11 pointer-coarse:text-base"
         />
-        <Button type="submit" disabled={blocked}>
-          Send
+        <Button
+          type="submit"
+          aria-label="Send"
+          disabled={blocked}
+          className="size-9 min-h-9 shrink-0 rounded-full p-0 pointer-coarse:size-11"
+        >
+          <ArrowUp aria-hidden="true" className="size-[1.125rem]" />
         </Button>
       </div>
       {draft.length >= MAX_CHARS * 0.9 && (
-        <p className="mt-1 text-right text-xs text-muted">
+        <p className="mt-1.5 pr-3 text-right text-xs text-muted">
           {draft.length} of {MAX_CHARS} characters
         </p>
       )}

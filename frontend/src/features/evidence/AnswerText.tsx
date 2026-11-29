@@ -30,23 +30,23 @@ const Span: Components['span'] = function Span({ node, children, ...props }) {
     <button
       type="button"
       data-exhibit={n}
-      aria-label={`Exhibit ${n}`}
+      aria-label={`Source ${n}`}
       aria-pressed={active === n}
       onClick={() => onOpen(n)}
       // The ::after makes the target bigger than the drawn box.
       className={cn(
-        'relative mx-0.5 inline-flex h-5 min-w-5 items-center justify-center rounded-[3px] border border-blue px-1 align-[0.1em] font-sans text-xs leading-none font-bold whitespace-nowrap text-blue transition-colors duration-150 after:absolute after:-inset-0.5 hover:bg-mark aria-pressed:bg-blue aria-pressed:text-white',
+        'relative mx-0.5 inline-flex h-[1.1875rem] min-w-[1.1875rem] items-center justify-center rounded-[5px] bg-wash px-1 align-[0.1em] font-sans text-[0.6875rem] leading-none font-extrabold whitespace-nowrap text-blue transition-colors duration-150 after:absolute after:-inset-0.5 hover:bg-mark aria-pressed:bg-blue aria-pressed:text-white pointer-coarse:after:-inset-2',
         opens && 'ml-0 px-1.5',
       )}
     >
-      {opens ? `Exhibit ${n}` : n}
+      {opens ? `Source ${n}` : n}
     </button>
   )
 }
 
 const components: Components = { span: Span }
 
-/** An answer's markdown; each cited `[n]` is a button that opens Exhibit n. */
+/** An answer's markdown; each cited `[n]` is a button that opens source n. */
 export function AnswerText({ content, citations, active, onOpen }: AnswerTextProps) {
   const numbers = useMemo(() => new Set(citations.map((c) => c.n)), [citations])
   // Parsed only when the answer changes: a streaming reply re-renders the page for every
@@ -58,7 +58,7 @@ export function AnswerText({ content, citations, active, onOpen }: AnswerTextPro
         source={content}
         plugins={[remarkNoDefinitions, [remarkExhibitMarkers, { numbers }]]}
         components={components}
-        className="max-w-[68ch] text-[1.0625rem] leading-[1.6]"
+        className="max-w-[62ch] text-[0.96875rem] leading-[1.7]"
       />
     ),
     [content, numbers],

@@ -44,7 +44,7 @@ function open() {
 }
 
 const advance = (ms: number) => act(() => vi.advanceTimersByTime(ms))
-const marker = (n: number) => screen.getAllByRole('button', { name: `Exhibit ${n}` })[0]
+const marker = (n: number) => screen.getAllByRole('button', { name: `Source ${n}` })[0]
 const evidence = () => screen.getByRole('region', { name: 'Evidence' })
 const pageTitle = () => within(evidence()).getByRole('heading', { level: 2 })
 const marked = () => [...evidence().querySelectorAll('mark')].map((m) => m.textContent).join('')

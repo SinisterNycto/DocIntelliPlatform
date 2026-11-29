@@ -1,3 +1,4 @@
+import { MessageSquare } from 'lucide-react'
 import { useRef } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ApiError, describeError } from '@/api/errors'
@@ -5,9 +6,11 @@ import { useDocuments, useProject, useSources } from '@/api/queries'
 import { AddSource } from '@/features/sources/AddSource'
 import { DocumentTable } from '@/features/sources/DocumentTable'
 import { SourceTable } from '@/features/sources/SourceTable'
-import { AppPage } from '@/ui/AppPage'
-import { Button } from '@/ui/Button'
+import { AppShell } from '@/ui/AppShell'
+import { buttonShape } from '@/ui/Button'
+import { cn } from '@/ui/cn'
 import { Notice } from '@/ui/Notice'
+import { PageHeader } from '@/ui/PageHeader'
 import { useTitle } from '@/ui/useTitle'
 
 function ProjectSources({ projectId }: { projectId: string }) {
@@ -26,65 +29,57 @@ function ProjectSources({ projectId }: { projectId: string }) {
       ?.querySelector<HTMLElement>('input:not([type="radio"]), textarea, select')
       ?.focus()
 
-  const crumbs = (
-    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2">
-      <span aria-hidden="true" className="text-muted">
-        /
-      </span>
-      {project.data && (
-        <Link
-          to={`/app/p/${projectId}`}
-          className="truncate text-blue underline pointer-coarse:py-3"
-        >
-          {project.data.name}
-        </Link>
-      )}
-    </nav>
-  )
-
   return (
-    <AppPage
-      crumbs={crumbs}
-      aside={!missing && <AddSource projectId={projectId} formRef={formRef} />}
+    <AppShell
+      current="sources"
+      project={missing ? undefined : { id: projectId, name: project.data?.name }}
     >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold">
-          Sources
-        </h1>
-        {/* On narrow screens the form is below the lists. */}
-        {!missing && (
-          <Button type="button" variant="secondary" onClick={toForm} className="lg:hidden">
-            Add a source
-          </Button>
-        )}
-      </div>
-
-      {missing ? (
-        <div className="mt-4">
-          <Notice
-            tone="error"
-            title={describeError(project.error).title}
-            action={
-              <Link to="/app" className="text-blue underline">
-                Back to projects
+      <main className="px-4 py-5 sm:px-9 sm:py-6">
+        <PageHeader
+          headingRef={headingRef}
+          title="Sources"
+          subtitle="What this project can answer from."
+          action={
+            !missing && (
+              <Link
+                to={`/app/p/${projectId}`}
+                className={cn(buttonShape, 'bg-blue text-white hover:brightness-90')}
+              >
+                <MessageSquare aria-hidden="true" className="size-4" />
+                Ask a question
               </Link>
-            }
-          >
-            {describeError(project.error).detail}
-          </Notice>
+            )
+          }
+        />
+
+        <div className="mt-6 flex max-w-[65.5rem] flex-col gap-5">
+          {missing ? (
+            <Notice
+              tone="error"
+              title={describeError(project.error).title}
+              action={
+                <Link to="/app" className="font-bold text-blue underline">
+                  Back to projects
+                </Link>
+              }
+            >
+              {describeError(project.error).detail}
+            </Notice>
+          ) : (
+            <>
+              <AddSource projectId={projectId} formRef={formRef} />
+              <SourceTable
+                projectId={projectId}
+                query={sources}
+                onAdd={toForm}
+                headingRef={headingRef}
+              />
+              <DocumentTable projectId={projectId} query={documents} />
+            </>
+          )}
         </div>
-      ) : (
-        <>
-          <SourceTable
-            projectId={projectId}
-            query={sources}
-            onAdd={toForm}
-            headingRef={headingRef}
-          />
-          <DocumentTable projectId={projectId} query={documents} />
-        </>
-      )}
-    </AppPage>
+      </main>
+    </AppShell>
   )
 }
 

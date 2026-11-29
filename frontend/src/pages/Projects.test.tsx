@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { Schema } from '@/api/client'
 import { fakeApi, json, type Routes } from '@/test/fakeApi'
 import { renderRoute } from '@/test/render'
+import { screenWidth } from '@/test/screen'
 
 vi.mock('@/auth/provider', () => import('@/auth/provider.stub'))
 
@@ -31,6 +32,9 @@ const form = () => screen.getByRole('form', { name: 'New project' })
 const nameField = () => screen.getByRole('textbox', { name: 'Name' })
 const descriptionField = () => screen.getByRole('textbox', { name: /Description/ })
 const create = () => screen.getByRole('button', { name: 'Create project' })
+// The page's own button; a tile after the cards does the same.
+const newProject = () => screen.getAllByRole('button', { name: 'New project' })[0]
+const dialog = () => screen.queryByRole('dialog', { name: 'New project' })
 
 describe('Projects page', () => {
   it('shows skeletons while the projects load', async () => {
@@ -40,11 +44,83 @@ describe('Projects page', () => {
     expect(screen.queryByText('No projects yet')).not.toBeInTheDocument()
   })
 
-  it('has a header with the account button', async () => {
-    setup()
-    const header = await screen.findByRole('banner')
-    expect(within(header).getByRole('link', { name: 'DocIntelli' })).toHaveAttribute('href', '/app')
-    expect(within(header).getByText('Test user')).toBeInTheDocument()
+  it('has a side rail with the account button, and no links to a project it has not chosen', async () => {
+    setup([http])
+    const rail = await screen.findByRole('navigation', { name: 'Workspace' })
+    expect(within(rail).getByRole('link', { name: 'DocIntelli' })).toHaveAttribute('href', '/app')
+    expect(within(rail).getByRole('link', { name: 'Projects' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(within(rail).getByText('Test user')).toBeInTheDocument()
+    expect(within(rail).queryByRole('link', { name: 'Chat' })).not.toBeInTheDocument()
+    expect(within(rail).queryByRole('link', { name: 'Sources' })).not.toBeInTheDocument()
+    expect(within(rail).queryByRole('combobox')).not.toBeInTheDocument()
+  })
+
+  it('puts the rail in a drawer on a phone', async () => {
+    screenWidth(390)
+    const { user } = setup([http])
+    const menu = await screen.findByRole('button', { name: 'Menu' })
+    expect(screen.queryByRole('navigation', { name: 'Workspace' })).not.toBeInTheDocument()
+    expect(screen.getByText('Test user')).toBeInTheDocument()
+    await user.click(menu)
+    const drawer = screen.getByRole('dialog', { name: 'Menu' })
+    expect(within(drawer).getByRole('link', { name: 'Projects' })).toBeInTheDocument()
+    expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(menu).toHaveFocus()
+  })
+
+  it('opens the form in a dialog from the button and from the tile', async () => {
+    const { api, user } = setup([http])
+    await screen.findByRole('link', { name: 'HTTP project' })
+    expect(screen.queryByRole('form', { name: 'New project' })).not.toBeInTheDocument()
+    const openers = screen.getAllByRole('button', { name: 'New project' })
+    expect(openers).toHaveLength(2)
+    for (const opener of openers) {
+      await user.click(opener)
+      expect(dialog()).toBeInTheDocument()
+      expect(nameField()).toHaveFocus()
+      await user.click(screen.getByRole('button', { name: 'Cancel' }))
+      expect(dialog()).not.toBeInTheDocument()
+    }
+    expect(api.made('POST /api/projects')).toEqual([])
+  })
+
+  it('reports a creation that failed after the dialog was closed, on the page', async () => {
+    let answer: (response: Response) => void = () => {}
+    const { user } = setup([http], {
+      'POST /api/projects': () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    await screen.findByRole('link', { name: 'HTTP project' })
+    await user.click(newProject())
+    await user.type(nameField(), 'Docs')
+    await user.click(create())
+    await user.keyboard('{Escape}')
+    expect(dialog()).not.toBeInTheDocument()
+
+    answer(json({ detail: 'project limit reached' }, 403))
+    expect(await screen.findByText("Couldn't create Docs")).toBeInTheDocument()
+  })
+
+  it('does not move the reader who closed the dialog before the project was made', async () => {
+    let answer: (response: Response) => void = () => {}
+    const { api, list, router, user } = setup([http], {
+      'POST /api/projects': () => new Promise<Response>((resolve) => (answer = resolve)),
+    })
+    await screen.findByRole('link', { name: 'HTTP project' })
+    await user.click(newProject())
+    await user.type(nameField(), 'Docs')
+    await user.click(create())
+    await user.keyboard('{Escape}')
+
+    list.push(project('p9', 'Docs'))
+    answer(json(project('p9', 'Docs'), 201))
+    expect(await screen.findByRole('link', { name: 'Docs' })).toBeInTheDocument()
+    expect(router.state.location.pathname).toBe('/app')
+    expect(api.made('POST /api/projects')).toHaveLength(1)
   })
 
   it('says there are no projects and offers to create one', async () => {
@@ -52,6 +128,9 @@ describe('Projects page', () => {
     expect(await screen.findByRole('heading', { name: 'No projects yet' })).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Create a project' }))
     expect(nameField()).toHaveFocus()
+    // Nothing to put a tile after.
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    expect(screen.getAllByRole('button', { name: 'New project' })).toHaveLength(1)
   })
 
   it('lists each project with links to its chat and sources', async () => {
@@ -84,6 +163,7 @@ describe('Projects page', () => {
       'POST /api/projects': () => json(project('p9', 'Docs'), 201),
     })
     await screen.findByText('No projects yet')
+    await user.click(newProject())
     await user.type(nameField(), '  Docs  ')
     await user.type(descriptionField(), 'Team notes')
     await user.click(create())
@@ -97,6 +177,7 @@ describe('Projects page', () => {
   it('requires a name and caps the lengths', async () => {
     const { api, user } = setup()
     await screen.findByText('No projects yet')
+    await user.click(newProject())
     expect(nameField()).toBeRequired()
     expect(nameField()).toHaveAttribute('maxlength', '100')
     expect(descriptionField()).toHaveAttribute('maxlength', '500')
@@ -108,11 +189,12 @@ describe('Projects page', () => {
     expect(api.made('POST /api/projects')).toEqual([])
   })
 
-  it('shows the project limit next to the form and keeps what was typed', async () => {
+  it('shows the project limit in the dialog, next to the form and keeps what was typed', async () => {
     const { user } = setup([http], {
       'POST /api/projects': () => json({ detail: 'project limit reached' }, 403),
     })
     await screen.findByRole('link', { name: 'HTTP project' })
+    await user.click(newProject())
     // The live region is there before anything goes wrong, so it is announced.
     const region = within(form()).getByRole('alert')
     expect(region).toBeEmptyDOMElement()

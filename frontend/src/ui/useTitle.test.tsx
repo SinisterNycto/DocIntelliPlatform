@@ -25,7 +25,7 @@ describe('document titles', () => {
     ['/', 'Ask your docs, see the source · DocIntelli'],
     ['/sign-in', 'Sign in · DocIntelli'],
     ['/app', 'Projects · DocIntelli'],
-    ['/app/p/p1', 'New thread · DocIntelli'],
+    ['/app/p/p1', 'New chat · DocIntelli'],
     ['/app/p/p1/t/t1', 'Message bodies · DocIntelli'],
     ['/app/p/p1/sources', 'Sources · HTTP project · DocIntelli'],
     ['/nope', 'Page not found · DocIntelli'],

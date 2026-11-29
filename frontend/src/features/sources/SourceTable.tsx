@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query'
-import { CircleX, TriangleAlert } from 'lucide-react'
-import { useId, useState, type RefObject } from 'react'
+import { CircleX, Ellipsis, GitBranch, Globe, TriangleAlert } from 'lucide-react'
+import { useId, useRef, useState, type KeyboardEvent, type RefObject } from 'react'
 import { useApi, type Schema } from '@/api/client'
 import { unwrap } from '@/api/errors'
 import { Announcement, errorMessage, type Message } from '@/ui/Announcement'
@@ -10,31 +10,28 @@ import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { EmptyState } from '@/ui/EmptyState'
 import { formatDateTime } from '@/ui/formatDate'
 import { LoadFailure, LoadingRows, StaleNote } from '@/ui/ListState'
+import { ProgressBar, StatusPill } from '@/ui/StatusPill'
 import { useConfirmDelete } from '@/ui/useConfirmDelete'
 import { SCHEDULE_OPTIONS, type Schedule } from './schedule'
-import { listedSource, sourceName, syncErrorText, syncStatusText } from './status'
+import { listedSource, sourceName, sourceState, syncErrorText } from './status'
 
 type Source = Schema['SourceOut']
 
 const documentCount = (n: number) => `${n} document${n === 1 ? '' : 's'}`
 
-function details({ config }: Source): string {
-  if (config.type === 'url') return 'Web page'
-  if (config.type === 'sitemap') {
-    return ['Sitemap', config.path_prefix].filter(Boolean).join(' · ')
-  }
-  return ['Git', config.ref === 'HEAD' ? 'default branch' : config.ref, config.paths.join(', ')]
-    .filter(Boolean)
-    .join(' · ')
-}
-
-function counts({ documents, sync }: Source): string {
+function details({ config, sync }: Source): string {
+  const kind =
+    config.type === 'url'
+      ? ['Web page']
+      : config.type === 'sitemap'
+        ? ['Whole site', config.path_prefix]
+        : [
+            'Git repository',
+            config.ref === 'HEAD' ? 'default branch' : config.ref,
+            config.paths.join(', '),
+          ]
   return [
-    documents.total
-      ? `${documents.ready} of ${documentCount(documents.total)} ready`
-      : 'No documents',
-    documents.working && `${documents.working} in progress`,
-    documents.failed && `${documents.failed} failed`,
+    ...kind,
     sync.last_synced_at && `Last synced ${formatDateTime(sync.last_synced_at)}`,
     sync.next_sync_at && `Next ${formatDateTime(sync.next_sync_at)}`,
   ]
@@ -45,15 +42,22 @@ function counts({ documents, sync }: Source): string {
 function SourceRow({ source, onDelete }: { source: Source; onDelete: () => void }) {
   // The result of an action is reported in its own row, where the user is looking.
   const [message, setMessage] = useState<Message | null>(null)
+  // The reader's choice; until then the options are open when there is a problem to act on.
+  const [chosen, setChosen] = useState<boolean | null>(null)
+  const more = useRef<HTMLButtonElement>(null)
   const api = useApi()
   const client = useQueryClient()
   const nameId = useId()
+  const optionsId = useId()
   // Actions and their results name the whole address: two pages can end alike.
   const name = sourceName(source)
   const listed = listedSource(source)
   const params = { path: { source_id: source.id } }
-  const { sync } = source
+  const { sync, documents } = source
   const syncing = sync.status === 'queued' || sync.status === 'running'
+  const state = sourceState(source)
+  const open = chosen ?? !!sync.error
+  const Icon = source.type === 'git' ? GitBranch : Globe
 
   const updated = (changed: Source) => {
     client.setQueryData<Source[]>(['sources', source.project_id], (list) =>
@@ -85,69 +89,122 @@ function SourceRow({ source, onDelete }: { source: Source; onDelete: () => void 
       setMessage(errorMessage(error, `Couldn't change the schedule of ${name}`)),
   })
 
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== 'Escape' || !open) return
+    event.preventDefault()
+    setChosen(false)
+    more.current?.focus()
+  }
+
   const skipped = sync.stats.skipped_quota
   const failed = sync.status === 'failed'
   const ErrorIcon = failed ? CircleX : TriangleAlert
 
   return (
-    <li aria-labelledby={nameId} className="border-b py-4">
-      <div className="flex items-baseline justify-between gap-4">
-        <p id={nameId} title={listed.title} className="min-w-0 font-semibold wrap-anywhere">
-          {listed.name}
-        </p>
-        <p className={cn('shrink-0 text-sm font-semibold', failed && 'text-danger')}>
-          {syncStatusText(source)}
-        </p>
+    <li
+      aria-labelledby={nameId}
+      onKeyDown={onKeyDown}
+      className="border-t border-faint px-4 py-4 first:border-t-0 sm:px-4.5"
+    >
+      <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 @2xl:grid-cols-[2.5rem_minmax(0,1fr)_8rem_11rem_auto]">
+        <div
+          aria-hidden="true"
+          className="col-start-1 row-start-1 grid size-10 place-items-center self-start rounded-[11px] bg-wash text-blue @2xl:self-center"
+        >
+          <Icon className="size-[1.125rem]" />
+        </div>
+        <div className="col-start-2 row-start-1 min-w-0">
+          <p id={nameId} title={listed.title} className="font-bold wrap-anywhere">
+            {listed.name}
+          </p>
+          <p className="text-[0.78rem] text-muted wrap-anywhere">{details(source)}</p>
+        </div>
+        <div className="col-start-2 row-start-2 min-w-0 @2xl:col-start-3 @2xl:row-start-1">
+          <StatusPill tone={state.tone}>{state.label}</StatusPill>
+          {state.progress && (
+            <ProgressBar label={`Reading ${name}`} {...state.progress} />
+          )}
+        </div>
+        <div className="col-start-2 row-start-3 text-[0.78rem] text-muted @2xl:col-start-4 @2xl:row-start-1">
+          <p>
+            {documents.total
+              ? `${documents.ready} of ${documentCount(documents.total)} ready`
+              : 'No documents'}
+          </p>
+          {documents.working > 0 && <p>{documents.working} in progress</p>}
+          {documents.failed > 0 && <p className="text-danger">{documents.failed} failed</p>}
+        </div>
+        <button
+          ref={more}
+          type="button"
+          aria-label={`More for ${name}`}
+          aria-expanded={open}
+          aria-controls={open ? optionsId : undefined}
+          onClick={() => setChosen(!open)}
+          className="col-start-3 row-start-1 grid size-9 place-items-center self-start rounded-[10px] text-muted hover:bg-page hover:text-ink aria-expanded:bg-wash aria-expanded:text-navy @2xl:col-start-5 @2xl:self-center pointer-coarse:size-11"
+        >
+          <Ellipsis aria-hidden="true" className="size-5" />
+        </button>
       </div>
-      <p className="text-sm text-muted wrap-anywhere">{details(source)}</p>
-      <p className="text-sm text-muted">{counts(source)}</p>
+
       {skipped > 0 && (
-        <p className="mt-1 text-sm text-warn">
+        <p className="mt-2 text-[0.78rem] text-warn @2xl:pl-14">
           {skipped} skipped: the project is at its document limit
         </p>
       )}
       {sync.error && (
         <p
-          className={cn('mt-1 flex items-start gap-1.5 text-sm', failed ? 'text-danger' : 'text-warn')}
+          className={cn(
+            'mt-2 flex items-start gap-1.5 text-[0.78rem] @2xl:pl-14',
+            failed ? 'text-danger' : 'text-warn',
+          )}
         >
-          <ErrorIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
+          <ErrorIcon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
           <span className="min-w-0 wrap-anywhere">
             {syncErrorText(sync.error.code, sync.error.message)}
           </span>
         </p>
       )}
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        <label className="mr-auto flex items-center gap-2 text-sm">
-          Schedule
-          <select
-            aria-label={`Schedule for ${name}`}
-            value={reschedule.isPending ? reschedule.variables : sync.schedule}
-            onChange={(event) => reschedule.mutate(event.target.value as Schedule)}
-            className="control w-auto py-1"
+
+      {open && (
+        <div
+          id={optionsId}
+          role="group"
+          aria-label={`Options for ${name}`}
+          className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-page px-3 py-2.5"
+        >
+          <label className="mr-auto flex items-center gap-2 font-bold">
+            Schedule
+            <select
+              aria-label={`Schedule for ${name}`}
+              value={reschedule.isPending ? reschedule.variables : sync.schedule}
+              onChange={(event) => reschedule.mutate(event.target.value as Schedule)}
+              className="control w-auto py-1 font-normal"
+            >
+              {SCHEDULE_OPTIONS}
+            </select>
+          </label>
+          <Button
+            type="button"
+            variant="secondary"
+            aria-label={`Sync now: ${name}`}
+            busy={start.isPending}
+            disabled={syncing}
+            onClick={() => start.mutate()}
           >
-            {SCHEDULE_OPTIONS}
-          </select>
-        </label>
-        <Button
-          type="button"
-          variant="secondary"
-          aria-label={`Sync now: ${name}`}
-          busy={start.isPending}
-          disabled={syncing}
-          onClick={() => start.mutate()}
-        >
-          Sync now
-        </Button>
-        <Button
-          type="button"
-          variant="quiet"
-          aria-label={`Delete ${name}`}
-          onClick={onDelete}
-          className="px-3 text-danger"
-        >
-          Delete
-        </Button>
-      </div>
+            Sync now
+          </Button>
+          <Button
+            type="button"
+            variant="quiet"
+            aria-label={`Delete ${name}`}
+            onClick={onDelete}
+            className="px-3 text-danger"
+          >
+            Delete
+          </Button>
+        </div>
+      )}
       <Announcement message={message} />
     </li>
   )
@@ -190,38 +247,36 @@ export function SourceTable({ projectId, query, onAdd, headingRef }: SourceTable
   const target = removal.target
 
   return (
-    <>
+    <div>
       <Announcement message={message} />
-      <div className="mt-4">
-        <StaleNote stale={query.isError && query.data !== undefined} />
-        {query.isPending ? (
-          <LoadingRows label="Loading sources" />
-        ) : !query.data ? (
-          <LoadFailure
-            error={query.error}
-            retrying={query.isFetching}
-            onRetry={() => void query.refetch()}
-          />
-        ) : query.data.length ? (
-          <ul aria-label="Sources" className="border-t-2 border-ink">
-            {query.data.map((source) => (
-              <SourceRow key={source.id} source={source} onDelete={() => removal.ask(source)} />
-            ))}
-          </ul>
-        ) : (
-          <EmptyState
-            title="No sources yet"
-            action={
-              <Button type="button" variant="secondary" onClick={onAdd}>
-                Add the first source
-              </Button>
-            }
-          >
-            A source is a web page, a sitemap or a Git repository that is read again on its
-            schedule. You can also upload a file.
-          </EmptyState>
-        )}
-      </div>
+      <StaleNote stale={query.isError && query.data !== undefined} />
+      {query.isPending ? (
+        <LoadingRows label="Loading sources" />
+      ) : !query.data ? (
+        <LoadFailure
+          error={query.error}
+          retrying={query.isFetching}
+          onRetry={() => void query.refetch()}
+        />
+      ) : query.data.length ? (
+        <ul aria-label="Sources" className="card @container">
+          {query.data.map((source) => (
+            <SourceRow key={source.id} source={source} onDelete={() => removal.ask(source)} />
+          ))}
+        </ul>
+      ) : (
+        <EmptyState
+          title="No sources yet"
+          action={
+            <Button type="button" variant="secondary" onClick={onAdd}>
+              Add the first source
+            </Button>
+          }
+        >
+          A source is a web page, a whole site or a Git repository that is read again on its
+          schedule. You can also upload a file.
+        </EmptyState>
+      )}
 
       <ConfirmDialog
         open={target !== null}
@@ -237,6 +292,6 @@ export function SourceTable({ projectId, query, onAdd, headingRef }: SourceTable
           {documentCount(target?.documents.total ?? 0)}). Answers will no longer use them.
         </p>
       </ConfirmDialog>
-    </>
+    </div>
   )
 }

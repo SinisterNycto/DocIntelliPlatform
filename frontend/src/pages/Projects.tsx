@@ -1,33 +1,52 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { useId, useRef, useState, type FormEvent, type RefObject } from 'react'
+import { ArrowRight, Plus, Trash2 } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useApi, type Schema } from '@/api/client'
 import { unwrap } from '@/api/errors'
 import { useProjects } from '@/api/queries'
 import { Announcement, errorMessage, type Message } from '@/ui/Announcement'
-import { AppPage } from '@/ui/AppPage'
+import { AppShell } from '@/ui/AppShell'
 import { Button } from '@/ui/Button'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
+import { Dialog } from '@/ui/Dialog'
 import { EmptyState } from '@/ui/EmptyState'
 import { Field } from '@/ui/Field'
 import { formatDate } from '@/ui/formatDate'
 import { LoadFailure, LoadingRows } from '@/ui/ListState'
+import { PageHeader } from '@/ui/PageHeader'
 import { useConfirmDelete } from '@/ui/useConfirmDelete'
 import { useTitle } from '@/ui/useTitle'
 
 type Project = Schema['ProjectOut']
 
-function NewProject({ nameRef }: { nameRef: RefObject<HTMLInputElement | null> }) {
+function NewProject({
+  onCancel,
+  onLateError,
+}: {
+  onCancel: () => void
+  /** It failed after the form was closed, so the page has to say so. */
+  onLateError: (name: string, error: unknown) => void
+}) {
   const api = useApi()
   const client = useQueryClient()
   const navigate = useNavigate()
-  const titleId = useId()
+  const nameRef = useRef<HTMLInputElement>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [nameError, setNameError] = useState('')
+  const closed = useRef(false)
+  useEffect(() => {
+    closed.current = false
+    return () => void (closed.current = true)
+  }, [])
   const create = useMutation({
     mutationFn: (body: Schema['ProjectCreate']) => unwrap(api.POST('/api/projects', { body })),
     onSuccess: () => client.invalidateQueries({ queryKey: ['projects'], exact: true }),
+    // These run even once the dialog has gone; the ones given to `mutate` do not.
+    onError: (error, body) => {
+      if (closed.current) onLateError(body.name, error)
+    },
   })
 
   const submit = (event: FormEvent) => {
@@ -40,19 +59,17 @@ function NewProject({ nameRef }: { nameRef: RefObject<HTMLInputElement | null> }
     }
     create.mutate(
       { name: name.trim(), description: description.trim() },
-      // Not called if the user has left the page meanwhile, so nobody is moved around.
+      // Not called if the user has closed the form or left the page, so nobody is moved around.
       { onSuccess: (project) => navigate(`/app/p/${project.id}/sources`) },
     )
   }
 
   return (
-    <form aria-labelledby={titleId} noValidate onSubmit={submit} className="flex flex-col gap-4">
-      <h2 id={titleId} className="text-lg font-semibold">
-        New project
-      </h2>
+    <form aria-label="New project" noValidate onSubmit={submit} className="flex flex-col gap-4">
       <Field label="Name" error={nameError}>
         <input
           ref={nameRef}
+          name="name"
           required
           maxLength={100}
           autoComplete="off"
@@ -72,58 +89,106 @@ function NewProject({ nameRef }: { nameRef: RefObject<HTMLInputElement | null> }
         />
       </Field>
       <div>
-        <Button type="submit" busy={create.isPending}>
-          Create project
-        </Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button type="submit" busy={create.isPending}>
+            Create project
+          </Button>
+        </div>
         <Announcement message={create.error ? errorMessage(create.error) : null} />
       </div>
     </form>
   )
 }
 
-function ProjectRow({ project, onDelete }: { project: Project; onDelete: () => void }) {
+/** The pages of a project, stacked, with its initial on the front one. */
+function Stack({ name }: { name: string }) {
+  const page = 'absolute top-0 h-13 w-10.5 rounded-[7px]'
   return (
-    <li className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b py-3">
-      <div className="min-w-0 flex-1 basis-56 wrap-anywhere">
+    <div aria-hidden="true" className="relative h-14 w-13 shrink-0">
+      <span className={`${page} left-2 rotate-10 bg-stack`} />
+      <span className={`${page} left-1 rotate-3 bg-highlight`} />
+      <span
+        className={`${page} left-0 grid -rotate-5 place-items-center bg-blue text-xl font-extrabold text-white`}
+      >
+        {/* The first character, whole even outside the basic plane. */}
+        {Array.from(name.trim())[0]}
+      </span>
+    </div>
+  )
+}
+
+// Above the card's stretched link, so they can be pressed themselves.
+const aside =
+  'relative z-10 inline-flex min-h-8 items-center justify-center rounded-lg text-[0.78rem] font-bold text-muted hover:bg-page pointer-coarse:min-h-11'
+
+function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => void }) {
+  return (
+    <li className="card group relative flex min-h-54 flex-col gap-2 p-5 transition-[translate] duration-150 hover:-translate-y-0.5">
+      <div className="mb-2 flex items-start justify-between gap-3">
+        <Stack name={project.name} />
+        <div className="-mt-1 -mr-1.5 flex items-center">
+          <Link
+            to={`/app/p/${project.id}/sources`}
+            aria-label={`Sources of ${project.name}`}
+            className={`${aside} px-2.5 hover:text-blue`}
+          >
+            Sources
+          </Link>
+          <button
+            type="button"
+            aria-label={`Delete ${project.name}`}
+            onClick={onDelete}
+            className={`${aside} w-8 hover:text-danger pointer-coarse:w-11`}
+          >
+            <Trash2 aria-hidden="true" className="size-4" />
+          </button>
+        </div>
+      </div>
+      <h2 className="text-base font-extrabold wrap-anywhere">
+        {/* Stretched over the card: pressing anywhere on it opens the chat. */}
         <Link
           to={`/app/p/${project.id}`}
-          className="font-semibold text-blue underline pointer-coarse:-my-3 pointer-coarse:inline-block pointer-coarse:py-3"
+          className="after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-offset-2 focus-visible:after:outline-blue"
         >
           {project.name}
         </Link>
-        {project.description && <p>{project.description}</p>}
-        <p className="text-xs text-muted">Created {formatDate(project.created_at)}</p>
-      </div>
-      <div className="-mx-3 flex items-center gap-1">
-        <Link
-          to={`/app/p/${project.id}/sources`}
-          aria-label={`Sources of ${project.name}`}
-          className="inline-flex min-h-10 items-center rounded-md px-3 font-semibold text-blue no-underline hover:bg-ink/5 pointer-coarse:min-h-11"
+      </h2>
+      {project.description && (
+        <p className="line-clamp-3 text-muted wrap-anywhere">{project.description}</p>
+      )}
+      <div className="mt-auto flex items-center justify-between gap-3 border-t border-faint pt-3">
+        <span className="text-[0.78rem] text-muted">Created {formatDate(project.created_at)}</span>
+        <span
+          aria-hidden="true"
+          className="inline-flex items-center gap-1 font-extrabold text-blue group-hover:underline"
         >
-          Sources
-        </Link>
-        <Button
-          type="button"
-          variant="quiet"
-          aria-label={`Delete ${project.name}`}
-          onClick={onDelete}
-          className="px-3 text-danger"
-        >
-          Delete
-        </Button>
+          Open
+          <ArrowRight className="size-4" />
+        </span>
       </div>
     </li>
   )
 }
+
+// By the width of the column, which the rail takes from: three at most.
+const grid = 'grid grid-cols-1 gap-5 @[27rem]:grid-cols-2 @[52rem]:grid-cols-3'
 
 export default function Projects() {
   useTitle('Projects')
   const api = useApi()
   const client = useQueryClient()
   const projects = useProjects()
-  const nameRef = useRef<HTMLInputElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   const [message, setMessage] = useState<Message | null>(null)
+  const [creating, setCreating] = useState(false)
+
+  const startNew = () => {
+    setMessage(null)
+    setCreating(true)
+  }
 
   const removal = useConfirmDelete<Project>({
     remove: async (project) => {
@@ -146,45 +211,77 @@ export default function Projects() {
   })
 
   return (
-    <AppPage aside={<NewProject nameRef={nameRef} />}>
-      <h1 ref={headingRef} tabIndex={-1} className="text-xl font-semibold">
-        Projects
-      </h1>
-      <Announcement message={message} />
+    <AppShell current="projects">
+      <main className="px-4 py-5 sm:px-9 sm:py-6">
+        <PageHeader
+          headingRef={headingRef}
+          title="Projects"
+          subtitle="Each project is one set of documentation you can ask about."
+          action={
+            <Button type="button" onClick={startNew}>
+              <Plus aria-hidden="true" className="size-4" />
+              New project
+            </Button>
+          }
+        />
+        <Announcement message={message} />
 
-      <div className="mt-4">
-        {projects.isPending ? (
-          <LoadingRows label="Loading projects" />
-        ) : !projects.data ? (
-          <LoadFailure
-            error={projects.error}
-            retrying={projects.isFetching}
-            onRetry={() => void projects.refetch()}
-          />
-        ) : projects.data.length ? (
-          <ul aria-label="Your projects" className="border-t-2 border-ink">
-            {projects.data.map((project) => (
-              <ProjectRow
-                key={project.id}
-                project={project}
-                onDelete={() => removal.ask(project)}
-              />
-            ))}
-          </ul>
-        ) : (
-          <EmptyState
-            title="No projects yet"
-            action={
-              <Button type="button" variant="secondary" onClick={() => nameRef.current?.focus()}>
-                Create a project
-              </Button>
-            }
-          >
-            A project holds one set of documentation. Add its sources, then ask questions about
-            them.
-          </EmptyState>
-        )}
-      </div>
+        <div className="@container mt-6 max-w-[65.5rem]">
+          {projects.isPending ? (
+            <LoadingRows label="Loading projects" />
+          ) : !projects.data ? (
+            <LoadFailure
+              error={projects.error}
+              retrying={projects.isFetching}
+              onRetry={() => void projects.refetch()}
+            />
+          ) : projects.data.length ? (
+            <ul aria-label="Your projects" className={grid}>
+              {projects.data.map((project) => (
+                <ProjectCard
+                  key={project.id}
+                  project={project}
+                  onDelete={() => removal.ask(project)}
+                />
+              ))}
+              <li className="flex">
+                <button
+                  type="button"
+                  onClick={startNew}
+                  className="flex min-h-54 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-stack font-extrabold text-blue transition-colors duration-150 hover:border-blue hover:bg-chip"
+                >
+                  <Plus aria-hidden="true" className="size-8" />
+                  New project
+                </button>
+              </li>
+            </ul>
+          ) : (
+            <EmptyState
+              title="No projects yet"
+              action={
+                <Button type="button" variant="secondary" onClick={startNew}>
+                  Create a project
+                </Button>
+              }
+            >
+              A project holds one set of documentation. Add its sources, then ask questions about
+              them.
+            </EmptyState>
+          )}
+        </div>
+      </main>
+
+      <Dialog
+        open={creating}
+        title="New project"
+        initialFocus="input[name=name]"
+        onClose={() => setCreating(false)}
+      >
+        <NewProject
+          onCancel={() => setCreating(false)}
+          onLateError={(name, error) => setMessage(errorMessage(error, `Couldn't create ${name}`))}
+        />
+      </Dialog>
 
       <ConfirmDialog
         open={removal.target !== null}
@@ -197,6 +294,6 @@ export default function Projects() {
       >
         <p>This removes the project and its sources, documents and chats. It cannot be undone.</p>
       </ConfirmDialog>
-    </AppPage>
+    </AppShell>
   )
 }

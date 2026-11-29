@@ -21,6 +21,7 @@ const project: Schema['ProjectOut'] = {
 function setup(state: State = {}, routes: Routes = {}) {
   const data = { sources: state.sources ?? [], documents: state.documents ?? [] }
   const api = fakeApi({
+    'GET /api/projects': () => json([project, { ...project, id: 'p2', name: 'Handbook' }]),
     'GET /api/projects/p1': () => json(project),
     'GET /api/projects/p1/sources': () => json(data.sources),
     'GET /api/projects/p1/documents': () => json(data.documents),
@@ -48,13 +49,28 @@ async function openForm(type: string, state?: State, routes?: Routes) {
 }
 
 describe('Sources page', () => {
-  it('names the project and links back to its chat', async () => {
+  it('names the project in the rail and links to its chat', async () => {
     setup()
-    expect(await screen.findByRole('link', { name: 'HTTP project' })).toHaveAttribute(
+    expect(await screen.findByRole('option', { name: 'HTTP project' })).toBeInTheDocument()
+    expect(screen.getByRole('combobox', { name: 'Project' })).toHaveValue('p1')
+    const rail = screen.getByRole('navigation', { name: 'Workspace' })
+    expect(within(rail).getByRole('link', { name: 'Chat' })).toHaveAttribute('href', '/app/p/p1')
+    expect(within(rail).getByRole('link', { name: 'Sources' })).toHaveAttribute(
+      'aria-current',
+      'page',
+    )
+    expect(screen.getByRole('link', { name: 'Ask a question' })).toHaveAttribute(
       'href',
       '/app/p/p1',
     )
     expect(screen.getByRole('heading', { level: 1, name: 'Sources' })).toBeInTheDocument()
+  })
+
+  it('stays on Sources when another project is chosen', async () => {
+    const { router, user } = setup()
+    await screen.findByRole('option', { name: 'Handbook' })
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Project' }), 'p2')
+    await waitFor(() => expect(router.state.location.pathname).toBe('/app/p/p2/sources'))
   })
 
   it('shows skeletons while loading', async () => {
@@ -101,13 +117,51 @@ describe('source list', () => {
     documents: { total: 14, ready: 12, failed: 2 },
   })
   const row = (name: string) => screen.findByRole('listitem', { name })
+  const more = (item: HTMLElement) => within(item).getByRole('button', { name: /^More for / })
+  // A source's schedule and actions are behind its "more" button, unless it reported a problem.
+  const options = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
+    const item = await row(name)
+    if (more(item).getAttribute('aria-expanded') === 'false') await user.click(more(item))
+    return item
+  }
+
+  it('keeps the schedule and actions behind a button, which Escape closes', async () => {
+    const { user } = setup({ sources: [source()] })
+    const item = await row('guide')
+    expect(more(item)).toHaveAccessibleName('More for example.com/guide')
+    expect(more(item)).toHaveAttribute('aria-expanded', 'false')
+    expect(within(item).queryByRole('combobox')).not.toBeInTheDocument()
+    expect(within(item).queryByRole('button', { name: /Sync now/ })).not.toBeInTheDocument()
+    await user.click(more(item))
+    expect(more(item)).toHaveAttribute('aria-expanded', 'true')
+    within(item).getByRole('combobox').focus()
+    await user.keyboard('{Escape}')
+    expect(within(item).queryByRole('combobox')).not.toBeInTheDocument()
+    expect(more(item)).toHaveFocus()
+  })
+
+  it('shows how far a source has been read', async () => {
+    setup({
+      sources: [
+        source({ sync: { status: 'running' }, documents: { total: 23, ready: 14, working: 9 } }),
+      ],
+    })
+    const item = await row('guide')
+    expect(within(item).getByText('Reading')).toBeInTheDocument()
+    const bar = within(item).getByRole('progressbar')
+    expect(bar).toHaveAttribute('aria-valuenow', '14')
+    expect(bar).toHaveAttribute('aria-valuemax', '23')
+  })
 
   it('shows type, status, counts, schedule and errors in plain words', async () => {
     setup({ sources: [sitemap] })
     const item = await row('docs.example.com')
-    expect(item).toHaveTextContent('Sitemap')
+    expect(item).toHaveTextContent('Whole site')
     expect(item).toHaveTextContent('/api/')
-    expect(item).toHaveTextContent('Synced')
+    expect(within(item).getByText('Ready')).toBeInTheDocument()
+    expect(item).toHaveTextContent('Last synced')
+    // It reported a problem, so what to do about it is already open.
+    expect(more(item)).toHaveAttribute('aria-expanded', 'true')
     expect(item).toHaveTextContent('12 of 14 documents ready')
     expect(item).toHaveTextContent('2 failed')
     expect(item).toHaveTextContent('3 skipped: the project is at its document limit')
@@ -116,8 +170,8 @@ describe('source list', () => {
   })
 
   it.each(['queued', 'running'] as const)('disables "Sync now" while %s', async (status) => {
-    setup({ sources: [source({ sync: { status } })] })
-    const item = await row('guide')
+    const { user } = setup({ sources: [source({ sync: { status } })] })
+    const item = await options(user, 'guide')
     expect(within(item).getByRole('button', { name: /Sync now/ })).toBeDisabled()
   })
 
@@ -128,7 +182,7 @@ describe('source list', () => {
       data.sources = [running]
       return json(running, 202)
     }
-    const item = await row('guide')
+    const item = await options(user, 'guide')
     await user.click(within(item).getByRole('button', { name: /Sync now/ }))
     await waitFor(() =>
       expect(within(item).getByRole('button', { name: /Sync now/ })).toBeDisabled(),
@@ -142,7 +196,7 @@ describe('source list', () => {
       { sources: [source()] },
       { 'POST /api/sources/s1/sync': () => json({ detail: 'a sync is already running' }, 409) },
     )
-    const item = await row('guide')
+    const item = await options(user, 'guide')
     await user.click(within(item).getByRole('button', { name: /Sync now/ }))
     expect(await screen.findByText('a sync is already running')).toBeInTheDocument()
     expect(screen.getByText('a sync is already running').closest('[role="alert"]')).not.toBeNull()
@@ -154,7 +208,7 @@ describe('source list', () => {
       { sources: [source(), other] },
       { 'POST /api/sources/s9/sync': () => json({ detail: 'a sync is already running' }, 409) },
     )
-    const item = await row('other.example')
+    const item = await options(user, 'other.example')
     await user.click(within(item).getByRole('button', { name: /Sync now/ }))
     expect(await within(item).findByText('a sync is already running')).toBeInTheDocument()
     expect(await row('guide')).not.toHaveTextContent('a sync is already running')
@@ -165,7 +219,7 @@ describe('source list', () => {
       { sources: [source()] },
       { 'PATCH /api/sources/s1': () => new Promise<Response>(() => {}) },
     )
-    const select = within(await row('guide')).getByRole('combobox')
+    const select = within(await options(user, 'guide')).getByRole('combobox')
     await user.selectOptions(select, 'weekly')
     expect(select).toHaveValue('weekly')
     expect(select).toBeEnabled()
@@ -179,15 +233,15 @@ describe('source list', () => {
       data.sources = [daily]
       return json(daily)
     }
-    const item = await row('guide')
+    const item = await options(user, 'guide')
     await user.selectOptions(within(item).getByRole('combobox'), 'daily')
     await waitFor(() => expect(within(item).getByRole('combobox')).toHaveValue('daily'))
     expect(api.made('PATCH /api/sources/s1').map((c) => c.body)).toEqual([{ schedule: 'daily' }])
   })
 
   it('names a web page by the end of its address, and its actions by all of it', async () => {
-    setup({ sources: [source()] })
-    const item = await row('guide')
+    const { user } = setup({ sources: [source()] })
+    const item = await options(user, 'guide')
     expect(within(item).getByText('guide')).toHaveAttribute('title', 'https://example.com/guide')
     expect(within(item).getByRole('button', { name: 'Delete example.com/guide' })).toBeEnabled()
   })
@@ -198,7 +252,7 @@ describe('source list', () => {
       data.sources = []
       return json(accepted, 202)
     }
-    const item = await row('docs.example.com')
+    const item = await options(user, 'docs.example.com')
     await user.click(within(item).getByRole('button', { name: 'Delete docs.example.com' }))
     const dialog = screen.getByRole('dialog', { name: 'Delete docs.example.com?' })
     expect(dialog).toHaveTextContent('every document it brought in (14 documents)')
@@ -225,7 +279,7 @@ describe('document list', () => {
       ],
     })
     expect(await screen.findByRole('row', { name: /handbook\.md/ })).toHaveTextContent(
-      'Embedding 14 of 22',
+      'Preparing 14 of 22',
     )
     const failed = screen.getByRole('row', { name: /broken\.pdf/ })
     expect(failed).toHaveTextContent('Failed')
@@ -278,7 +332,7 @@ describe('adding a source', () => {
   it('defaults the schedule to off for a page and weekly for a sitemap and Git', async () => {
     const { schedule, form, user } = await openForm('Web page')
     expect(schedule()).toHaveValue('off')
-    await user.click(within(form).getByRole('radio', { name: 'Sitemap' }))
+    await user.click(within(form).getByRole('radio', { name: 'Whole site' }))
     expect(schedule()).toHaveValue('weekly')
     await user.click(within(form).getByRole('radio', { name: 'Git repository' }))
     expect(schedule()).toHaveValue('weekly')
@@ -297,7 +351,7 @@ describe('adding a source', () => {
   })
 
   it('posts a sitemap without the optional fields left empty', async () => {
-    const { field, submit, sent, user } = await openForm('Sitemap')
+    const { field, submit, sent, user } = await openForm('Whole site')
     await user.type(field('Address'), 'https://docs.example.com')
     await submit()
     await waitFor(() => expect(sent()).toHaveLength(1))
@@ -307,7 +361,7 @@ describe('adding a source', () => {
   })
 
   it('posts a sitemap with a page cap and a path prefix', async () => {
-    const { form, field, schedule, submit, sent, user } = await openForm('Sitemap')
+    const { form, field, schedule, submit, sent, user } = await openForm('Whole site')
     await user.type(field('Address'), 'https://docs.example.com')
     await user.type(within(form).getByRole('spinbutton', { name: /Most pages/ }), '50')
     await user.type(field(/Path prefix/), '/api/')
@@ -368,7 +422,7 @@ describe('adding a source', () => {
   })
 
   it('does not send a bad page cap or path prefix', async () => {
-    const { form, field, submit, sent, user } = await openForm('Sitemap')
+    const { form, field, submit, sent, user } = await openForm('Whole site')
     const pages = within(form).getByRole('spinbutton', { name: /Most pages/ })
     await user.type(field('Address'), 'https://docs.example.com')
     await user.type(pages, '0')
@@ -404,7 +458,7 @@ describe('uploading a file', () => {
   }
 
   async function openUpload(routes?: Routes) {
-    const view = await openForm('Upload', undefined, routes)
+    const view = await openForm('Upload a file', undefined, routes)
     const input = () => within(view.form).getByLabelText('File')
     const send = () => view.user.click(within(view.form).getByRole('button', { name: 'Upload file' }))
     const uploads = () => view.api.made('POST /api/projects/p1/uploads')
@@ -471,5 +525,14 @@ describe('uploading a file', () => {
     await send()
     expect(await within(form).findByText('file is not a valid pdf')).toBeInTheDocument()
     expect((input() as HTMLInputElement).files?.[0].name).toBe('a.pdf')
+  })
+})
+
+describe('uploads in the lists', () => {
+  it('shows an upload among the documents with its state', async () => {
+    setup({ documents: [document({ status: 'embedding', progress: { done: 14, total: 22 } })] })
+    const row = await screen.findByRole('row', { name: /handbook\.md/ })
+    expect(row).toHaveTextContent('Uploaded file')
+    expect(within(row).getByRole('progressbar')).toHaveAttribute('aria-valuenow', '14')
   })
 })

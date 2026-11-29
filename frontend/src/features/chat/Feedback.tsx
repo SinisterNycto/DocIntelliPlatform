@@ -12,9 +12,9 @@ export type FeedbackProps = {
 }
 
 const choice =
-  'min-h-8 rounded-md border px-3 font-semibold transition-colors duration-150 hover:bg-tint aria-pressed:border-blue aria-pressed:bg-mark aria-pressed:text-blue pointer-coarse:min-h-11'
+  'min-h-8 rounded-lg border px-3 text-[0.78rem] font-bold transition-colors duration-150 hover:bg-page aria-pressed:border-blue aria-pressed:bg-wash aria-pressed:text-navy pointer-coarse:min-h-11 pointer-coarse:min-w-11'
 
-/** "Helpful?" for a stored answer: yes or no, with an optional comment on no. */
+/** "Was this helpful?" for a stored answer: yes or no, with an optional comment on no. */
 export function Feedback({ threadId, messageId, feedback }: FeedbackProps) {
   const api = useApi()
   const client = useQueryClient()
@@ -87,9 +87,9 @@ export function Feedback({ threadId, messageId, feedback }: FeedbackProps) {
 
   return (
     <>
-      <div role="group" aria-labelledby={labelId} className="flex items-center gap-1.5">
-        <span id={labelId} className="mr-1">
-          Helpful?
+      <div role="group" aria-labelledby={labelId} className="flex flex-wrap items-center gap-2">
+        <span id={labelId} className="text-[0.78rem] text-muted">
+          Was this helpful?
         </span>
         <button
           type="button"
@@ -116,14 +116,14 @@ export function Feedback({ threadId, messageId, feedback }: FeedbackProps) {
             setMessage(null)
             setDraft(feedback?.comment ?? '')
           }}
-          className="min-h-8 text-blue underline pointer-coarse:min-h-11"
+          className="min-h-8 text-[0.78rem] font-bold text-blue underline pointer-coarse:min-h-11"
         >
           {feedback?.comment ? 'Edit comment' : 'Add a comment'}
         </button>
       )}
       {open && (
         <form onSubmit={submit} className="mt-1 flex basis-full flex-col items-start gap-2">
-          <label htmlFor={commentId} className="font-semibold">
+          <label htmlFor={commentId} className="font-bold">
             What was wrong? (optional)
           </label>
           <textarea

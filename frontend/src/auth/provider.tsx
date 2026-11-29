@@ -4,12 +4,22 @@ import { ClerkProvider, SignIn, UserButton, useAuth } from '@clerk/clerk-react'
 import { useCallback, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { RouteLoading } from '@/pages/RouteStates'
+import { Standalone } from '@/ui/Standalone'
 
 const appearance = {
   variables: {
     colorPrimary: '#1b4fd8',
     colorText: '#131a2b',
+    borderRadius: '0.625rem',
     fontFamily: '"Public Sans Variable", ui-sans-serif, system-ui, sans-serif',
+  },
+}
+
+// On the blue rail the name is white, after the picture.
+const railAccount = {
+  elements: {
+    userButtonBox: { flexDirection: 'row-reverse' as const, gap: '0.625rem' },
+    userButtonOuterIdentifier: { color: '#ffffff', fontWeight: 700, paddingLeft: 0 },
   },
 }
 
@@ -18,18 +28,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const publishableKey = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
   if (!publishableKey) {
     return (
-      <main className="mx-auto max-w-xl px-6 py-24">
-        <h1 className="text-2xl font-semibold">Sign-in is not configured</h1>
+      <Standalone>
+        <h1 className="text-[1.625rem] leading-[1.15] font-extrabold tracking-[-0.025em]">
+          Sign-in is not configured
+        </h1>
         <p className="mt-2 text-muted">
           Set <code>VITE_CLERK_PUBLISHABLE_KEY</code> in <code>frontend/.env.local</code>, then
           restart the app.
         </p>
         <p className="mt-4">
-          <Link to="/" className="text-blue underline">
+          <Link to="/" className="font-bold text-blue underline">
             Go to the home page
           </Link>
         </p>
-      </main>
+      </Standalone>
     )
   }
   return (
@@ -82,6 +94,7 @@ export function SignInScreen() {
   )
 }
 
-export function AccountButton() {
-  return <UserButton />
+/** `showName`: the person's name beside the picture, for the foot of the rail. */
+export function AccountButton({ showName = false }: { showName?: boolean }) {
+  return <UserButton showName={showName} appearance={showName ? railAccount : undefined} />
 }

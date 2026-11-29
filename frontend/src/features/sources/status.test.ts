@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { document, source } from './fixtures'
-import { isWorking, sourceName, statusText, STATUS_LABEL, syncErrorText } from './status'
+import {
+  isWorking,
+  sourceName,
+  sourceState,
+  statusText,
+  STATUS_LABEL,
+  syncErrorText,
+} from './status'
 
 describe('isWorking', () => {
   it.each([
@@ -25,8 +32,12 @@ describe('isWorking', () => {
 describe('statusText', () => {
   it('shows progress while there is something to count', () => {
     expect(statusText(document({ status: 'embedding', progress: { done: 14, total: 22 } }))).toBe(
-      'Embedding 14 of 22',
+      'Preparing 14 of 22',
     )
+  })
+
+  it('names every step in plain words', () => {
+    expect(Object.values(STATUS_LABEL).join(' ')).not.toMatch(/embed|index|pars|fetch/i)
   })
 
   it('is the plain label without progress, and once finished', () => {
@@ -73,5 +84,31 @@ describe('sourceName', () => {
       'example.com',
     )
     expect(sourceName(source())).toBe('example.com/guide')
+  })
+})
+
+describe('sourceState', () => {
+  const never = { last_synced_at: null }
+  it.each([
+    ['a queued sync', source({ sync: { status: 'queued' } }), 'Queued', 'busy'],
+    ['a running sync', source({ sync: { status: 'running' } }), 'Reading', 'busy'],
+    ['unfinished documents', source({ documents: { total: 3, ready: 1, working: 2 } }), 'Reading', 'busy'],
+    ['a failed sync', source({ sync: { status: 'failed' } }), 'Failed', 'failed'],
+    ['only failed documents', source({ documents: { total: 2, ready: 0, failed: 2 } }), 'Failed', 'failed'],
+    ['never synced', source({ sync: never, documents: { total: 0, ready: 0 } }), 'Not synced yet', 'idle'],
+    ['nothing found', source({ documents: { total: 0, ready: 0 } }), 'Empty', 'idle'],
+    ['read', source(), 'Ready', 'ok'],
+  ] as const)('shows %s', (_name, of, label, tone) => {
+    expect(sourceState(of)).toMatchObject({ label, tone })
+  })
+
+  it('counts progress only while reading something that can be counted', () => {
+    const reading = source({ documents: { total: 23, ready: 14, working: 9 } })
+    expect(sourceState(reading).progress).toEqual({ done: 14, total: 23 })
+    expect(sourceState(source()).progress).toBeNull()
+    expect(
+      sourceState(source({ sync: { status: 'running' }, documents: { total: 0, ready: 0 } }))
+        .progress,
+    ).toBeNull()
   })
 })

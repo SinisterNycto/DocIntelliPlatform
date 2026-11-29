@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { describe, expect, it, vi } from 'vitest'
@@ -31,9 +31,9 @@ function show(props: Partial<ExhibitSheetProps> = {}) {
 }
 
 describe('ExhibitSheet', () => {
-  it('names the exhibit and shows its heading path and page', () => {
+  it('names the source and shows its heading path and page', () => {
     show()
-    expect(screen.getByRole('heading', { name: 'Exhibit 1 · rfc9110.pdf' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Source 1 · rfc9110.pdf' })).toBeInTheDocument()
     expect(screen.getByText(/15 Status Codes › 15\.3 Successful 2xx/)).toHaveTextContent('p. 151')
   })
 
@@ -41,7 +41,7 @@ describe('ExhibitSheet', () => {
     const label = 'https://example.com/docs/compatibility.md'
     show({ exhibit: { ...exhibit, label, url: label, page: null } })
     expect(
-      screen.getByRole('heading', { name: 'Exhibit 1 · compatibility.md' }),
+      screen.getByRole('heading', { name: 'Source 1 · compatibility.md' }),
     ).toBeInTheDocument()
     expect(screen.getByText('compatibility.md', { exact: false })).toHaveAttribute('title', label)
     expect(screen.getByRole('link', { name: 'Open original' })).toHaveAttribute('href', label)
@@ -52,7 +52,7 @@ describe('ExhibitSheet', () => {
     expect(container.querySelector('mark')).toHaveTextContent(
       'A 204 response is terminated by the end of the header section.',
     )
-    expect(screen.getByText(/closest matching sentence/)).toBeInTheDocument()
+    expect(screen.getByText(/closest matching sentence/i)).toBeInTheDocument()
     expect(container).not.toHaveTextContent('cited sentence')
   })
 
@@ -67,7 +67,7 @@ describe('ExhibitSheet', () => {
     const { container } = show({ claim: 'Redirects are followed by default.' })
     expect(container.querySelector('mark')).toBeNull()
     expect(screen.getByText(/No single sentence stands out/)).toBeInTheDocument()
-    expect(screen.queryByText(/closest matching sentence/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/closest matching sentence/i)).not.toBeInTheDocument()
   })
 
   it('does not claim a mark that was not rendered', () => {
@@ -76,14 +76,14 @@ describe('ExhibitSheet', () => {
       exhibit: { ...exhibit, text: 'Body.\n\n[^1]: A 204 response ends with the header section.' },
     })
     expect(container.querySelector('mark')).toBeNull()
-    expect(screen.queryByText(/closest matching sentence/)).not.toBeInTheDocument()
+    expect(screen.queryByText(/closest matching sentence/i)).not.toBeInTheDocument()
     expect(screen.getByText(/No single sentence stands out/)).toBeInTheDocument()
   })
 
   it('says when the source was removed and shows no passage', () => {
     show({ status: 'gone', exhibit: null })
     expect(screen.getByText('This source has since been removed')).toBeInTheDocument()
-    expect(screen.getByRole('heading', { name: 'Exhibit 1' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Source 1' })).toBeInTheDocument()
     expect(screen.queryByText(/sentence/)).not.toBeInTheDocument()
   })
 
@@ -112,21 +112,21 @@ describe('ExhibitSheet', () => {
     }
   })
 
-  it('has a labelled tab per exhibit, one in the tab order, controlling the panel', async () => {
+  it('has a labelled tab per source, one in the tab order, controlling the panel', async () => {
     const { onSelect } = show()
-    expect(screen.getByRole('tablist', { name: 'Exhibits' })).toHaveAttribute(
+    expect(screen.getByRole('tablist', { name: 'Sources' })).toHaveAttribute(
       'aria-orientation',
-      'vertical',
+      'horizontal',
     )
     const tabs = screen.getAllByRole('tab')
     expect(tabs.map((t) => t.getAttribute('aria-label'))).toEqual([
-      'Exhibit 1',
-      'Exhibit 2',
-      'Exhibit 3',
+      'Source 1',
+      'Source 2',
+      'Source 3',
     ])
     expect(tabs.map((t) => t.tabIndex)).toEqual([0, -1, -1])
     expect(tabs[0]).toHaveAttribute('aria-selected', 'true')
-    const panel = screen.getByRole('tabpanel', { name: 'Exhibit 1' })
+    const panel = screen.getByRole('tabpanel', { name: 'Source 1' })
     expect(tabs[0]).toHaveAttribute('aria-controls', panel.id)
     await userEvent.click(tabs[2])
     expect(onSelect).toHaveBeenCalledWith(3)
@@ -147,7 +147,7 @@ describe('ExhibitSheet', () => {
       )
     }
     render(<Harness />)
-    const tab = (n: number) => screen.getByRole('tab', { name: `Exhibit ${n}` })
+    const tab = (n: number) => screen.getByRole('tab', { name: `Source ${n}` })
     const expectOn = (n: number) => {
       expect(tab(n)).toHaveFocus()
       expect(tab(n)).toHaveAttribute('aria-selected', 'true')
@@ -181,16 +181,15 @@ describe('ExhibitSheet', () => {
   })
 })
 
-describe('ExhibitSheet with its tabs across the top', () => {
-  it('is a horizontal tab list that the arrow keys still move through', async () => {
-    const { onSelect } = show({ tabs: 'top' })
-    expect(screen.getByRole('tablist')).toHaveAttribute('aria-orientation', 'horizontal')
-    screen.getByRole('tab', { name: 'Exhibit 1' }).focus()
+describe('ExhibitSheet with a long passage', () => {
+  it('moves along the numbers with the right arrow', async () => {
+    const { onSelect } = show()
+    screen.getByRole('tab', { name: 'Source 1' }).focus()
     await userEvent.keyboard('{ArrowRight}')
     expect(onSelect).toHaveBeenCalledWith(2)
   })
 
-  it('reads another exhibit from its top', () => {
+  it('reads another source from its top', () => {
     const props: ExhibitSheetProps = {
       numbers: [1, 2],
       selected: 1,
@@ -198,7 +197,6 @@ describe('ExhibitSheet with its tabs across the top', () => {
       claim: '',
       status: 'ready',
       onSelect: () => {},
-      tabs: 'top',
     }
     const view = render(<ExhibitSheet {...props} />)
     const panel = screen.getByRole('tabpanel')
@@ -221,7 +219,7 @@ describe('ExhibitSheet with its tabs across the top', () => {
       return rect(this.tagName === 'MARK' ? 900 : 0)
     })
     vi.spyOn(Element.prototype, 'clientHeight', 'get').mockReturnValue(400)
-    show({ tabs: 'top' })
+    show()
     // Brought up above the label, with a third of the box below it for what follows.
     await waitFor(() => expect(screen.getByRole('tabpanel').scrollTop).toBeCloseTo(920 - (400 - 44) + 400 / 3, 0))
   })
@@ -239,7 +237,7 @@ describe('ExhibitSheet with its tabs across the top', () => {
     ) {
       return this.hasAttribute('data-foot') ? 60 : 0
     })
-    show({ tabs: 'top' })
+    show()
     await waitFor(() =>
       expect(screen.getByRole('tabpanel').scrollTop).toBeCloseTo(920 - (400 - 60) + 400 / 3, 0),
     )
@@ -253,7 +251,7 @@ describe('ExhibitSheet with its tabs across the top', () => {
       value: { status: 'loading', ready },
     })
     const measured = vi.spyOn(Element.prototype, 'getBoundingClientRect')
-    show({ tabs: 'top' })
+    show()
     await new Promise((resolve) => requestAnimationFrame(resolve))
     expect(measured).not.toHaveBeenCalled()
 
@@ -262,24 +260,26 @@ describe('ExhibitSheet with its tabs across the top', () => {
     delete (document as { fonts?: unknown }).fonts
   })
 
-  it('rules off its heading only while the passage is scrolled under it', () => {
-    show({ tabs: 'top' })
+  it('keeps the name and the numbers outside the box that scrolls', () => {
+    show({ onClose: () => {} })
     const panel = screen.getByRole('tabpanel')
-    const heading = screen.getByRole('heading', { name: /^Exhibit 1/ }).parentElement!
-      .parentElement!
-    expect(heading).not.toHaveAttribute('data-scrolled')
-
-    panel.scrollTop = 120
-    fireEvent.scroll(panel)
-    expect(heading).toHaveAttribute('data-scrolled')
-
-    panel.scrollTop = 0
-    fireEvent.scroll(panel)
-    expect(heading).not.toHaveAttribute('data-scrolled')
+    expect(panel).toHaveClass('overflow-y-auto')
+    expect(panel).not.toContainElement(screen.getByRole('heading', { name: /^Source 1/ }))
+    expect(panel).not.toContainElement(screen.getByRole('tablist'))
+    expect(panel).not.toContainElement(screen.getByRole('button', { name: 'Close' }))
   })
 
-  it('is vertical beside the sheet by default', () => {
-    show()
-    expect(screen.getByRole('tablist')).toHaveAttribute('aria-orientation', 'vertical')
+  it('says under the passage whether a sentence is marked, with the link to the original', () => {
+    const marked = show({ exhibit: { ...exhibit, url: 'https://example.com/a' } })
+    const foot = () => marked.container.querySelector('[data-foot]') as HTMLElement
+    expect(foot()).toHaveTextContent('Closest matching sentence marked')
+    expect(foot()).toContainElement(screen.getByRole('link', { name: 'Open original' }))
+    marked.unmount()
+
+    const unmarked = show({ claim: '' })
+    expect(unmarked.container.querySelector('[data-foot]')).toHaveTextContent(
+      'No single sentence stands out',
+    )
   })
+
 })

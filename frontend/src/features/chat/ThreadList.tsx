@@ -35,8 +35,9 @@ function useEditThreads(projectId: string) {
   }
 }
 
+// The list lives on the blue rail.
 const iconButton =
-  'grid size-8 shrink-0 place-items-center rounded-md text-muted hover:bg-line hover:text-ink pointer-coarse:size-11'
+  'grid size-7 shrink-0 place-items-center rounded-lg hover:bg-white/20 pointer-coarse:size-11'
 
 function RenameForm({ thread, onClose }: { thread: Thread; onClose: () => void }) {
   const api = useApi()
@@ -81,7 +82,7 @@ function RenameForm({ thread, onClose }: { thread: Thread; onClose: () => void }
     >
       <input
         ref={input}
-        aria-label="Thread name"
+        aria-label="Conversation name"
         maxLength={100}
         autoComplete="off"
         value={title}
@@ -89,10 +90,15 @@ function RenameForm({ thread, onClose }: { thread: Thread; onClose: () => void }
         className="control"
       />
       <div className="mt-1.5 flex gap-1.5">
-        <Button type="submit" busy={rename.isPending}>
+        <Button type="submit" variant="secondary" busy={rename.isPending}>
           Save
         </Button>
-        <Button type="button" variant="secondary" onClick={onClose}>
+        <Button
+          type="button"
+          variant="quiet"
+          onClick={onClose}
+          className="text-white enabled:hover:bg-white/14 enabled:active:bg-white/20"
+        >
           Cancel
         </Button>
       </div>
@@ -139,17 +145,17 @@ function ThreadRow({
   // keyboard. While hidden they take no width, so the title has it.
   const reveal = current
     ? ''
-    : 'pointer-fine:w-0 pointer-fine:overflow-hidden pointer-fine:opacity-0 pointer-fine:group-focus-within:w-8 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:w-8 pointer-fine:group-hover:opacity-100'
+    : 'pointer-fine:w-0 pointer-fine:overflow-hidden pointer-fine:opacity-0 pointer-fine:group-focus-within:w-7 pointer-fine:group-focus-within:opacity-100 pointer-fine:group-hover:w-7 pointer-fine:group-hover:opacity-100'
 
   return (
     <li
-      className={`group -mx-2 flex items-center rounded-md ${current ? 'bg-white' : 'hover:bg-white/60'}`}
+      className={`group flex items-center rounded-[9px] transition-colors duration-150 ${current ? 'bg-white/14' : 'hover:bg-white/10'}`}
     >
       <Link
         to={`/app/p/${thread.project_id}/t/${thread.id}`}
         aria-current={current ? 'page' : undefined}
         title={thread.title}
-        className={`min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-ink no-underline pointer-coarse:py-3 ${current ? 'font-semibold' : ''}`}
+        className="min-w-0 flex-1 truncate rounded-[9px] py-2 pr-1 pl-2.5 pointer-coarse:py-3"
       >
         {thread.title}
       </Link>
@@ -213,27 +219,33 @@ export function ThreadList({
   })
 
   return (
-    <section aria-labelledby="threads-heading">
-      <div className="flex items-center justify-between gap-2">
-        <h2 id="threads-heading" ref={heading} tabIndex={-1} className="font-semibold">
-          Threads
+    <section aria-labelledby="conversations-heading" className="mt-3.5">
+      <div className="flex items-center justify-between gap-2 pl-2.5">
+        <h2
+          id="conversations-heading"
+          ref={heading}
+          tabIndex={-1}
+          className="text-xs font-bold text-pale"
+        >
+          Conversations
         </h2>
         <Link
           to={`/app/p/${projectId}`}
-          className="-mr-2 inline-flex min-h-8 items-center gap-1 rounded-md px-2 font-semibold text-blue no-underline hover:bg-ink/5 pointer-coarse:min-h-11"
+          aria-label="New chat"
+          title="New chat"
+          className={iconButton}
         >
           <Plus aria-hidden="true" className="size-4" />
-          New thread
         </Link>
       </div>
       <Announcement message={message} />
 
-      <div className="mt-1">
+      <div className="mt-0.5">
         {threads.isPending ? (
-          <div role="status" className="space-y-2.5 py-2">
-            <span className="sr-only">Loading threads</span>
-            <Skeleton className="w-3/4" />
-            <Skeleton className="w-1/2" />
+          <div role="status" className="space-y-2.5 px-2.5 py-2">
+            <span className="sr-only">Loading conversations</span>
+            <Skeleton className="w-3/4 bg-white/20" />
+            <Skeleton className="w-1/2 bg-white/20" />
           </div>
         ) : !threads.data ? (
           <LoadFailure
@@ -242,9 +254,9 @@ export function ThreadList({
             onRetry={() => void threads.refetch()}
           />
         ) : threads.data.length === 0 ? (
-          <p className="py-1 text-sm text-muted">Your first question starts one.</p>
+          <p className="px-2.5 py-1 text-[0.78rem] text-pale">Your first question starts one.</p>
         ) : (
-          <ul aria-label="Threads">
+          <ul aria-label="Conversations" className="space-y-0.5">
             {threads.data.map((thread) => (
               <ThreadRow
                 key={thread.id}
@@ -257,7 +269,9 @@ export function ThreadList({
         )}
         <div role="alert">
           {threads.isFetchNextPageError && (
-            <p className="py-1 text-sm text-danger">Couldn't load older threads.</p>
+            <p className="px-2.5 py-1 text-[0.78rem] font-bold text-highlight">
+              Couldn't load older conversations.
+            </p>
           )}
         </div>
         {threads.hasNextPage && (
@@ -266,9 +280,9 @@ export function ThreadList({
             variant="quiet"
             busy={threads.isFetchingNextPage}
             onClick={() => void threads.fetchNextPage()}
-            className="-ml-4"
+            className="justify-start px-2.5 text-white enabled:hover:bg-white/14 enabled:active:bg-white/20"
           >
-            Load older threads
+            Load older conversations
           </Button>
         )}
       </div>
@@ -276,13 +290,13 @@ export function ThreadList({
       <ConfirmDialog
         open={removal.target !== null}
         title={`Delete ${removal.target?.title ?? ''}?`}
-        confirmLabel="Delete thread"
+        confirmLabel="Delete conversation"
         busy={removal.busy}
         error={removal.error}
         onConfirm={() => void removal.confirm()}
         onClose={removal.close}
       >
-        <p>This removes the thread and its answers. It cannot be undone.</p>
+        <p>This removes the conversation and its answers. It cannot be undone.</p>
       </ConfirmDialog>
     </section>
   )

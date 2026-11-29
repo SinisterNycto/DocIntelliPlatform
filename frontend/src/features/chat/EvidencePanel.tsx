@@ -1,4 +1,4 @@
-// The exhibit sheet for one answer: finds each passage in what the stream sent, or asks the
+// The passage page for one answer: finds each passage in what the stream sent, or asks the
 // API for it.
 import { useMemo } from 'react'
 import type { Schema } from '@/api/client'
@@ -18,8 +18,6 @@ export type EvidencePanelProps = {
   onSelect: (n: number) => void
   /** For the phone's bottom sheet. */
   onClose?: () => void
-  tabs?: 'side' | 'top'
-  bounded?: boolean
 }
 
 export function EvidencePanel({
@@ -29,8 +27,6 @@ export function EvidencePanel({
   selected,
   onSelect,
   onClose,
-  tabs,
-  bounded,
 }: EvidencePanelProps) {
   const citation = citations.find((c) => c.n === selected) ?? citations[0]
   const { n, chunk_id, label, url, page } = citation
@@ -73,8 +69,6 @@ export function EvidencePanel({
       }
       onSelect={onSelect}
       onClose={onClose}
-      tabs={tabs}
-      bounded={bounded}
     />
   )
 }

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { Answer, type AnswerProps } from './Answer'
 import { citation, passage } from './fixtures'
-import { NOT_FOUND } from './turn'
+import { NO_DOCUMENTS, NOT_FOUND } from './turn'
 
 // Answer renders from props alone: it must not load the client or Clerk.
 vi.mock('@clerk/clerk-react', () => {
@@ -47,7 +47,7 @@ describe('Answer', () => {
     expect(found).not.toHaveTextContent('https://')
   })
 
-  it('shows the question, the answer and its exhibits', async () => {
+  it('shows the question, the answer and its sources', async () => {
     const onOpen = vi.fn()
     show({ onOpen })
     expect(
@@ -56,10 +56,12 @@ describe('Answer', () => {
         name: 'Which responses have no body?',
       }),
     ).toBeInTheDocument()
-    await userEvent.click(screen.getByRole('button', { name: 'Exhibit 1' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Source 1' }))
     expect(onOpen).toHaveBeenCalledWith(1)
-    expect(screen.getByRole('list', { name: 'Exhibits cited' })).toHaveTextContent('Section 1')
-    expect(screen.getByText('Grounded · 1 exhibit')).toBeInTheDocument()
+    const sources = screen.getByRole('list', { name: 'Sources cited' })
+    expect(sources).toHaveTextContent('Section 1')
+    expect(within(sources).getAllByRole('listitem')).toHaveLength(1)
+    expect(document.body).not.toHaveTextContent(/grounded|exhibit|not cited|no source cited/i)
   })
 
   it.each([
@@ -108,15 +110,27 @@ describe('Answer', () => {
     expect(status).toBeEmptyDOMElement()
   })
 
-  it('says a refusal has no exhibit', () => {
-    show({ state: 'refused', content: NOT_FOUND, citations: [] })
-    expect(screen.getByText("No exhibit: the documents don't contain this")).toBeInTheDocument()
-    expect(screen.queryByRole('list', { name: 'Exhibits cited' })).not.toBeInTheDocument()
+  it('says plainly that a refused question was not found', () => {
+    const { region } = show({ state: 'refused', content: NOT_FOUND, citations: [] })
+    expect(region).toHaveTextContent('Not found in your documents')
+    expect(region).not.toHaveTextContent(/ingested/)
+    expect(screen.queryByRole('list', { name: 'Sources cited' })).not.toBeInTheDocument()
   })
 
-  it('warns when nothing was cited', () => {
-    show({ state: 'uncited', content: 'Trust me.', citations: [] })
-    expect(screen.getByText('No passage was cited')).toBeInTheDocument()
+  it('says plainly that there is nothing to read yet', () => {
+    const { region } = show({ state: 'no-documents', content: NO_DOCUMENTS, citations: [] })
+    expect(region).toHaveTextContent('No documents to read yet')
+    expect(region).not.toHaveTextContent(/ingest/i)
+  })
+
+  it('notes quietly, under the answer, that no source was cited', () => {
+    const { region } = show({ state: 'uncited', content: 'Trust me.', citations: [] })
+    expect(region).toHaveTextContent('Trust me.')
+    const note = screen.getByText('No source cited. Check this before relying on it.')
+    // A line of small muted text, not a warning box with its own role.
+    expect(note).toHaveClass('text-muted')
+    expect(note.closest('[role="alert"]')).toBeNull()
+    expect(note.closest('.border-warn\\/40')).toBeNull()
   })
 
   it('shows the error with the text kept, and asks again', async () => {

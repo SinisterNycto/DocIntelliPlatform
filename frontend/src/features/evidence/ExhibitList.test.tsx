@@ -24,12 +24,12 @@ const citations: Schema['CitationOut'][] = [
 ]
 
 describe('ExhibitList', () => {
-  it('lists each exhibit with its source and page, in the order given', () => {
+  it('lists each source with its name and page, in the order given', () => {
     render(<ExhibitList citations={citations} active={null} onOpen={() => {}} />)
     const rows = screen.getAllByRole('button')
-    expect(rows[0]).toHaveTextContent(/Exhibit 2.*rfc9110\.pdf.*p\. 151/)
+    expect(rows[0]).toHaveTextContent(/Source 2.*rfc9110\.pdf.*p\. 151/)
     expect(rows[0]).not.toHaveTextContent('(page 151)')
-    expect(rows[1]).toHaveTextContent(/Exhibit 1.*guide/)
+    expect(rows[1]).toHaveTextContent(/Source 1.*guide/)
     expect(rows[1]).not.toHaveTextContent('https://')
     expect(rows[1]).not.toHaveTextContent('p.')
   })
@@ -40,12 +40,12 @@ describe('ExhibitList', () => {
     expect(screen.getByText(/rfc9110\.pdf/)).not.toHaveAttribute('title')
   })
 
-  it('opens an exhibit and shows which is active', async () => {
+  it('opens a source and shows which is active', async () => {
     const onOpen = vi.fn()
     render(<ExhibitList citations={citations} active={1} onOpen={onOpen} />)
-    await userEvent.click(screen.getByRole('button', { name: /Exhibit 2/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Source 2/ }))
     expect(onOpen).toHaveBeenCalledWith(2)
-    expect(screen.getByRole('button', { name: /Exhibit 1/ })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: /Source 1/ })).toHaveAttribute(
       'aria-pressed',
       'true',
     )

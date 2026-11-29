@@ -1,23 +1,21 @@
-// The chat workspace: rail, the thread's questions and answers, and the exhibit sheet.
-// From 1280 px three columns; below 768 px one column, the rail in a drawer and the sheet at
-// the bottom.
-import { Menu } from 'lucide-react'
+// The chat screen: the conversation's questions and answers, and beside them the passage page.
+// From 768 px the rail is beside them (AppShell); below it, the rail is a drawer and the passage
+// a bottom sheet.
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import type { Schema } from '@/api/client'
 import { ApiError, describeError } from '@/api/errors'
 import { useDocuments, useMessages, useProject, useSources, useThreads } from '@/api/queries'
-import { AccountButton } from '@/auth/provider'
 import { Answer } from '@/features/chat/Answer'
 import { Composer } from '@/features/chat/Composer'
 import { EvidencePanel } from '@/features/chat/EvidencePanel'
 import { buildExchanges, type Exchange } from '@/features/chat/exchanges'
 import { Feedback } from '@/features/chat/Feedback'
-import { Rail } from '@/features/chat/Rail'
+import { ThreadList } from '@/features/chat/ThreadList'
 import { useSendMessage } from '@/features/chat/useSendMessage'
 import { useStickToBottom } from '@/features/chat/useStickToBottom'
 import { Announcement, errorMessage } from '@/ui/Announcement'
-import { AppPage } from '@/ui/AppPage'
+import { AppShell } from '@/ui/AppShell'
 import { Button } from '@/ui/Button'
 import { cn } from '@/ui/cn'
 import { Drawer } from '@/ui/Drawer'
@@ -31,7 +29,7 @@ type Selection = { messageId: string; n: number }
 
 const idOf = (exchange: Exchange) => exchange.messageId ?? 'live'
 
-/** The exhibit on the sheet: the one opened, else the latest answer's first. */
+/** The source on the passage page: the one opened, else the latest answer's first. */
 function shownExhibit(exchanges: Exchange[], selected: Selection | null) {
   const chosen =
     selected &&
@@ -48,16 +46,16 @@ function shownExhibit(exchanges: Exchange[], selected: Selection | null) {
 function noExhibitText(latest: Exchange | undefined): string {
   if (!latest) return 'Ask a question, then open a number to read the passage it came from.'
   if (latest.state === 'waiting' || latest.state === 'streaming') {
-    return 'Exhibits appear when the answer is finished.'
+    return 'Sources appear when the answer is finished.'
   }
-  return 'The latest answer has no exhibit.'
+  return 'The latest answer has no source.'
 }
 
 function EmptySheet({ children }: { children: string }) {
   return (
-    <section aria-label="Evidence" className="ml-4 min-h-40 border bg-white px-5 py-5 sm:px-7">
-      <h2 className="border-b pb-2.5 font-semibold">Exhibits</h2>
-      <p className="mt-4 text-muted">{children}</p>
+    <section aria-label="Evidence" className="card shrink-0 p-5">
+      <h2 className="border-b border-faint pb-3 text-[0.9375rem] font-extrabold">Sources</h2>
+      <p className="mt-3.5 text-muted">{children}</p>
     </section>
   )
 }
@@ -104,7 +102,7 @@ function NothingYet({
       action={
         <Link
           to={`/app/p/${projectId}/sources`}
-          className="font-semibold text-blue underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+          className="font-bold text-blue underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
         >
           Go to sources
         </Link>
@@ -122,19 +120,18 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const project = useProject(projectId)
   const threads = useThreads(projectId)
   const messages = useMessages(threadId)
-  // Both are read here, so each poll interval sees changes in either list.
-  const sources = useSources(projectId)
+  // Both are read here, so each poll interval sees changes in either list: the sources are not
+  // drawn, but a running sync is what keeps the documents being read again.
+  useSources(projectId)
   const documents = useDocuments(projectId)
   const { send, error, turns, keys, conversation } = useSendMessage(threadId)
   const [selected, setSelected] = useState<Selection | null>(null)
   const layout = useLayout()
   const phone = layout === 'phone'
-  // The phone's two overlays. The bottom sheet opens only for a number that was chosen.
-  const [menuOpen, setMenuOpen] = useState(false)
+  // The phone's bottom sheet. It opens only for a number that was chosen.
   const [sheetOpen, setSheetOpen] = useState(false)
-  // What was pressed to open the sheet, and the drawer's button: focus goes back there.
+  // What was pressed to open it: focus goes back there.
   const opener = useRef<HTMLElement | null>(null)
-  const menuButton = useRef<HTMLButtonElement>(null)
   const scroll = useStickToBottom(threadId)
   const sheet = useRef<HTMLDivElement>(null)
   const questionBox = useRef<HTMLTextAreaElement>(null)
@@ -150,15 +147,12 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const pressed = phone ? inSheet : shown
   // An overlay does not come back by itself when the screen is narrow again.
   useEffect(() => {
-    if (!phone) {
-      setMenuOpen(false)
-      setSheetOpen(false)
-    }
+    if (!phone) setSheetOpen(false)
   }, [phone])
   // Nor on returning to a thread (the browser's back button leaves an open sheet).
   useEffect(() => setSheetOpen(false), [threadId])
 
-  // A new exhibit is read from its top.
+  // A new source is read from its top.
   useEffect(() => {
     if (sheet.current) sheet.current.scrollTop = 0
   }, [shownKey])
@@ -167,27 +161,33 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     query.error instanceof ApiError && query.error.status === 404
   const title =
     threadId === null
-      ? 'New thread'
-      : (threads.data?.find((t) => t.id === threadId)?.title ?? 'Thread')
+      ? 'New chat'
+      : (threads.data?.find((t) => t.id === threadId)?.title ?? 'Conversation')
   useTitle(title)
 
   if (missing(project)) {
     const { title, detail } = describeError(project.error)
     return (
-      <AppPage aside={false}>
-        <h1 className="mb-4 text-xl font-semibold">Chat</h1>
-        <Notice
-          tone="error"
-          title={title}
-          action={
-            <Link to="/app" className="text-blue underline">
-              Back to projects
-            </Link>
-          }
-        >
-          {detail}
-        </Notice>
-      </AppPage>
+      <AppShell current="chat">
+        <main className="px-4 py-5 sm:px-9 sm:py-6">
+          <h1 className="mb-6 text-[1.625rem] leading-[1.15] font-extrabold tracking-[-0.025em]">
+            Chat
+          </h1>
+          <div className="max-w-2xl">
+            <Notice
+              tone="error"
+              title={title}
+              action={
+                <Link to="/app" className="font-bold text-blue underline">
+                  Back to projects
+                </Link>
+              }
+            >
+              {detail}
+            </Notice>
+          </div>
+        </main>
+      </AppShell>
     )
   }
 
@@ -218,8 +218,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     if (exchange.state === 'unanswered') {
       return (
         <article>
-          <h2 className="mb-3 text-xl leading-snug font-semibold whitespace-pre-wrap wrap-anywhere">
-            {exchange.question}
+          <h2 className="mb-5.5 flex justify-end">
+            <span className="max-w-[85%] rounded-2xl rounded-br-sm bg-blue px-4 py-2.5 font-semibold whitespace-pre-wrap text-white wrap-anywhere sm:max-w-[80%]">
+              {exchange.question}
+            </span>
           </h2>
           <p className="text-muted">No answer was stored for this question.</p>
         </article>
@@ -259,216 +261,177 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
     )
   }
 
-  const rail = (className: string, onClose?: () => void) => (
-    <Rail
-      projectId={projectId}
-      projectName={project.data?.name}
-      threadId={threadId}
-      sources={sources}
-      documents={documents}
-      className={className}
-      onClose={onClose}
-    />
-  )
-
   const sheetPanel = (of: NonNullable<typeof shown>, inDrawer = false) => (
     <EvidencePanel
-      // A fresh sheet per answer: nothing of another answer's passage carries over.
+      // A fresh page per answer: nothing of another answer's passage carries over.
       key={of.exchange.key}
       content={of.exchange.content}
       citations={of.exchange.citations}
       passages={of.exchange.passages}
       selected={of.n}
       onSelect={(n) => select(of.exchange, n)}
-      tabs={inDrawer ? 'top' : 'side'}
-      // The passage scrolls in its own box, so it can open at the mark. In a drawer the
-      // sheet does that by itself.
-      bounded={!inDrawer}
       onClose={inDrawer ? () => setSheetOpen(false) : undefined}
     />
   )
 
-  // Between 768 and 1280 px: three columns, or on an upright screen the sheet under the chat.
+  // Between 768 and 1280 px: two columns, or on an upright screen the passage under the chat.
   const columns = {
     phone: 'flex flex-col',
     medium:
-      'grid grid-cols-[15rem_minmax(0,1fr)] grid-rows-[minmax(0,3fr)_minmax(0,2fr)] max-lg:landscape:grid-cols-[12rem_minmax(0,1fr)_19rem] max-lg:landscape:grid-rows-[minmax(0,1fr)] lg:grid-cols-[15rem_minmax(0,1fr)_clamp(22rem,36vw,28rem)] lg:grid-rows-[minmax(0,1fr)]',
-    wide: 'grid grid-cols-[16.75rem_minmax(0,1fr)_clamp(26rem,39vw,35rem)] grid-rows-[minmax(0,1fr)]',
+      'grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,3fr)_minmax(0,2fr)] max-lg:landscape:grid-cols-[minmax(0,1fr)_19rem] max-lg:landscape:grid-rows-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1fr)_clamp(20rem,32vw,26rem)] lg:grid-rows-[minmax(0,1fr)]',
+    wide: 'grid grid-cols-[minmax(0,1fr)_clamp(24rem,31vw,27.5rem)] grid-rows-[minmax(0,1fr)]',
   }[layout]
+  // The conversation's column, centred once there is more room than it reads well in.
+  const lane = 'mx-auto w-full max-w-[52rem]'
+  const gutter = phone ? 'px-4' : 'px-6 xl:px-9'
+  const heading = (
+    <h1 className={cn('min-w-0 truncate font-extrabold', !phone && lane)}>{title}</h1>
+  )
 
   return (
-    <div className={cn('h-dvh', columns)}>
-      {!phone &&
-        rail(
-          cn(
-            'border-r',
-            layout === 'medium' && 'row-span-2 max-lg:landscape:row-span-1 lg:row-span-1',
-          ),
-        )}
-
-      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header
-          className={cn(
-            'flex items-center gap-2 border-b',
-            phone ? 'px-3 py-1.5' : 'px-4 py-3 sm:px-8',
+    <AppShell
+      fill
+      current="chat"
+      project={{ id: projectId, name: project.data?.name }}
+      threadId={threadId}
+      rail={<ThreadList projectId={projectId} activeId={threadId} />}
+      barTitle={heading}
+    >
+      <div className={cn('min-h-0 flex-1', columns)}>
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
+          {!phone && (
+            <header className={cn('shrink-0', gutter)}>
+              <div className="border-b border-faint py-4.5 [@media(max-height:30rem)]:py-2">{heading}</div>
+            </header>
           )}
-        >
-          {phone && (
-            <button
-              ref={menuButton}
-              type="button"
-              aria-label="Threads and sources"
-              aria-haspopup="dialog"
-              onClick={() => setMenuOpen(true)}
-              className="-ml-1.5 grid size-11 shrink-0 place-items-center rounded-md hover:bg-tint"
-            >
-              <Menu aria-hidden="true" className="size-5" />
-            </button>
-          )}
-          <h1 className="min-w-0 flex-1 truncate text-sm font-semibold">{title}</h1>
-          {phone && <AccountButton />}
-        </header>
 
-        <div
-          ref={scroll.ref}
-          onScroll={scroll.onScroll}
-          // Noted before the click is handled: it may open the sheet.
-          onClickCapture={(event) => {
-            const button = (event.target as Element).closest('button')
-            if (button) opener.current = button
-          }}
-          data-testid="thread-scroll"
-          className={cn('min-h-0 flex-1 overflow-y-auto px-4 py-6', !phone && 'sm:px-8 xl:px-10')}
-        >
-          {noThread ? (
-            <Notice
-              tone="error"
-              title={describeError(messages.error).title}
-              action={
-                <Link to={`/app/p/${projectId}`} className="text-blue underline">
-                  Start a new thread
-                </Link>
-              }
-            >
-              {describeError(messages.error).detail}
-            </Notice>
-          ) : loading ? (
-            <LoadingRows label="Loading the thread" />
-          ) : unread ? (
-            <LoadFailure
-              error={messages.error}
-              retrying={messages.isFetching}
-              onRetry={() => void messages.refetch()}
-            />
-          ) : exchanges.length === 0 ? (
-            documents.data && <NothingYet projectId={projectId} documents={documents.data} />
-          ) : (
-            <>
-              {messages.hasNextPage && (
-                <div className="mb-8">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    busy={messages.isFetchingNextPage}
-                    onClick={() => {
-                      scroll.pin(false)
-                      void messages.fetchNextPage()
-                    }}
-                  >
-                    Load earlier
-                  </Button>
-                  <div role="alert">
-                    {messages.isFetchNextPageError && (
-                      <p className="mt-2 text-sm text-danger">
-                        {describeError(messages.error).title}
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-              <div className="space-y-12">
-                {exchanges.map((exchange) => (
-                  <div key={exchange.key}>{answer(exchange)}</div>
-                ))}
-              </div>
-            </>
-          )}
-        </div>
-
-        {!noThread && (
-          <div className={cn('px-4 pb-4', !phone && 'sm:px-8 sm:pb-6 xl:px-10')}>
-            <Announcement message={error ? sendFailure(error) : null} />
-            {noneReady && exchanges.length > 0 && (
-              <p className="mb-2 text-sm text-warn">
-                No documents are ready yet.{' '}
-                <Link to={`/app/p/${projectId}/sources`} className="text-blue underline">
-                  Go to sources
-                </Link>
-              </p>
+          <div
+            ref={scroll.ref}
+            onScroll={scroll.onScroll}
+            // Noted before the click is handled: it may open the sheet.
+            onClickCapture={(event) => {
+              const button = (event.target as Element).closest('button')
+              if (button) opener.current = button
+            }}
+            data-testid="thread-scroll"
+            className={cn(
+              'min-h-0 flex-1 overflow-y-auto py-6 [@media(max-height:30rem)]:py-3',
+              gutter,
             )}
-            <div className="mt-2">
-              <Composer
-                // A draft belongs to the thread it was typed in.
-                key={conversation}
-                onSend={submit}
-                running={running}
-                inputRef={questionBox}
-              />
+          >
+            <div className={lane}>
+              {noThread ? (
+                <Notice
+                  tone="error"
+                  title={describeError(messages.error).title}
+                  action={
+                    <Link to={`/app/p/${projectId}`} className="font-bold text-blue underline">
+                      Start a new chat
+                    </Link>
+                  }
+                >
+                  {describeError(messages.error).detail}
+                </Notice>
+              ) : loading ? (
+                <LoadingRows label="Loading the conversation" />
+              ) : unread ? (
+                <LoadFailure
+                  error={messages.error}
+                  retrying={messages.isFetching}
+                  onRetry={() => void messages.refetch()}
+                />
+              ) : exchanges.length === 0 ? (
+                documents.data && (
+                  <NothingYet projectId={projectId} documents={documents.data} />
+                )
+              ) : (
+                <>
+                  {messages.hasNextPage && (
+                    <div className="mb-8 text-center">
+                      <Button
+                        type="button"
+                        variant="secondary"
+                        busy={messages.isFetchingNextPage}
+                        onClick={() => {
+                          scroll.pin(false)
+                          void messages.fetchNextPage()
+                        }}
+                      >
+                        Load earlier
+                      </Button>
+                      <div role="alert">
+                        {messages.isFetchNextPageError && (
+                          <p className="mt-2 text-danger">
+                            {describeError(messages.error).title}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                  <div className="space-y-10">
+                    {exchanges.map((exchange) => (
+                      <div key={exchange.key}>{answer(exchange)}</div>
+                    ))}
+                  </div>
+                </>
+              )}
             </div>
           </div>
-        )}
-      </main>
 
-      {!phone && (
-        <div
-          ref={sheet}
-          className={cn(
-            'min-h-0 min-w-0 overflow-y-auto bg-tint py-5 pr-4',
-            layout === 'wide'
-              ? 'pr-6 [&_[role=tabpanel]]:min-h-[min(32rem,55dvh)]'
-              : // The sheet fills this column and no more: `cqh` is its height.
-                'col-start-2 border-t [--sheet-max:max(16rem,100cqh)] [container-type:size] max-lg:landscape:col-start-3 max-lg:landscape:border-t-0 lg:col-start-3 lg:border-t-0',
+          {!noThread && (
+            <div className={cn('shrink-0 pb-4', gutter, !phone && 'xl:pb-6')}>
+              <div className={lane}>
+                <Announcement message={error ? sendFailure(error) : null} />
+                {noneReady && exchanges.length > 0 && (
+                  <p className="mb-2 text-warn">
+                    No documents are ready yet.{' '}
+                    <Link to={`/app/p/${projectId}/sources`} className="font-bold text-blue underline">
+                      Go to sources
+                    </Link>
+                  </p>
+                )}
+                <div className="mt-2">
+                  <Composer
+                    // A draft belongs to the conversation it was typed in.
+                    key={conversation}
+                    onSend={submit}
+                    running={running}
+                    inputRef={questionBox}
+                  />
+                </div>
+              </div>
+            </div>
           )}
-        >
-          {shown ? sheetPanel(shown) : <EmptySheet>{noExhibitText(latest)}</EmptySheet>}
-        </div>
-      )}
+        </main>
+
+        {!phone && (
+          <div
+            ref={sheet}
+            className={cn(
+              'flex min-h-0 min-w-0 flex-col overflow-y-auto bg-page',
+              layout === 'wide'
+                ? 'p-6'
+                : 'border-t border-line p-4 max-lg:landscape:border-t-0 max-lg:landscape:p-3 lg:border-t-0',
+            )}
+          >
+            {shown ? sheetPanel(shown) : <EmptySheet>{noExhibitText(latest)}</EmptySheet>}
+          </div>
+        )}
+      </div>
 
       {phone && (
-        <>
-          <Drawer
-            side="left"
-            label="Threads and sources"
-            open={menuOpen}
-            onClose={() => setMenuOpen(false)}
-            initialFocus="[data-drawer-close]"
-            returnFocus={() => menuButton.current}
-          >
-            <div
-              className="flex min-h-0 flex-1 flex-col"
-              // A link goes somewhere, so the drawer gets out of the way.
-              onClick={(event) => {
-                if ((event.target as Element).closest('a[href]')) setMenuOpen(false)
-              }}
-            >
-              {rail('flex-1', () => setMenuOpen(false))}
-            </div>
-          </Drawer>
-          <Drawer
-            side="bottom"
-            label="Exhibit"
-            open={inSheet !== null}
-            onClose={() => setSheetOpen(false)}
-            initialFocus='[role="tab"][aria-selected="true"]'
-            returnFocus={() => (opener.current?.isConnected ? opener.current : questionBox.current)}
-          >
-            {inSheet && (
-              <div className="flex min-h-0 flex-col pt-2">{sheetPanel(inSheet, true)}</div>
-            )}
-          </Drawer>
-        </>
+        <Drawer
+          side="bottom"
+          label="Source"
+          open={inSheet !== null}
+          onClose={() => setSheetOpen(false)}
+          initialFocus='[role="tab"][aria-selected="true"]'
+          returnFocus={() => (opener.current?.isConnected ? opener.current : questionBox.current)}
+        >
+          {inSheet && <div className="flex min-h-0 flex-col">{sheetPanel(inSheet, true)}</div>}
+        </Drawer>
       )}
-    </div>
+    </AppShell>
   )
 }
 

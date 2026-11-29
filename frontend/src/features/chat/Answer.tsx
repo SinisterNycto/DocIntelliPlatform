@@ -1,5 +1,5 @@
 // One question and its answer, from props alone: no API, no Clerk.
-import { LoaderCircle } from 'lucide-react'
+import { Info, LoaderCircle } from 'lucide-react'
 import { useId, type ReactNode } from 'react'
 import type { Schema } from '@/api/client'
 import { AnswerText } from '@/features/evidence/AnswerText'
@@ -23,7 +23,7 @@ export type AnswerProps = {
   onOpen: (n: number) => void
   /** Offers "Ask again" for a failed or interrupted answer. */
   onRetry?: () => void
-  /** Shown beside the state line, outside the live region. */
+  /** Shown under the answer, outside the live region. */
   footer?: ReactNode
 }
 
@@ -40,13 +40,12 @@ function Found({ passages }: { passages: AnswerProps['passagesFound'] }) {
   if (passages.length === 0) return <Working>Searching your documents</Working>
   return (
     <>
-      <ul aria-label="Passages found" className="mt-2 mb-3 border-t text-sm text-muted">
+      <ul
+        aria-label="Passages found"
+        className="mt-2 mb-3 divide-y divide-faint rounded-xl bg-page px-3 text-[0.78rem] text-muted"
+      >
         {passages.map(({ n, label, page }) => (
-          <li
-            key={n}
-            title={exhibitAddress(label, page)}
-            className="border-b px-2 py-1.5 wrap-anywhere"
-          >
+          <li key={n} title={exhibitAddress(label, page)} className="py-1.5 wrap-anywhere">
             {exhibitTitle(label, page)}
             {page ? ` · p. ${page}` : null}
           </li>
@@ -57,14 +56,14 @@ function Found({ passages }: { passages: AnswerProps['passagesFound'] }) {
   )
 }
 
-function stateLine(state: AnswerState, exhibits: number): string {
-  if (state === 'grounded') {
-    return `Grounded · ${exhibits} ${exhibits === 1 ? 'exhibit' : 'exhibits'}`
-  }
-  if (state === 'refused') return 'Refused'
-  if (state === 'uncited') return 'Not cited'
-  if (state === 'no-documents') return 'No documents to read'
-  return ''
+/** Said in place of an answer, plainly. */
+function Instead({ title, children }: { title: string; children: ReactNode }) {
+  return (
+    <div className="rounded-2xl border-2 border-dashed border-stack px-4 py-3.5">
+      <p className="font-extrabold">{title}</p>
+      <p className="text-muted">{children}</p>
+    </div>
+  )
 }
 
 export function Answer({
@@ -81,7 +80,6 @@ export function Answer({
 }: AnswerProps) {
   const id = useId()
   const running = state === 'waiting' || state === 'streaming'
-  const line = stateLine(state, citations.length)
   const found = state === 'waiting' ? passagesFound.length : 0
   const askAgain = onRetry && (
     <Button type="button" variant="secondary" onClick={onRetry}>
@@ -92,18 +90,20 @@ export function Answer({
   return (
     <article aria-labelledby={question ? id : undefined}>
       {question && (
-        <h2
-          id={id}
-          className="mb-3 text-xl leading-snug font-semibold whitespace-pre-wrap wrap-anywhere"
-        >
-          {question}
+        <h2 className="mb-5.5 flex justify-end">
+          <span
+            id={id}
+            className="max-w-[85%] rounded-2xl rounded-br-sm bg-blue px-4 py-2.5 font-semibold whitespace-pre-wrap text-white wrap-anywhere sm:max-w-[80%]"
+          >
+            {question}
+          </span>
         </h2>
       )}
       {/* Not inside the busy region below, which may hold back what it announces until the
           answer ends. Mounted empty: only changes inside a live region are announced. */}
       <div role="status">
         {found > 0 && (
-          <p className="font-semibold">
+          <p className="font-bold">
             Found {found} {found === 1 ? 'passage' : 'passages'}
           </p>
         )}
@@ -111,22 +111,23 @@ export function Answer({
       {/* Mounted from the first moment, for the same reason. */}
       <div aria-live="polite" aria-busy={running}>
         {state === 'waiting' && <Found passages={passagesFound} />}
-        {content && (
-          <AnswerText content={content} citations={citations} active={active} onOpen={onOpen} />
-        )}
-        {state === 'refused' && (
-          <div className="mt-5 border-t-2 border-ink">
-            <p className="border-b px-2 py-2 font-semibold">
-              No exhibit: the documents don't contain this
-            </p>
-          </div>
+        {/* The server's own sentences for these two are written for developers. */}
+        {state === 'refused' ? (
+          <Instead title="Not found in your documents">
+            None of them contain an answer to this.
+          </Instead>
+        ) : state === 'no-documents' ? (
+          <Instead title="No documents to read yet">Add a source, then ask again.</Instead>
+        ) : (
+          content && (
+            <AnswerText content={content} citations={citations} active={active} onOpen={onOpen} />
+          )
         )}
         {state === 'uncited' && (
-          <div className="mt-4">
-            <Notice silent tone="warn" title="No passage was cited">
-              Check this answer against your documents before relying on it.
-            </Notice>
-          </div>
+          <p className="mt-3 flex items-start gap-1.5 text-[0.78rem] text-muted">
+            <Info aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+            No source cited. Check this before relying on it.
+          </p>
         )}
         {state === 'error' && (
           <div className="mt-4">
@@ -144,7 +145,7 @@ export function Answer({
           </div>
         )}
         {citations.length > 0 && (
-          <div className="mt-5">
+          <div className="mt-4.5">
             <ExhibitList
               citations={citations}
               passages={passagesFound}
@@ -154,12 +155,7 @@ export function Answer({
           </div>
         )}
       </div>
-      {(line || footer) && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-          {line && <p className="text-muted">{line}</p>}
-          {footer}
-        </div>
-      )}
+      {footer && <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-1">{footer}</div>}
     </article>
   )
 }

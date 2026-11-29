@@ -195,6 +195,9 @@ const test = base.extend<{ network: Network }>({
 
 test('add a source, ask, and read the passage behind the answer', async ({ page, network }) => {
   await page.goto('/app')
+  const rail = page.getByRole('navigation', { name: 'Workspace' })
+  await expect(rail.getByRole('link', { name: 'Projects' })).toHaveAttribute('aria-current', 'page')
+  await page.getByRole('button', { name: 'New project' }).first().click()
   await page.getByLabel('Name').fill(project.name)
   await page.getByRole('button', { name: 'Create project' }).click()
   await expect(page).toHaveURL(`/app/p/${project.id}/sources`)
@@ -204,36 +207,43 @@ test('add a source, ask, and read the passage behind the answer', async ({ page,
   const row = page.getByRole('table', { name: 'Documents' }).getByRole('row', {
     name: /quickstart\.md/,
   })
-  await expect(row).toContainText('Embedding 14 of 22')
+  await expect(row).toContainText('Preparing 14 of 22')
+  const sourceRow = page.getByRole('list', { name: 'Sources' }).getByRole('listitem')
+  await expect(sourceRow).toContainText('Reading')
   // Only now does the fake finish, so "Ready" can only come from the page asking again.
   network.finishSync()
   await expect(row).toContainText('Ready', { timeout: 10_000 })
+  await expect(sourceRow).toContainText('Ready', { timeout: 10_000 })
   expect(network.sent.project).toEqual({ name: project.name, description: '' })
   expect(network.sent.source).toEqual({ type: 'url', url: PAGE_URL, schedule: 'off' })
 
-  await page.getByRole('navigation', { name: 'Breadcrumb' }).getByRole('link').click()
+  await page.getByRole('link', { name: 'Ask a question' }).click()
   await page.getByLabel('Your question').fill(run.question)
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(page).toHaveURL(`/app/p/${project.id}/t/${thread.id}`)
 
   const answer = page.getByRole('article', { name: run.question })
-  await expect(answer).toContainText('Grounded · 2 exhibits')
+  const cites = answer.getByRole('list', { name: 'Sources cited' }).getByRole('listitem')
+  await expect(cites).toHaveCount(2)
+  await expect(answer).not.toContainText('No source cited')
   await expect(answer).toContainText('redirect following enabled by default')
   expect(network.sent.question).toEqual({ content: run.question })
 
-  // The sheet opens on Exhibit 1 by itself, so go to the other one first.
+  // The passage page opens on source 1 by itself, so go to the other one first.
   const sheet = page.getByRole('region', { name: 'Evidence' })
   const marker = (n: number) =>
-    answer.getByRole('button', { name: `Exhibit ${n}`, exact: true }).first()
+    answer.getByRole('button', { name: `Source ${n}`, exact: true }).first()
   await marker(2).click()
-  await expect(sheet.getByRole('heading', { name: 'Exhibit 2 · quickstart.md' })).toBeVisible()
+  await expect(sheet.getByRole('heading', { name: 'Source 2 · quickstart.md' })).toBeVisible()
   await marker(1).click()
-  await expect(sheet.getByRole('heading', { name: 'Exhibit 1 · compatibility.md' })).toBeVisible()
+  await expect(sheet.getByRole('heading', { name: 'Source 1 · compatibility.md' })).toBeVisible()
   await expect(sheet.getByRole('tabpanel')).toContainText('does not follow redirects by default')
   await expect(sheet.locator('mark').first()).toBeVisible()
   expect((await sheet.locator('mark').allTextContents()).join('')).toContain(
     'not follow redirects by default',
   )
+  await expect(sheet).toContainText('Closest matching sentence marked')
+  await expect(page.getByText(/exhibit/i)).toHaveCount(0)
 })
 
 test('the landing page asks the API for nothing', async ({ page, network }) => {
@@ -243,7 +253,7 @@ test('the landing page asks the API for nothing', async ({ page, network }) => {
   ).toBeVisible()
   const sheet = page.getByRole('region', { name: 'Evidence' })
   await expect(sheet.locator('mark').first()).toBeVisible()
-  await page.getByRole('button', { name: 'Exhibit 2' }).click()
+  await page.getByRole('button', { name: 'Source 2', exact: true }).first().click()
   await expect(sheet.getByRole('heading', { level: 2 })).toContainText('quickstart.md')
   // The thread from the number to the sentence is drawn on a wide screen.
   await expect(page.locator('svg.thread path')).toBeAttached()

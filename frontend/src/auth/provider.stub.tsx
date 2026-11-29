@@ -27,12 +27,25 @@ export function useUserId(): string | null {
 
 export function SignInScreen() {
   return (
-    <p>
-      Already signed in for testing. <Link to="/app">Go to projects</Link>
+    <p className="on-white rounded-2xl bg-white p-6 text-ink shadow-page">
+      Already signed in for testing.{' '}
+      <Link to="/app" className="font-bold text-blue underline">
+        Go to projects
+      </Link>
     </p>
   )
 }
 
-export function AccountButton() {
-  return <span>Test user</span>
+export function AccountButton({ showName = false }: { showName?: boolean }) {
+  return (
+    <span className="inline-flex shrink-0 items-center gap-2.5">
+      <span
+        aria-hidden="true"
+        className="grid size-7.5 place-items-center rounded-full bg-highlight text-[0.8125rem] font-extrabold text-ink"
+      >
+        T
+      </span>
+      <span className={showName ? undefined : 'sr-only'}>Test user</span>
+    </span>
+  )
 }

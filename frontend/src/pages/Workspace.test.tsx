@@ -135,9 +135,9 @@ describe('Workspace: sending', () => {
       expect(api.made('GET /api/threads/t1/messages').length).toBeGreaterThan(reads),
     )
     // Feedback is offered for stored answers only, so this is the history's copy.
-    expect(await screen.findByRole('group', { name: 'Helpful?' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Was this helpful?' })).toBeInTheDocument()
     expect(screen.getAllByRole('heading', { name: 'What is a 204?' })).toHaveLength(1)
-    expect(screen.getAllByRole('list', { name: 'Exhibits cited' })).toHaveLength(1)
+    expect(screen.getAllByRole('list', { name: 'Sources cited' })).toHaveLength(1)
     expect(liveRegions()).toHaveLength(1)
   })
 
@@ -151,7 +151,7 @@ describe('Workspace: sending', () => {
     data.messages.t1 = stored()
     await stream.send('done', done)
     await stream.close()
-    await screen.findByRole('group', { name: 'Helpful?' })
+    await screen.findByRole('group', { name: 'Was this helpful?' })
     expect(liveRegions()).toEqual([region])
     expect(region).toHaveAttribute('aria-busy', 'false')
   })
@@ -178,7 +178,7 @@ describe('Workspace: sending', () => {
     await stream.send('retrieval', retrieval())
     await stream.send('citations', finalAnswer)
 
-    await user.click(screen.getByRole('button', { name: 'Exhibit 1' }))
+    await user.click(screen.getByRole('button', { name: 'Source 1' }))
     expect(within(evidence()).getByRole('tabpanel')).toHaveTextContent('Passage 1 text.')
     expect(api.made('GET /api/chunks/c1')).toHaveLength(0)
   })
@@ -367,7 +367,7 @@ describe('Workspace: sending', () => {
     })
     const questions = screen.getAllByRole('heading', { level: 2, name: /\?$/ })
     expect(questions.map((h) => h.textContent)).toEqual(['What is a 204?', 'And a 304?'])
-    expect(screen.getByRole('list', { name: 'Exhibits cited' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'Sources cited' })).toBeInTheDocument()
   })
 
   it('does not bring a stored turn back once it leaves the loaded history', async () => {
@@ -387,7 +387,7 @@ describe('Workspace: sending', () => {
     data.messages.t1 = stored()
     await first.send('done', done)
     await first.close()
-    await screen.findByRole('group', { name: 'Helpful?' })
+    await screen.findByRole('group', { name: 'Was this helpful?' })
 
     await ask(user, 'And a 304?')
     await second.send('retrieval', { ...retrieval(), user_message_id: 'u6', message_id: 'a6' })
@@ -481,7 +481,7 @@ describe('Workspace: sending', () => {
   })
 })
 
-describe('Workspace: history and exhibits', () => {
+describe('Workspace: history and sources', () => {
   const history = { messages: { t1: exchange(1) } }
 
   it('shows the thread, with the latest answer’s first exhibit open', async () => {
@@ -494,7 +494,7 @@ describe('Workspace: history and exhibits', () => {
     await waitFor(() =>
       expect(within(evidence()).getByRole('tabpanel')).toHaveTextContent('Stored passage 1.'),
     )
-    expect(screen.getByRole('button', { name: 'Exhibit 1' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Source 1' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
@@ -502,12 +502,12 @@ describe('Workspace: history and exhibits', () => {
 
   it('fetches the passage of a marker that is opened', async () => {
     const { api, user } = setup('/app/p/p1/t/t1', history)
-    await user.click(await screen.findByRole('button', { name: 'Exhibit 2' }))
+    await user.click(await screen.findByRole('button', { name: 'Source 2' }))
     await waitFor(() =>
       expect(within(evidence()).getByRole('tabpanel')).toHaveTextContent('Stored passage 2.'),
     )
     expect(api.made('GET /api/chunks/c2')).toHaveLength(1)
-    expect(within(evidence()).getByRole('tab', { name: 'Exhibit 2' })).toHaveAttribute(
+    expect(within(evidence()).getByRole('tab', { name: 'Source 2' })).toHaveAttribute(
       'aria-selected',
       'true',
     )
@@ -520,8 +520,8 @@ describe('Workspace: history and exhibits', () => {
       'POST /api/threads/t1/messages': (call) =>
         refuse ? json({ detail: 'rate limit exceeded' }, 429) : stream.respond(call),
     })
-    const tab = (n: number) => within(evidence()).getByRole('tab', { name: `Exhibit ${n}` })
-    await user.click(await screen.findByRole('button', { name: 'Exhibit 2' }))
+    const tab = (n: number) => within(evidence()).getByRole('tab', { name: `Source ${n}` })
+    await user.click(await screen.findByRole('button', { name: 'Source 2' }))
     await ask(user, 'More?')
     await screen.findByText('Too many requests')
     expect(tab(2)).toHaveAttribute('aria-selected', 'true')
@@ -529,7 +529,7 @@ describe('Workspace: history and exhibits', () => {
     refuse = false
     await user.click(sendButton())
     await stream.send('retrieval', retrieval())
-    expect(evidence()).toHaveTextContent('Exhibits appear when the answer is finished.')
+    expect(evidence()).toHaveTextContent('Sources appear when the answer is finished.')
     await stream.send('citations', finalAnswer)
     expect(tab(1)).toHaveAttribute('aria-selected', 'true')
     expect(within(evidence()).getByRole('tabpanel')).toHaveTextContent('Passage 1 text.')
@@ -549,11 +549,11 @@ describe('Workspace: history and exhibits', () => {
     })
     expect(await screen.findByText('Too many requests')).toBeInTheDocument()
     // The numbers stay, so another passage can still be opened.
-    await user.click(within(evidence()).getByRole('tab', { name: 'Exhibit 2' }))
+    await user.click(within(evidence()).getByRole('tab', { name: 'Source 2' }))
     await waitFor(() =>
       expect(within(evidence()).getByRole('tabpanel')).toHaveTextContent('Stored passage 2.'),
     )
-    await user.click(within(evidence()).getByRole('tab', { name: 'Exhibit 1' }))
+    await user.click(within(evidence()).getByRole('tab', { name: 'Source 1' }))
     expect(await screen.findByText('Too many requests')).toBeInTheDocument()
     fail = false
     await user.click(screen.getByRole('button', { name: 'Try again' }))
@@ -563,8 +563,8 @@ describe('Workspace: history and exhibits', () => {
   })
 
   it.each([
-    ['refused', answerMessage('a1', NOT_FOUND), "No exhibit: the documents don't contain this"],
-    ['uncited', answerMessage('a1', 'Trust me.'), 'No passage was cited'],
+    ['refused', answerMessage('a1', NOT_FOUND), 'Not found in your documents'],
+    ['uncited', answerMessage('a1', 'Trust me.'), 'No source cited. Check this before relying on it.'],
     [
       'error',
       answerMessage('a1', 'Half', {
@@ -628,7 +628,7 @@ describe('Workspace: history and exhibits', () => {
       },
     )
     expect(await screen.findByText('thread not found')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Start a new thread' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'Start a new chat' })).toHaveAttribute(
       'href',
       '/app/p/p1',
     )
@@ -682,36 +682,30 @@ describe('Workspace: history and exhibits', () => {
   })
 })
 
-describe('Workspace: rail and threads', () => {
-  it('names a web page source by the end of its address, with the whole of it on hover', async () => {
-    setup('/app/p/p1', { sources: [source()] })
-    const list = await screen.findByRole('list', { name: 'Sources' })
-    expect(await within(list).findByText('guide')).toHaveAttribute(
-      'title',
-      'https://example.com/guide',
-    )
+describe('Workspace: rail and conversations', () => {
+  it('links to the projects, this chat and its sources, marking where you are', async () => {
+    setup('/app/p/p1')
+    const rail = await screen.findByRole('navigation', { name: 'Workspace' })
+    const link = (name: string) => within(rail).getByRole('link', { name })
+    expect(link('DocIntelli')).toHaveAttribute('href', '/app')
+    expect(link('Projects')).toHaveAttribute('href', '/app')
+    expect(link('Chat')).toHaveAttribute('href', '/app/p/p1')
+    expect(link('Chat')).toHaveAttribute('aria-current', 'page')
+    expect(link('Sources')).toHaveAttribute('href', '/app/p/p1/sources')
+    expect(link('Sources')).not.toHaveAttribute('aria-current')
+    expect(within(rail).getByText('Test user')).toBeInTheDocument()
   })
 
-  it('lists sources and uploads with their state, and links to Sources', async () => {
-    setup('/app/p/p1', {
-      sources: [source({ sync: { status: 'running' } })],
-      documents: [
-        doc({ status: 'embedding', progress: { done: 14, total: 22 } }),
-        doc({ id: 'd2', source_id: 's1', filename: 'from-source.md' }),
-      ],
-    })
-    const list = await screen.findByRole('list', { name: 'Sources' })
-    await waitFor(() => expect(list).toHaveTextContent('guide'))
-    expect(list).toHaveTextContent('Syncing')
-    await waitFor(() => expect(list).toHaveTextContent('handbook.md'))
-    expect(list).toHaveTextContent('Embedding 14 of 22')
-    // A document of a source is covered by its source's row.
-    expect(list).not.toHaveTextContent('from-source.md')
-    expect(screen.getByRole('link', { name: 'Add a source' })).toHaveAttribute(
-      'href',
-      '/app/p/p1/sources',
+  // The sources are listed on the Sources page, but the chat still reads them: a running sync
+  // is what keeps the documents being read again.
+  it('keeps reading the documents while a source is syncing', async () => {
+    const { api } = setup('/app/p/p1', { sources: [source({ sync: { status: 'running' } })] })
+    await screen.findByRole('heading', { name: 'Ask about these documents' })
+    await waitFor(
+      () => expect(api.made('GET /api/projects/p1/documents').length).toBeGreaterThan(1),
+      { timeout: 5000 },
     )
-  })
+  }, 10_000)
 
   it('switches project', async () => {
     const { user, router } = setup('/app/p/p1')
@@ -726,9 +720,9 @@ describe('Workspace: rail and threads', () => {
       'aria-current',
       'page',
     )
-    await user.click(screen.getByRole('link', { name: 'New thread' }))
+    await user.click(screen.getByRole('link', { name: 'New chat' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/app/p/p1'))
-    expect(await screen.findByRole('heading', { level: 1, name: 'New thread' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { level: 1, name: 'New chat' })).toBeInTheDocument()
   })
 
   it('loads older threads', async () => {
@@ -742,7 +736,7 @@ describe('Workspace: rail and threads', () => {
             : page([thread()], 'more'),
       },
     )
-    await user.click(await screen.findByRole('button', { name: 'Load older threads' }))
+    await user.click(await screen.findByRole('button', { name: 'Load older conversations' }))
     expect(await screen.findByRole('link', { name: 'Ancient' })).toBeInTheDocument()
   })
 
@@ -757,8 +751,8 @@ describe('Workspace: rail and threads', () => {
             : page([thread()], 'more'),
       },
     )
-    await user.click(await screen.findByRole('button', { name: 'Load older threads' }))
-    expect(await screen.findByText("Couldn't load older threads.")).toBeInTheDocument()
+    await user.click(await screen.findByRole('button', { name: 'Load older conversations' }))
+    expect(await screen.findByText("Couldn't load older conversations.")).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Message bodies' })).toBeInTheDocument()
   })
 
@@ -775,7 +769,7 @@ describe('Workspace: rail and threads', () => {
       },
     )
     await user.click(await screen.findByRole('button', { name: 'Rename Message bodies' }))
-    const input = screen.getByRole('textbox', { name: 'Thread name' })
+    const input = screen.getByRole('textbox', { name: 'Conversation name' })
     expect(input).toHaveFocus()
     expect(input).toHaveAttribute('maxlength', '100')
     await user.type(input, ' changed{Escape}')
@@ -783,8 +777,8 @@ describe('Workspace: rail and threads', () => {
     expect(api.made('PATCH /api/threads/t1')).toHaveLength(0)
 
     await user.click(screen.getByRole('button', { name: 'Rename Message bodies' }))
-    await user.clear(screen.getByRole('textbox', { name: 'Thread name' }))
-    await user.type(screen.getByRole('textbox', { name: 'Thread name' }), '  Bodies {Enter}')
+    await user.clear(screen.getByRole('textbox', { name: 'Conversation name' }))
+    await user.type(screen.getByRole('textbox', { name: 'Conversation name' }), '  Bodies {Enter}')
     expect(await screen.findByRole('link', { name: 'Bodies' })).toBeInTheDocument()
     expect(api.made('PATCH /api/threads/t1')[0].body).toEqual({
       title: 'Bodies',
@@ -811,7 +805,7 @@ describe('Workspace: rail and threads', () => {
     expect(api.made('DELETE /api/threads/t1')).toHaveLength(0)
 
     await user.click(screen.getByRole('button', { name: 'Delete Message bodies' }))
-    await user.click(screen.getByRole('button', { name: 'Delete thread' }))
+    await user.click(screen.getByRole('button', { name: 'Delete conversation' }))
     await waitFor(() => expect(router.state.location.pathname).toBe('/app/p/p1'))
     expect(screen.queryByRole('link', { name: 'Message bodies' })).not.toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -827,7 +821,7 @@ describe('Workspace: rail and threads', () => {
       },
     )
     await user.click(await screen.findByRole('button', { name: 'Delete Message bodies' }))
-    await user.click(screen.getByRole('button', { name: 'Delete thread' }))
+    await user.click(screen.getByRole('button', { name: 'Delete conversation' }))
     const dialog = screen.getByRole('dialog')
     expect(await within(dialog).findByText(detail)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Message bodies' })).toBeInTheDocument()
@@ -841,7 +835,7 @@ describe('Workspace: feedback', () => {
     [route]: (call) => json({ ...(call.body as object), at: '2026-11-20T10:00:00Z' }),
     'DELETE /api/messages/a1/feedback': () => new Response(null, { status: 204 }),
   })
-  const helpful = () => screen.findByRole('group', { name: 'Helpful?' })
+  const helpful = () => screen.findByRole('group', { name: 'Was this helpful?' })
   const button = (group: HTMLElement, name: string) => within(group).getByRole('button', { name })
 
   it('rates yes and takes it back', async () => {
@@ -911,7 +905,7 @@ describe('Workspace: feedback', () => {
       },
     })
     expect(await screen.findByText('Stopped before finishing')).toBeInTheDocument()
-    expect(screen.queryByRole('group', { name: 'Helpful?' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('group', { name: 'Was this helpful?' })).not.toBeInTheDocument()
   })
 })
 
@@ -921,7 +915,7 @@ describe('Workspace: how an answer was found', () => {
   it.each([390, 1100, 1440])('is not shown or asked for at %i px', async (width) => {
     screenWidth(width)
     const { api } = setup('/app/p/p1/t/t1', history())
-    await screen.findByRole('button', { name: 'Exhibit 2' })
+    await screen.findByRole('button', { name: 'Source 2' })
 
     expect(screen.queryByRole('button', { name: /how this was found/i })).not.toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /how this/i })).not.toBeInTheDocument()
@@ -933,11 +927,11 @@ describe('Workspace: between 768 and 1280 px', () => {
   it('keeps the rail and the exhibit sheet on the page', async () => {
     screenWidth(800)
     const { user } = setup('/app/p/p1/t/t1', history())
-    await user.click(await screen.findByRole('button', { name: 'Exhibit 2' }))
+    await user.click(await screen.findByRole('button', { name: 'Source 2' }))
     expect(screen.getByRole('navigation', { name: 'Workspace' })).toBeInTheDocument()
     expect(evidence()).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Threads and sources' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument()
   })
 
   it.each([800, 1100])('opens a long passage at the marked sentence at %i px', async (width) => {
@@ -960,8 +954,8 @@ describe('Workspace: between 768 and 1280 px', () => {
 })
 
 describe('Workspace: on a phone', () => {
-  const menuButton = () => screen.findByRole('button', { name: 'Threads and sources' })
-  const sheet = () => screen.queryByRole('dialog', { name: 'Exhibit' })
+  const menuButton = () => screen.findByRole('button', { name: 'Menu' })
+  const sheet = () => screen.queryByRole('dialog', { name: 'Source' })
 
   it('puts the rail in a drawer, closed at first', async () => {
     screenWidth(390)
@@ -971,7 +965,7 @@ describe('Workspace: on a phone', () => {
     expect(screen.getByText('Test user')).toBeInTheDocument()
 
     await user.click(button)
-    const drawer = screen.getByRole('dialog', { name: 'Threads and sources' })
+    const drawer = screen.getByRole('dialog', { name: 'Menu' })
     expect(within(drawer).getByRole('navigation', { name: 'Workspace' })).toBeInTheDocument()
     expect(within(drawer).getByRole('button', { name: 'Close' })).toHaveFocus()
 
@@ -1004,14 +998,14 @@ describe('Workspace: on a phone', () => {
     await user.click(await menuButton())
     await user.click(await screen.findByRole('button', { name: 'Rename Message bodies' }))
     await user.keyboard('{Escape}')
-    expect(screen.queryByRole('textbox', { name: 'Thread name' })).not.toBeInTheDocument()
-    expect(screen.getByRole('dialog', { name: 'Threads and sources' })).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Conversation name' })).not.toBeInTheDocument()
+    expect(screen.getByRole('dialog', { name: 'Menu' })).toBeInTheDocument()
   })
 
   it('opens no exhibit until one is chosen', async () => {
     screenWidth(390)
     const { api } = setup('/app/p/p1/t/t1', history())
-    expect(await screen.findByRole('button', { name: 'Exhibit 1' })).toHaveAttribute(
+    expect(await screen.findByRole('button', { name: 'Source 1' })).toHaveAttribute(
       'aria-pressed',
       'false',
     )
@@ -1023,12 +1017,12 @@ describe('Workspace: on a phone', () => {
   it('opens a bottom sheet from a marker and gives focus back on Escape', async () => {
     screenWidth(390)
     const { user } = setup('/app/p/p1/t/t1', history())
-    const marker = await screen.findByRole('button', { name: 'Exhibit 2' })
+    const marker = await screen.findByRole('button', { name: 'Source 2' })
     await user.click(marker)
 
     const dialog = sheet()!
     expect(within(dialog).getByRole('tablist')).toHaveAttribute('aria-orientation', 'horizontal')
-    expect(within(dialog).getByRole('tab', { name: 'Exhibit 2' })).toHaveFocus()
+    expect(within(dialog).getByRole('tab', { name: 'Source 2' })).toHaveFocus()
     await waitFor(() => expect(dialog).toHaveTextContent('Stored passage 2.'))
     expect(marker).toHaveAttribute('aria-pressed', 'true')
 
@@ -1045,8 +1039,8 @@ describe('Workspace: on a phone', () => {
   it('opens it from a list row, and Close gives focus back to the row', async () => {
     screenWidth(390)
     const { user } = setup('/app/p/p1/t/t1', history())
-    const list = await screen.findByRole('list', { name: 'Exhibits cited' })
-    const row = within(list).getByRole('button', { name: /Exhibit 1/ })
+    const list = await screen.findByRole('list', { name: 'Sources cited' })
+    const row = within(list).getByRole('button', { name: /Source 1/ })
     // As in Safari, where a click does not focus the button.
     fireEvent.click(row)
     await user.click(within(sheet()!).getByRole('button', { name: 'Close' }))
@@ -1058,7 +1052,7 @@ describe('Workspace: on a phone', () => {
     const screenSize = screenWidth(390)
     const { user } = setup('/app/p/p1/t/t1', history())
     await user.type(await box(), 'half a thought')
-    await user.click(screen.getByRole('button', { name: 'Exhibit 2' }))
+    await user.click(screen.getByRole('button', { name: 'Source 2' }))
     screenSize.resize(1440)
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(screen.getByRole('navigation', { name: 'Workspace' })).toBeInTheDocument()
@@ -1072,12 +1066,31 @@ describe('Workspace: on a phone', () => {
   it('does not bring the sheet back after the browser goes back and forward', async () => {
     screenWidth(390)
     const { user, router } = setup('/app/p/p1/t/t1', history())
-    await user.click(await screen.findByRole('button', { name: 'Exhibit 2' }))
+    await user.click(await screen.findByRole('button', { name: 'Source 2' }))
     await act(() => router.navigate('/app/p/p1/t/t2'))
     expect(sheet()).not.toBeInTheDocument()
     await act(() => router.navigate('/app/p/p1/t/t1'))
-    await screen.findByRole('button', { name: 'Exhibit 2' })
+    await screen.findByRole('button', { name: 'Source 2' })
     expect(sheet()).not.toBeInTheDocument()
   })
 
+})
+
+describe('Workspace: wording', () => {
+  // Every word a reader or a screen reader gets.
+  const words = () =>
+    [
+      window.document.body.textContent,
+      ...[...window.document.querySelectorAll('[aria-label], [title], [placeholder]')].flatMap(
+        (el) => ['aria-label', 'title', 'placeholder'].map((name) => el.getAttribute(name)),
+      ),
+    ].join(' ')
+
+  it.each([390, 1440])('says no "exhibit" or "thread" at %i px', async (width) => {
+    screenWidth(width)
+    const { user } = setup('/app/p/p1/t/t1', history())
+    await user.click(await screen.findByRole('button', { name: 'Source 2' }))
+    await waitFor(() => expect(words()).toContain('Stored passage 2.'))
+    expect(words()).not.toMatch(/exhibit|thread|grounded/i)
+  })
 })

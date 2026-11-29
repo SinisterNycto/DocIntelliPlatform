@@ -12,21 +12,23 @@ function SignedInArea() {
   const [client] = useState(() => createQueryClient(setEnded))
   return (
     <QueryClientProvider client={client}>
-      {ended && (
-        // Above the page, not instead of it: whatever was typed stays.
-        <div className="px-6 pt-4">
-          <Notice
-            tone="error"
-            title="Your session ended"
-            action={
-              <Link to="/sign-in" className="text-blue underline">
-                Sign in again
-              </Link>
-            }
-          />
-        </div>
-      )}
-      <Outlet />
+      <div className="app">
+        {ended && (
+          // Above the page, not instead of it: whatever was typed stays.
+          <div className="bg-page px-4 py-3">
+            <Notice
+              tone="error"
+              title="Your session ended"
+              action={
+                <Link to="/sign-in" className="font-bold text-blue underline">
+                  Sign in again
+                </Link>
+              }
+            />
+          </div>
+        )}
+        <Outlet />
+      </div>
     </QueryClientProvider>
   )
 }

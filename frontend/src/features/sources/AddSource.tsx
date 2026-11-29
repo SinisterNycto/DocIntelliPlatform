@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { FileText, GitBranch, Globe } from 'lucide-react'
 import { useId, useState, type FormEvent, type RefObject } from 'react'
 import { useApi, type Schema } from '@/api/client'
 import { unwrap } from '@/api/errors'
@@ -11,12 +12,12 @@ import { UPLOAD_ACCEPT, uploadProblem } from './upload'
 type SourceType = Schema['SourceOut']['type']
 type Kind = SourceType | 'upload'
 
-const KINDS: [Kind, string][] = [
-  ['url', 'Web page'],
-  ['sitemap', 'Sitemap'],
-  ['git', 'Git repository'],
-  ['upload', 'Upload'],
-]
+const KINDS = [
+  ['url', 'Web page', Globe],
+  ['sitemap', 'Whole site', Globe],
+  ['git', 'Git repository', GitBranch],
+  ['upload', 'Upload a file', FileText],
+] as const
 
 const DEFAULT_SCHEDULE: Record<SourceType, Schedule> = {
   url: 'off',
@@ -24,15 +25,21 @@ const DEFAULT_SCHEDULE: Record<SourceType, Schedule> = {
   git: 'weekly',
 }
 
-const ADDRESS: Record<SourceType, { label: string; hint: string }> = {
-  url: { label: 'Address', hint: 'A web page, PDF, Markdown or text file.' },
+const ADDRESS: Record<SourceType, { label: string; hint: string; placeholder: string }> = {
+  url: {
+    label: 'Address',
+    hint: 'A web page, PDF, Markdown or text file.',
+    placeholder: 'Paste a web address',
+  },
   sitemap: {
     label: 'Address',
     hint: 'A site or its sitemap.xml. Only pages on that host are added.',
+    placeholder: 'Paste the address of the site',
   },
   git: {
     label: 'Repository address',
     hint: 'A public GitHub or GitLab repository, starting with https://',
+    placeholder: 'Paste the address of the repository',
   },
 }
 
@@ -108,6 +115,7 @@ export function AddSource({ projectId, formRef }: AddSourceProps) {
   const api = useApi()
   const client = useQueryClient()
   const titleId = useId()
+  const scheduleId = useId()
   const [kind, setKind] = useState<Kind>('url')
   const [values, setValues] = useState(EMPTY)
   const [schedules, setSchedules] = useState(DEFAULT_SCHEDULE)
@@ -187,25 +195,37 @@ export function AddSource({ projectId, formRef }: AddSourceProps) {
     else add.mutate(sourceBody(kind, values, schedules[kind]))
   }
 
+  // Beside the field it sends.
+  const submitButton = (
+    <Button
+      type="submit"
+      aria-label={kind === 'upload' ? 'Upload file' : 'Add source'}
+      busy={add.isPending}
+      className="shrink-0 px-4.5"
+    >
+      {kind === 'upload' ? 'Upload' : 'Add'}
+    </Button>
+  )
+
   return (
     <form
       ref={formRef}
       aria-labelledby={titleId}
       noValidate
       onSubmit={submit}
-      className="flex flex-col gap-4"
+      className="card flex flex-col gap-3 p-4 sm:p-4.5"
     >
-      <h2 id={titleId} className="text-lg font-semibold">
+      <h2 id={titleId} className="text-base font-extrabold">
         Add a source
       </h2>
 
       <fieldset disabled={add.isPending}>
-        <legend className="mb-1 font-semibold">Type</legend>
-        <div className="grid grid-cols-2 gap-2">
-          {KINDS.map(([value, label]) => (
+        <legend className="sr-only">Type</legend>
+        <div className="flex flex-wrap gap-2">
+          {KINDS.map(([value, label, Icon]) => (
             <label
               key={value}
-              className="flex min-h-10 cursor-pointer items-center gap-2 rounded-md border bg-white px-3 has-checked:border-blue pointer-coarse:min-h-11"
+              className="flex min-h-9 cursor-pointer items-center gap-1.5 rounded-full px-3.5 font-bold shadow-[inset_0_0_0_1px_var(--color-line)] transition-colors duration-150 hover:bg-page has-checked:bg-wash has-checked:text-navy has-checked:shadow-[inset_0_0_0_1.5px_var(--color-blue)] has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-blue pointer-coarse:min-h-11"
             >
               <input
                 type="radio"
@@ -217,7 +237,9 @@ export function AddSource({ projectId, formRef }: AddSourceProps) {
                   setErrors({})
                   add.reset()
                 }}
+                className="sr-only"
               />
+              <Icon aria-hidden="true" className="size-4 shrink-0" />
               {label}
             </label>
           ))}
@@ -229,6 +251,8 @@ export function AddSource({ projectId, formRef }: AddSourceProps) {
           label="File"
           hint="PDF up to 25 MB; Markdown, reStructuredText or plain text up to 5 MB."
           error={errors.file}
+          action={submitButton}
+          bare
         >
           <input
             key={fileKey}
@@ -241,70 +265,90 @@ export function AddSource({ projectId, formRef }: AddSourceProps) {
               setErrors({})
               add.reset()
             }}
-            className="file:mr-3 file:rounded file:border-0 file:bg-tint file:px-3 file:py-1 file:font-semibold file:text-ink"
+            className="file:mr-3 file:rounded-md file:border-0 file:bg-wash file:px-3 file:py-0.5 file:font-bold file:text-navy"
           />
         </Field>
       ) : (
         <>
-          <Field label={ADDRESS[kind].label} hint={ADDRESS[kind].hint} error={errors.url}>
-            <input type="url" required maxLength={2048} {...text('url')} />
+          <Field
+            label={ADDRESS[kind].label}
+            hint={ADDRESS[kind].hint}
+            error={errors.url}
+            action={submitButton}
+            bare
+          >
+            <input
+              type="url"
+              required
+              maxLength={2048}
+              placeholder={ADDRESS[kind].placeholder}
+              {...text('url')}
+            />
           </Field>
 
-          {kind === 'sitemap' && (
-            <>
-              <Field
-                label="Path prefix (optional)"
-                hint="Only pages whose path starts with this, like /docs/"
-                error={errors.pathPrefix}
-              >
-                <input maxLength={200} {...text('pathPrefix')} />
-              </Field>
-              <Field
-                label="Most pages (optional)"
-                hint="A source holds at most 200 documents."
-                error={errors.maxPages}
-              >
-                <input type="number" min={1} max={1000} {...text('maxPages')} />
-              </Field>
-            </>
+          {kind !== 'url' && (
+            <div className="grid items-start gap-3 sm:grid-cols-2">
+              {kind === 'sitemap' && (
+                <>
+                  <Field
+                    label="Path prefix (optional)"
+                    hint="Only pages whose path starts with this, like /docs/"
+                    error={errors.pathPrefix}
+                  >
+                    <input maxLength={200} {...text('pathPrefix')} />
+                  </Field>
+                  <Field
+                    label="Most pages (optional)"
+                    hint="A source holds at most 200 documents."
+                    error={errors.maxPages}
+                  >
+                    <input type="number" min={1} max={1000} {...text('maxPages')} />
+                  </Field>
+                </>
+              )}
+
+              {kind === 'git' && (
+                <>
+                  <Field
+                    label="Branch, tag or commit (optional)"
+                    hint="Left empty: the default branch."
+                    error={errors.ref}
+                  >
+                    <input maxLength={200} {...text('ref')} />
+                  </Field>
+                  <Field
+                    label="Folders or files (optional)"
+                    hint="One per line, like docs. Left empty: the whole repository."
+                    error={errors.paths}
+                  >
+                    <textarea rows={3} {...text('paths')} />
+                  </Field>
+                </>
+              )}
+            </div>
           )}
 
-          {kind === 'git' && (
-            <>
-              <Field
-                label="Branch, tag or commit (optional)"
-                hint="Left empty: the default branch."
-                error={errors.ref}
-              >
-                <input maxLength={200} {...text('ref')} />
-              </Field>
-              <Field
-                label="Folders or files (optional)"
-                hint="One per line, like docs. Left empty: the whole repository."
-                error={errors.paths}
-              >
-                <textarea rows={3} {...text('paths')} />
-              </Field>
-            </>
-          )}
-
-          <Field label="Schedule" hint="How often it is read again.">
+          <div className="flex items-center gap-2">
+            <label htmlFor={scheduleId} className="font-bold">
+              Schedule
+            </label>
             <select
+              id={scheduleId}
               value={schedules[kind]}
               onChange={(event) =>
                 setSchedules({ ...schedules, [kind]: event.target.value as Schedule })
               }
+              className="control w-auto py-1"
             >
               {SCHEDULE_OPTIONS}
             </select>
-          </Field>
+            <span className="text-[0.78rem] text-muted">How often it is read again.</span>
+          </div>
         </>
       )}
 
-      <div>
-        <Button type="submit" busy={add.isPending}>
-          {kind === 'upload' ? 'Upload file' : 'Add source'}
-        </Button>
+      {/* Mounted before anything happens, so what appears in it is announced. */}
+      <div className="-mt-3">
         <Announcement message={message} />
       </div>
     </form>

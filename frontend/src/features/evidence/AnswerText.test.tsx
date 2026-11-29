@@ -21,12 +21,12 @@ function show(content: string, numbers = [1], active: number | null = null) {
   return { ...view, onOpen }
 }
 
-const markers = () => screen.queryAllByRole('button', { name: /^Exhibit / })
+const markers = () => screen.queryAllByRole('button', { name: /^Source / })
 
 describe('AnswerText', () => {
   it('turns only real markers into buttons', async () => {
     const { container, onOpen } = show('x [1] and arr[1] and `y[1]`')
-    const button = screen.getByRole('button', { name: 'Exhibit 1' })
+    const button = screen.getByRole('button', { name: 'Source 1' })
     expect(markers()).toHaveLength(1)
     expect(container).toHaveTextContent('arr[1]')
     expect(container.querySelector('code')).toHaveTextContent('y[1]')
@@ -58,12 +58,12 @@ describe('AnswerText', () => {
     expect(container).toHaveTextContent('Claim [1].')
   })
 
-  it('splits a group into one button per exhibit and keeps unknown numbers', () => {
+  it('splits a group into one button per source and keeps unknown numbers', () => {
     const { container } = show('Claim [1, 2] and [2, 9].', [1, 2])
     expect(markers().map((b) => b.getAttribute('aria-label'))).toEqual([
-      'Exhibit 1',
-      'Exhibit 2',
-      'Exhibit 2',
+      'Source 1',
+      'Source 2',
+      'Source 2',
     ])
     expect(container).toHaveTextContent('[9]')
   })
@@ -86,9 +86,9 @@ describe('AnswerText', () => {
 
   const drawn = () => markers().map((b) => b.textContent)
 
-  it('writes "Exhibit n" for a marker that opens a sentence', () => {
+  it('writes "Source n" for a marker that opens a sentence', () => {
     show('[1] states that it can.\n\nIt is on by default. [2] also `says` so.', [1, 2])
-    expect(drawn()).toEqual(['Exhibit 1', 'Exhibit 2'])
+    expect(drawn()).toEqual(['Source 1', 'Source 2'])
   })
 
   it('keeps the bare number for a marker inside or after a sentence', () => {
@@ -100,16 +100,16 @@ describe('AnswerText', () => {
 
   it('reads past inline code and other markers to see what follows', () => {
     show('[1] `follow_redirects` does it.\n\n[1] [2] say so.\n\n[1].', [1, 2])
-    expect(drawn()).toEqual(['Exhibit 1', 'Exhibit 1', 'Exhibit 2', '1'])
+    expect(drawn()).toEqual(['Source 1', 'Source 1', 'Source 2', '1'])
   })
 
-  it('marks the active exhibit as pressed', () => {
+  it('marks the active source as pressed', () => {
     show('A [1] B [2].', [1, 2], 2)
-    expect(screen.getByRole('button', { name: 'Exhibit 2' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Source 2' })).toHaveAttribute(
       'aria-pressed',
       'true',
     )
-    expect(screen.getByRole('button', { name: 'Exhibit 1' })).toHaveAttribute(
+    expect(screen.getByRole('button', { name: 'Source 1' })).toHaveAttribute(
       'aria-pressed',
       'false',
     )
@@ -123,7 +123,7 @@ describe('AnswerText', () => {
       )
     }
     render(<Harness />)
-    const button = screen.getByRole('button', { name: 'Exhibit 1' })
+    const button = screen.getByRole('button', { name: 'Source 1' })
     await userEvent.click(button)
     expect(button).toHaveAttribute('aria-pressed', 'true')
     expect(button).toHaveFocus()
