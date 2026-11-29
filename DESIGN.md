@@ -191,7 +191,7 @@ Warn and error notices are a 5% wash of the colour with a 40% border and an icon
 **Character:** a sober civic sans for the product, and a book serif that marks where the product stops speaking and the document begins. Both are self-hosted through Fontsource.
 
 ### Hierarchy
-- **Display** (800, `clamp(2.75rem, 5.4vw, 5.5rem)`, 0.98, -0.04em): the landing headline only. The landing's second heading is the same face at up to 3.5rem.
+- **Display** (800, `clamp(2.25rem, 4vw, 3.75rem)`, 1.02, -0.04em): the landing headline only. The landing's second heading is the same face at up to 2.5rem.
 - **Headline** (600, 1.25rem, 1.375): the asked question and app page titles. Standalone public and error pages use 1.5rem for their title.
 - **Title** (600, 1.125rem): section headings, dialog titles, empty states. The wordmark is the same size at 700.
 - **Answer** (400, 1.0625rem, 1.6, at most 68ch): the answer text.

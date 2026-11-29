@@ -54,7 +54,14 @@ function threadPath(root: HTMLElement, n: number) {
   return { d, x: x2, y: y2 }
 }
 
-export function Thread({ children }: { children?: React.ReactNode }) {
+export function Thread({
+  children,
+  after,
+}: {
+  /** Above the question, and below the answer, in the same column. */
+  children?: React.ReactNode
+  after?: React.ReactNode
+}) {
   const [selected, setSelected] = useState(turn.citations[0].n)
   const [picked, setPicked] = useState(false)
   const [still] = useState(reducedMotion)
@@ -98,11 +105,11 @@ export function Thread({ children }: { children?: React.ReactNode }) {
   return (
     <div
       ref={root}
-      className="relative grid gap-10 lg:grid-cols-2 lg:gap-14 xl:grid-cols-[minmax(0,1fr)_34rem] xl:gap-16"
+      className="relative grid gap-10 lg:grid-cols-2 lg:items-center lg:gap-14 xl:grid-cols-[minmax(0,1fr)_30rem] xl:gap-16"
     >
       <section aria-label="Recorded answer" className="min-w-0">
         {children}
-        <p className="mt-8 inline-block rounded-xl rounded-bl-sm bg-white px-4 py-2.5 text-lg font-extrabold text-ink">
+        <p className="mt-8 inline-block rounded-xl rounded-bl-sm bg-white px-4 py-2.5 text-base font-bold text-ink">
           {run.question}
         </p>
         <div className="hero-answer mt-5">
@@ -116,13 +123,14 @@ export function Thread({ children }: { children?: React.ReactNode }) {
         <p className="mt-6 text-sm font-semibold text-white/85">
           Pick a number to read the passage it came from.
         </p>
+        {after}
       </section>
 
       <div className="relative min-w-0 lg:mt-4">
         <section
           ref={sheet}
           aria-label="Evidence"
-          className="hero-page relative flex max-h-[30rem] flex-col rounded-2xl bg-white px-6 py-7 text-ink shadow-2xl lg:h-[40rem] lg:max-h-none lg:-rotate-1 lg:px-11 lg:py-10"
+          className="hero-page relative flex max-h-[30rem] flex-col rounded-2xl bg-white px-6 py-7 text-ink shadow-2xl lg:h-[34rem] lg:max-h-none lg:-rotate-1 lg:px-8 lg:py-7"
         >
           <div className="flex items-start justify-between gap-4">
             <h2 className="min-w-0 text-lg font-extrabold wrap-anywhere">{page.title}</h2>

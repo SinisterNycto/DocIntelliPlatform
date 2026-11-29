@@ -271,8 +271,8 @@
 }
 
 .hero-answer .markdown {
-  max-width: 34ch;
-  font-size: clamp(1.25rem, 2vw, 1.8rem);
+  max-width: 46ch;
+  font-size: clamp(1.0625rem, 1.4vw, 1.3rem);
   font-weight: 500;
   line-height: 1.55;
 }
@@ -294,6 +294,10 @@
 .hero-answer button[data-exhibit][aria-pressed="true"] {
   background: var(--color-highlight);
   color: var(--color-ink);
+}
+
+.hero-page .markdown {
+  font-size: 1rem;
 }
 
 .hero-page .markdown mark {
