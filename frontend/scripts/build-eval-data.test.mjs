@@ -1,6 +1,6 @@
 // The committed src/data/eval.json must be what the script makes from eval/results.
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -45,6 +45,35 @@ describe('eval data', () => {
     expect(result.stderr).toBe('')
     expect(result.status).toBe(0)
   })
+
+  it.each(['dataset_sha256', 'judge_model'])(
+    'refuses to compare v1 and current when their %s differs',
+    (field) => {
+      const dir = mkdtempSync(path.join(tmpdir(), 'eval-data-'))
+      const copy = path.join(dir, 'results')
+      const out = path.join(dir, 'eval.json')
+      try {
+        for (const label of ['v1', 'v2-phase4', 'v2-phase5-retrieval', 'v2-phase5-stream']) {
+          for (const name of ['meta.json', 'summary.json']) {
+            cpSync(path.join(results, label, name), path.join(copy, label, name))
+          }
+        }
+        expect(run('--results', copy, '--out', out).status).toBe(0)
+        rmSync(out)
+
+        const file = path.join(copy, 'v2-phase4', 'meta.json')
+        writeFileSync(file, JSON.stringify({ ...read(file), [field]: 'something-else' }))
+        for (const mode of [[], ['--check']]) {
+          const result = run(...mode, '--results', copy, '--out', out)
+          expect(result.status).toBe(1)
+          expect(result.stderr).toContain(`v1 and v2-phase4 differ in ${field}`)
+        }
+        expect(existsSync(out)).toBe(false)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    },
+  )
 
   it('fails --check when the file differs or is missing, and leaves it alone', () => {
     const dir = mkdtempSync(path.join(tmpdir(), 'eval-data-'))

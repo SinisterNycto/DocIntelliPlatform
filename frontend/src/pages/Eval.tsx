@@ -167,8 +167,12 @@ export default function Eval() {
               {score(retrieval.overall['recall@5'])}, MRR {score(retrieval.overall.mrr)}.
             </li>
             <li>
-              Recall@5 and MRR search with a hand-written, standalone form of each follow-up
-              question, so they leave out the app’s own rewriting of follow-ups.
+              Recall@5 and MRR search with a labelled, standalone form of each follow-up question,
+              so they leave out the app’s own rewriting of follow-ups.
+            </li>
+            <li>
+              The v2 and streaming runs were made before later code review fixes and were not
+              re-run.
             </li>
             <li>
               The v1 and v2 answers come from {current.generator_model}, a hosted model, while the
@@ -240,8 +244,11 @@ export default function Eval() {
             <p>
               A separate run of {stream.items} questions from the company handbook only, sent through
               the app’s own streaming API, written by {stream.generator_model} and judged by{' '}
-              {stream.judge_model}. Here the judge is not the writer. Errors:{' '}
-              {stream.overall.errors}.
+              {stream.judge_model}. Errors: {stream.overall.errors}.
+            </p>
+            <p>
+              A judge other than the writer limits self-preference bias but does not remove it. This
+              run’s labels were not checked by hand either.
             </p>
             <p className="font-semibold">
               The first-token target was missed: 95th percentile{' '}

@@ -86,12 +86,21 @@ describe('eval page', () => {
     expect(page()).toContain('all 75 answerable questions: recall@5 0.967, MRR 0.951')
     expect(page()).toContain('with no answers written or judged')
     // From results.md: retrieval is scored with the labelled standalone question.
+    expect(page()).toContain('a labelled, standalone form of each follow-up question')
     expect(page()).toContain('they leave out the app’s own rewriting of follow-ups')
+    expect(page()).not.toContain('hand-written')
+    expect(page()).toContain(
+      'The v2 and streaming runs were made before later code review fixes and were not re-run.',
+    )
   })
 
   it('shows the streaming run and its missed target', () => {
     expect(page()).toContain('30 questions from the company handbook only')
     expect(page()).toContain('written by llama3.1:8b and judged by gemma-4-26b-a4b-it')
+    expect(page()).toContain(
+      'A judge other than the writer limits self-preference bias but does not remove it.',
+    )
+    expect(page()).toContain('This run’s labels were not checked by hand either.')
     expect(page()).toContain(
       'The first-token target was missed: 95th percentile 12.3 s, target under 6 s.',
     )

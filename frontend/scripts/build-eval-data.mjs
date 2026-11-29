@@ -6,10 +6,19 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseArgs } from 'node:util'
 
-const results = path.join(import.meta.dirname, '../../eval/results')
 const committed = path.join(import.meta.dirname, '../src/data/eval.json')
 
-const read = (label, name) => JSON.parse(readFileSync(path.join(results, label, name), 'utf8'))
+// --results and --out are for the tests.
+const { values } = parseArgs({
+  options: {
+    check: { type: 'boolean' },
+    results: { type: 'string', default: path.join(import.meta.dirname, '../../eval/results') },
+    out: { type: 'string', default: committed },
+  },
+})
+
+const read = (label, name) =>
+  JSON.parse(readFileSync(path.join(values.results, label, name), 'utf8'))
 
 function readRun(label) {
   const meta = read(label, 'meta.json')
@@ -29,6 +38,15 @@ function readRun(label) {
   }
 }
 
+// The page sets these two side by side, so they must share the questions and the judge.
+const [before, after] = ['v1', 'v2-phase4'].map((label) => read(label, 'meta.json'))
+for (const field of ['dataset_sha256', 'judge_model']) {
+  if (before[field] !== after[field]) {
+    console.error(`v1 and v2-phase4 differ in ${field}, so their scores do not compare.`)
+    process.exit(1)
+  }
+}
+
 const data = {
   v1: readRun('v1'),
   // Answers from the phase 4 run; retrieval checked again with the phase 5 code.
@@ -36,10 +54,6 @@ const data = {
   stream: readRun('v2-phase5-stream'),
 }
 const text = `${JSON.stringify(data, null, 2)}\n`
-
-const { values } = parseArgs({
-  options: { check: { type: 'boolean' }, out: { type: 'string', default: committed } },
-})
 
 if (!values.check) {
   mkdirSync(path.dirname(values.out), { recursive: true })
