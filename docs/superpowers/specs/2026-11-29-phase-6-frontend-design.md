@@ -68,7 +68,7 @@ Answer states, each visibly different: grounded; refused ("No exhibit: the docum
 
 ### Sources page
 
-- Add: web page or file URL, sitemap, Git repository, or file upload (PDF, Markdown, reStructuredText, text; 25 MB).
+- Add: web page or file URL, sitemap, Git repository, or file upload (PDF up to 25 MB; Markdown, reStructuredText and text up to 5 MB).
 - Sources: type, schedule, sync status, counts, errors and `sync.error` codes in plain words; sync now, change schedule, delete.
 - Documents: status and progress through `queued → fetching → parsing → embedding → indexing → ready`, error message, delete. Poll while any document or source is unfinished (D10).
 

@@ -38,9 +38,10 @@ function readRun(label) {
   }
 }
 
-// The page sets these two side by side, so they must share the questions and the judge.
+// The page sets these two side by side, so they must share the questions, the judge and the
+// model that wrote the answers.
 const [before, after] = ['v1', 'v2-phase4'].map((label) => read(label, 'meta.json'))
-for (const field of ['dataset_sha256', 'judge_model']) {
+for (const field of ['dataset_sha256', 'judge_model', 'generator_model']) {
   if (before[field] !== after[field]) {
     console.error(`v1 and v2-phase4 differ in ${field}, so their scores do not compare.`)
     process.exit(1)

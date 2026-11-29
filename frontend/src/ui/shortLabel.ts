@@ -13,13 +13,24 @@ function decoded(part: string): string {
   }
 }
 
+// `URL.canParse` would do, but Safari before 17 does not have it.
+function parsed(address: string): URL | null {
+  try {
+    return new URL(address)
+  } catch {
+    return null
+  }
+}
+
 /**
  * A web address by the last part of its path, or by its host when it has none. Anything that
  * is not an http(s) address is returned as it is.
  */
 export function shortLabel(label: string): string {
-  if (!WEB_ADDRESS.test(label) || !URL.canParse(label)) return label
-  const { hostname, pathname } = new URL(label)
+  if (!WEB_ADDRESS.test(label)) return label
+  const url = parsed(label)
+  if (!url) return label
+  const { hostname, pathname } = url
   const host = hostname.replace(/^www\./, '')
   const parts = pathname.split('/').filter(Boolean).map(decoded)
   const last = parts.at(-1)

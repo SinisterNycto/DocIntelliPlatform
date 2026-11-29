@@ -46,7 +46,7 @@ describe('eval data', () => {
     expect(result.status).toBe(0)
   })
 
-  it.each(['dataset_sha256', 'judge_model'])(
+  it.each(['dataset_sha256', 'judge_model', 'generator_model'])(
     'refuses to compare v1 and current when their %s differs',
     (field) => {
       const dir = mkdtempSync(path.join(tmpdir(), 'eval-data-'))

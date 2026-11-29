@@ -41,4 +41,15 @@ describe('shortLabel', () => {
   ])('leaves %j, which is not a web address, as it is', (label) => {
     expect(shortLabel(label)).toBe(label)
   })
+
+  it('works without URL.canParse, which Safari before 17 does not have', () => {
+    const { canParse } = URL
+    URL.canParse = undefined as unknown as typeof URL.canParse
+    try {
+      expect(shortLabel('https://example.com/guide/transports/')).toBe('transports')
+      expect(shortLabel('https://')).toBe('https://')
+    } finally {
+      URL.canParse = canParse
+    }
+  })
 })
