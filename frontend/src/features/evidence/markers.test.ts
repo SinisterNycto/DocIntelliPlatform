@@ -35,6 +35,17 @@ describe('claimBefore', () => {
     expect(claimBefore(answer, 1)).toBe('Create a client first.')
   })
 
+  it('takes the sentence after markers that lead the answer', () => {
+    const answer = '[2], [3]\n\nThe default timeout is 5 seconds. You can disable it.'
+    expect(claimBefore(answer, 2)).toBe('The default timeout is 5 seconds.')
+    expect(claimBefore(answer, 3)).toBe('The default timeout is 5 seconds.')
+  })
+
+  it('is empty for markers with no sentence on either side', () => {
+    expect(claimBefore('[1]', 1)).toBe('')
+    expect(claimBefore('[1], [2].', 2)).toBe('')
+  })
+
   it('reads list items and table rows one at a time', () => {
     expect(claimBefore('- GET is safe [1]\n- POST is not [2]', 2)).toBe('POST is not')
     expect(claimBefore('| a | b |\n| - | - |\n| 204 | no body [1] |', 1)).toBe('204 no body')

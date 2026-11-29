@@ -137,22 +137,38 @@ function proseBlocks(node: Nodes, source: string): ProseBlock[] {
 
 const tidy = (text: string) => text.replace(/\s+/g, ' ').trim()
 
+// Punctuation left between markers ("[2], [3]") is not a sentence.
+const SAYS_SOMETHING = /[\p{L}\p{N}]/u
+
 /**
  * The sentence of `answer` that carries marker `n`, without markers; for a marker that
- * stands alone, the sentence before it. Empty when there is no such marker.
+ * stands alone, the sentence before it, or the one after markers that lead the answer.
+ * Empty when there is no such marker or sentence.
  */
 export function claimBefore(answer: string, n: number): string {
   let previous = ''
+  // The marker was seen, with nothing said before it.
+  let leads = false
   for (const { text, markers } of proseBlocks(answerParser.parse(answer), answer)) {
-    const sentences = sentenceRanges(text)
+    const sentences = sentenceRanges(text).filter((s) =>
+      SAYS_SOMETHING.test(text.slice(s.start, s.end)),
+    )
+    const said = (s: { start: number; end: number }) => tidy(text.slice(s.start, s.end))
+    if (leads) {
+      if (sentences[0]) return said(sentences[0])
+      continue
+    }
     const marker = markers.find((m) => m.numbers.includes(n))
     if (marker) {
       // A marker after the full stop belongs to the sentence it follows.
       const sentence = sentences.findLast((s) => s.start < marker.at) ?? sentences[0]
-      return sentence ? tidy(text.slice(sentence.start, sentence.end)) : previous
+      if (sentence) return said(sentence)
+      if (previous) return previous
+      leads = true
+      continue
     }
     const last = sentences.at(-1)
-    if (last) previous = tidy(text.slice(last.start, last.end))
+    if (last) previous = said(last)
   }
   return ''
 }
