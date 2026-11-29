@@ -11,8 +11,8 @@ const { v1, current, stream } = data
 
 const POINTS = [
   [
-    'Your text stays home',
-    'Document text and titles are kept in a MongoDB that you run. Pinecone gets only vectors and opaque ids, though vectors can partly be turned back into text. The model that reads your passages runs locally unless you configure a hosted one.',
+    'Self-hosted, your text stays home',
+    'When you run DocIntelli yourself, document text and titles stay in your own MongoDB, and the model runs locally unless you configure a hosted one. Pinecone gets only vectors and opaque ids, though vectors can partly be turned back into text. A hosted demo is different: it uses a hosted database and model for public sample documents, so don’t upload private documents to one.',
   ],
   [
     'Cited or refused',
@@ -54,8 +54,8 @@ export default function Landing() {
           </h1>
           <p className="mt-3 max-w-[70ch] text-base">
             DocIntelli reads the web pages, repositories and files you add. It answers from them and
-            shows the passages it used, or says they don’t contain the answer. Open a number to read
-            its passage.
+            shows the passages it used, or says they don’t contain the answer. An answer that does
+            neither is marked “Not cited”. Open a number to read its passage.
           </p>
         </div>
 

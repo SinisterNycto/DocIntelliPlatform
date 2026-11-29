@@ -215,6 +215,8 @@ export function Replay() {
         >
           <Answer
             key={run.id}
+            // It plays by itself, and would otherwise be read out over the page.
+            announce={false}
             question={turn.question}
             state={turn.state}
             content={turn.content}

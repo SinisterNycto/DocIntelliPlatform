@@ -5,7 +5,7 @@ import { useId, type ReactNode } from 'react'
 import type { Schema } from '@/api/client'
 import { AnswerText } from '@/features/evidence/AnswerText'
 import { ExhibitList } from '@/features/evidence/ExhibitList'
-import { exhibitTitle } from '@/features/evidence/exhibitTitle'
+import { exhibitAddress, exhibitTitle } from '@/features/evidence/exhibitTitle'
 import { Button } from '@/ui/Button'
 import { Notice } from '@/ui/Notice'
 import type { AnswerState } from './turn'
@@ -25,6 +25,8 @@ export type AnswerProps = {
   onRetry?: () => void
   /** Shown beside the state line, outside the live region. */
   footer?: ReactNode
+  /** False for an answer that plays by itself: a screen reader is not told about it. */
+  announce?: boolean
 }
 
 function Working({ children }: { children: ReactNode }) {
@@ -42,7 +44,11 @@ function Found({ passages }: { passages: AnswerProps['passagesFound'] }) {
     <>
       <ul aria-label="Passages found" className="mt-2 mb-3 border-t text-sm text-muted">
         {passages.map(({ n, label, page }) => (
-          <li key={n} className="border-b px-2 py-1.5 wrap-anywhere">
+          <li
+            key={n}
+            title={exhibitAddress(label, page)}
+            className="border-b px-2 py-1.5 wrap-anywhere"
+          >
             {exhibitTitle(label, page)}
             {page ? ` · p. ${page}` : null}
           </li>
@@ -74,6 +80,7 @@ export function Answer({
   onOpen,
   onRetry,
   footer,
+  announce = true,
 }: AnswerProps) {
   const id = useId()
   const running = state === 'waiting' || state === 'streaming'
@@ -97,7 +104,7 @@ export function Answer({
       )}
       {/* Not inside the busy region below, which may hold back what it announces until the
           answer ends. Mounted empty: only changes inside a live region are announced. */}
-      <div role="status">
+      <div role={announce ? 'status' : undefined}>
         {found > 0 && (
           <p className="font-semibold">
             Found {found} {found === 1 ? 'passage' : 'passages'}
@@ -105,7 +112,7 @@ export function Answer({
         )}
       </div>
       {/* Mounted from the first moment, for the same reason. */}
-      <div aria-live="polite" aria-busy={running}>
+      <div aria-live={announce ? 'polite' : undefined} aria-busy={announce ? running : undefined}>
         {state === 'waiting' && <Found passages={passagesFound} />}
         {content && (
           <AnswerText content={content} citations={citations} active={active} onOpen={onOpen} />

@@ -114,6 +114,27 @@ describe('the replay', () => {
     expect(screen.queryByRole('button', { name: 'Play again' })).not.toBeInTheDocument()
   })
 
+  it('announces nothing, playing by itself or by request', () => {
+    open()
+    const live = () => replay().querySelector('[aria-live], [role="status"], [role="alert"]')
+
+    for (const wait of [600, 600, 500, 10_000]) {
+      advance(wait)
+      expect(live()).toBeNull()
+    }
+    press('A refusal')
+    advance(600)
+    expect(live()).toBeNull()
+  })
+
+  it('names the pages by the end of their address', () => {
+    open()
+    skip()
+
+    expect(replay()).toHaveTextContent('quickstart.md')
+    expect(replay()).not.toHaveTextContent('raw.githubusercontent.com')
+  })
+
   it('opens the exhibit of a clicked marker, with its closest sentence marked', () => {
     open()
     skip()
@@ -238,7 +259,22 @@ describe('the page', () => {
       within(points)
         .getAllByRole('term')
         .map((term) => term.textContent),
-    ).toEqual(['Your text stays home', 'Cited or refused', 'Measured'])
+    ).toEqual(['Self-hosted, your text stays home', 'Cited or refused', 'Measured'])
+  })
+
+  it('claims privacy only for running it yourself, and warns about a hosted demo', () => {
+    const points = screen.getByRole('region', { name: 'How it behaves' })
+    const [privacy] = within(points).getAllByRole('definition')
+    expect(privacy).toHaveTextContent('When you run DocIntelli yourself')
+    expect(privacy).toHaveTextContent('A hosted demo is different')
+    expect(privacy).toHaveTextContent('don’t upload private documents')
+    expect(privacy).toHaveTextContent('vectors can partly be turned back into text')
+  })
+
+  it('names the third outcome beside the headline', () => {
+    const intro = screen.getByRole('heading', { level: 1 }).parentElement!
+    expect(intro).toHaveTextContent('says they don’t contain the answer')
+    expect(intro).toHaveTextContent('does neither is marked “Not cited”')
   })
 
   it('links to the evaluation, to GitHub, and to sign-in exactly once', () => {

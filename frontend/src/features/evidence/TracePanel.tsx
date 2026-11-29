@@ -1,6 +1,7 @@
 // How one answer was found, from props alone: no API, no Clerk. The public replay on the
 // landing page renders it too.
 import type { Schema } from '@/api/client'
+import { shortLabel } from '@/ui/shortLabel'
 import { Skeleton } from '@/ui/Skeleton'
 
 type Trace = Schema['TraceOut']
@@ -32,9 +33,6 @@ function duration(ms: number): string {
 const value = (n: number | null | undefined, digits = 0) => (n == null ? '–' : n.toFixed(digits))
 
 const count = (n: number | null | undefined) => (n == null ? '–' : n.toLocaleString('en-US'))
-
-// A web page's label is its address; the scheme only takes room in a narrow column.
-const short = (label: string) => label.replace(/^https?:\/\/(www\.)?/i, '')
 
 const COLUMNS: [string, (c: Candidate) => string][] = [
   ['Dense', (c) => value(c.dense_rank)],
@@ -81,7 +79,7 @@ function Candidates({ candidates }: { candidates: Candidate[] }) {
                         title={candidate.label ?? undefined}
                         className={used ? 'font-semibold' : 'text-muted'}
                       >
-                        {candidate.label ? short(candidate.label) : 'Removed document'}
+                        {candidate.label ? shortLabel(candidate.label) : 'Removed document'}
                       </span>
                       {used && (
                         <span className="ml-1.5 inline-block rounded-sm bg-mark px-1 text-xs">

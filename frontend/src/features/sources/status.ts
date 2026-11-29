@@ -1,5 +1,6 @@
 // What a source or document is doing, in words. The workspace rail uses these too.
 import type { Schema } from '@/api/client'
+import { shortLabel } from '@/ui/shortLabel'
 
 type Source = Schema['SourceOut']
 type Doc = Schema['DocumentOut']
@@ -60,8 +61,19 @@ export function syncErrorText(code: string, message: string): string {
   return Object.hasOwn(SYNC_ERRORS, code) ? SYNC_ERRORS[code] : message
 }
 
-/** A short name for a source: its address, with the ref of a Git source that names one. */
+/** A source's name: its address, with the ref of a Git source that names one. */
 export function sourceName({ config }: Source): string {
   const address = config.url.replace(/^https?:\/\//i, '').replace(/\/$/, '')
   return config.type === 'git' && config.ref !== 'HEAD' ? `${address}@${config.ref}` : address
+}
+
+/**
+ * What a list shows for a source, with the `title` that keeps the whole address. A single page
+ * is known by the end of its address; a sitemap or a repository keeps its host.
+ */
+export function listedSource(source: Source): { name: string; title: string | undefined } {
+  const name = sourceName(source)
+  const { type, url } = source.config
+  const short = type === 'url' ? shortLabel(url) : url
+  return short === url ? { name, title: undefined } : { name: short, title: url }
 }

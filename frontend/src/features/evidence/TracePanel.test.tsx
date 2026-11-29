@@ -44,11 +44,11 @@ describe('TracePanel', () => {
     expect(within(rows()[0]).getByRole('rowheader')).toHaveTextContent('Removed document')
   })
 
-  it('drops the scheme from a web address, keeping the whole of it on hover', () => {
+  it('names a web page by the end of its address, keeping the whole of it on hover', () => {
     const [first] = trace().candidates
     const label = 'https://www.example.com/guide/transports/'
     render(<TracePanel trace={trace({ candidates: [{ ...first, label }] })} status="ready" />)
-    expect(screen.getByText('example.com/guide/transports/')).toHaveAttribute('title', label)
+    expect(screen.getByText('transports')).toHaveAttribute('title', label)
   })
 
   const times = () =>

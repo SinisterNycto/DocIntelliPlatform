@@ -37,6 +37,16 @@ describe('ExhibitSheet', () => {
     expect(screen.getByText(/15 Status Codes › 15\.3 Successful 2xx/)).toHaveTextContent('p. 151')
   })
 
+  it('names a web page by the end of its address, with the whole of it kept', () => {
+    const label = 'https://example.com/docs/compatibility.md'
+    show({ exhibit: { ...exhibit, label, url: label, page: null } })
+    expect(
+      screen.getByRole('heading', { name: 'Exhibit 1 · compatibility.md' }),
+    ).toBeInTheDocument()
+    expect(screen.getByText('compatibility.md', { exact: false })).toHaveAttribute('title', label)
+    expect(screen.getByRole('link', { name: 'Open original' })).toHaveAttribute('href', label)
+  })
+
   it('marks the closest matching sentence and says so', () => {
     const { container } = show()
     expect(container.querySelector('mark')).toHaveTextContent(

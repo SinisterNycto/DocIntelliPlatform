@@ -12,7 +12,7 @@ import { formatDateTime } from '@/ui/formatDate'
 import { LoadFailure, LoadingRows, StaleNote } from '@/ui/ListState'
 import { useConfirmDelete } from '@/ui/useConfirmDelete'
 import { SCHEDULE_OPTIONS, type Schedule } from './schedule'
-import { sourceName, syncErrorText, syncStatusText } from './status'
+import { listedSource, sourceName, syncErrorText, syncStatusText } from './status'
 
 type Source = Schema['SourceOut']
 
@@ -48,7 +48,9 @@ function SourceRow({ source, onDelete }: { source: Source; onDelete: () => void 
   const api = useApi()
   const client = useQueryClient()
   const nameId = useId()
+  // Actions and their results name the whole address: two pages can end alike.
   const name = sourceName(source)
+  const listed = listedSource(source)
   const params = { path: { source_id: source.id } }
   const { sync } = source
   const syncing = sync.status === 'queued' || sync.status === 'running'
@@ -90,8 +92,8 @@ function SourceRow({ source, onDelete }: { source: Source; onDelete: () => void 
   return (
     <li aria-labelledby={nameId} className="border-b py-4">
       <div className="flex items-baseline justify-between gap-4">
-        <p id={nameId} className="min-w-0 font-semibold wrap-anywhere">
-          {name}
+        <p id={nameId} title={listed.title} className="min-w-0 font-semibold wrap-anywhere">
+          {listed.name}
         </p>
         <p className={cn('shrink-0 text-sm font-semibold', failed && 'text-danger')}>
           {syncStatusText(source)}

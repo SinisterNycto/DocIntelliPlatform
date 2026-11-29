@@ -5,7 +5,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import type { Schema } from '@/api/client'
 import { useProjects } from '@/api/queries'
 import { AccountButton } from '@/auth/provider'
-import { sourceName, statusText, syncStatusText } from '@/features/sources/status'
+import { listedSource, statusText, syncStatusText } from '@/features/sources/status'
 import { Button } from '@/ui/Button'
 import { cn } from '@/ui/cn'
 import { ThreadList } from './ThreadList'
@@ -32,7 +32,7 @@ function rows(sources: Source[], documents: Doc[]) {
   return [
     ...sources.map((source) => ({
       id: source.id,
-      name: sourceName(source),
+      ...listedSource(source),
       kind: `${TYPE[source.type]} · ${source.documents.total} ${source.documents.total === 1 ? 'document' : 'documents'}`,
       state: sourceState(source),
     })),
@@ -42,6 +42,7 @@ function rows(sources: Source[], documents: Doc[]) {
       .map((doc) => ({
         id: doc.id,
         name: doc.title || doc.filename,
+        title: undefined,
         kind: 'Upload',
         state: statusText(doc),
       })),
@@ -127,7 +128,7 @@ export function Rail({
                   key={row.id}
                   className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 border-b py-2"
                 >
-                  <span className="truncate font-semibold" title={row.name}>
+                  <span className="truncate font-semibold" title={row.title ?? row.name}>
                     {row.name}
                   </span>
                   <span className="row-span-2 self-center text-xs">{row.state}</span>

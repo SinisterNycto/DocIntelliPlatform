@@ -117,7 +117,7 @@ describe('source list', () => {
 
   it.each(['queued', 'running'] as const)('disables "Sync now" while %s', async (status) => {
     setup({ sources: [source({ sync: { status } })] })
-    const item = await row('example.com/guide')
+    const item = await row('guide')
     expect(within(item).getByRole('button', { name: /Sync now/ })).toBeDisabled()
   })
 
@@ -128,7 +128,7 @@ describe('source list', () => {
       data.sources = [running]
       return json(running, 202)
     }
-    const item = await row('example.com/guide')
+    const item = await row('guide')
     await user.click(within(item).getByRole('button', { name: /Sync now/ }))
     await waitFor(() =>
       expect(within(item).getByRole('button', { name: /Sync now/ })).toBeDisabled(),
@@ -142,7 +142,7 @@ describe('source list', () => {
       { sources: [source()] },
       { 'POST /api/sources/s1/sync': () => json({ detail: 'a sync is already running' }, 409) },
     )
-    const item = await row('example.com/guide')
+    const item = await row('guide')
     await user.click(within(item).getByRole('button', { name: /Sync now/ }))
     expect(await screen.findByText('a sync is already running')).toBeInTheDocument()
     expect(screen.getByText('a sync is already running').closest('[role="alert"]')).not.toBeNull()
@@ -157,7 +157,7 @@ describe('source list', () => {
     const item = await row('other.example')
     await user.click(within(item).getByRole('button', { name: /Sync now/ }))
     expect(await within(item).findByText('a sync is already running')).toBeInTheDocument()
-    expect(await row('example.com/guide')).not.toHaveTextContent('a sync is already running')
+    expect(await row('guide')).not.toHaveTextContent('a sync is already running')
   })
 
   it('keeps focus on the schedule while it is being saved', async () => {
@@ -165,7 +165,7 @@ describe('source list', () => {
       { sources: [source()] },
       { 'PATCH /api/sources/s1': () => new Promise<Response>(() => {}) },
     )
-    const select = within(await row('example.com/guide')).getByRole('combobox')
+    const select = within(await row('guide')).getByRole('combobox')
     await user.selectOptions(select, 'weekly')
     expect(select).toHaveValue('weekly')
     expect(select).toBeEnabled()
@@ -179,10 +179,17 @@ describe('source list', () => {
       data.sources = [daily]
       return json(daily)
     }
-    const item = await row('example.com/guide')
+    const item = await row('guide')
     await user.selectOptions(within(item).getByRole('combobox'), 'daily')
     await waitFor(() => expect(within(item).getByRole('combobox')).toHaveValue('daily'))
     expect(api.made('PATCH /api/sources/s1').map((c) => c.body)).toEqual([{ schedule: 'daily' }])
+  })
+
+  it('names a web page by the end of its address, and its actions by all of it', async () => {
+    setup({ sources: [source()] })
+    const item = await row('guide')
+    expect(within(item).getByText('guide')).toHaveAttribute('title', 'https://example.com/guide')
+    expect(within(item).getByRole('button', { name: 'Delete example.com/guide' })).toBeEnabled()
   })
 
   it('confirms a delete, saying the documents go too', async () => {
@@ -237,6 +244,16 @@ describe('document list', () => {
       'https://example.com/a',
     )
     expect(screen.queryByRole('link', { name: 'B' })).not.toBeInTheDocument()
+  })
+
+  it('names an untitled web page by the end of its address', async () => {
+    const address = 'https://example.com/docs/compatibility.md'
+    setup({ documents: [document({ kind: 'url', filename: address, url: address })] })
+    const link = await screen.findByRole('link', { name: 'compatibility.md' })
+    expect(link).toHaveAttribute('href', address)
+    expect(link).toHaveAttribute('title', address)
+    // Two pages can end alike: the delete button and its question keep the whole address.
+    expect(screen.getByRole('button', { name: `Delete ${address}` })).toBeEnabled()
   })
 
   it('deletes a document after confirming', async () => {

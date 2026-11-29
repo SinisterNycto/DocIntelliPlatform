@@ -34,6 +34,39 @@ function show(props: Partial<AnswerProps> = {}) {
 }
 
 describe('Answer', () => {
+  it('names a found web page by the end of its address, with the whole of it on hover', () => {
+    const label = 'https://example.com/docs/compatibility.md'
+    show({
+      state: 'waiting',
+      content: '',
+      citations: [],
+      passagesFound: [{ n: 1, label, page: null }],
+    })
+    const found = screen.getByRole('list', { name: 'Passages found' })
+    expect(within(found).getByText('compatibility.md')).toHaveAttribute('title', label)
+    expect(found).not.toHaveTextContent('https://')
+  })
+
+  // The landing page's replay plays by itself: it must not talk over the page.
+  it.each(['waiting', 'streaming', 'grounded', 'refused', 'uncited', 'error'] as const)(
+    'announces nothing when told not to, while %s',
+    (state) => {
+      const { container } = show({
+        announce: false,
+        state,
+        content: state === 'waiting' ? '' : 'A 204 response has none.',
+        passagesFound: [passage(1)],
+        error: { message: 'model down' },
+      })
+      expect(
+        container.querySelector('[aria-live], [aria-busy], [role="status"], [role="alert"]'),
+      ).toBeNull()
+      expect(container).toHaveTextContent(
+        state === 'waiting' ? 'Found 1 passage' : 'A 204 response has none.',
+      )
+    },
+  )
+
   it('shows the question, the answer and its exhibits', async () => {
     const onOpen = vi.fn()
     show({ onOpen })

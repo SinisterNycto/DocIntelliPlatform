@@ -9,6 +9,7 @@ import { cn } from '@/ui/cn'
 import { ConfirmDialog } from '@/ui/ConfirmDialog'
 import { EmptyState } from '@/ui/EmptyState'
 import { LoadFailure, LoadingRows, StaleNote } from '@/ui/ListState'
+import { shortLabel, wholeLabel } from '@/ui/shortLabel'
 import { useConfirmDelete } from '@/ui/useConfirmDelete'
 import { statusText } from './status'
 
@@ -26,11 +27,17 @@ function DocumentRow({ doc, onDelete }: { doc: Doc; onDelete: () => void }) {
     <tr className="border-b align-top">
       <td className="py-2.5 pr-3 wrap-anywhere">
         {url ? (
-          <a href={url} target="_blank" rel="noreferrer noopener" className="text-blue underline">
-            {name}
+          <a
+            href={url}
+            title={wholeLabel(name)}
+            target="_blank"
+            rel="noreferrer noopener"
+            className="text-blue underline"
+          >
+            {shortLabel(name)}
           </a>
         ) : (
-          name
+          <span title={wholeLabel(name)}>{shortLabel(name)}</span>
         )}
         <span className="block text-xs text-muted">{KIND[doc.kind]}</span>
       </td>
@@ -121,7 +128,10 @@ export function DocumentTable({ projectId, query }: DocumentTableProps) {
                   <th scope="col" className="py-2 pr-3 font-semibold">
                     Status
                   </th>
-                  <th scope="col" className="hidden py-2 pr-3 text-right font-semibold sm:table-cell">
+                  <th
+                    scope="col"
+                    className="hidden py-2 pr-3 text-right font-semibold sm:table-cell"
+                  >
                     Passages
                   </th>
                   <th scope="col">

@@ -15,8 +15,15 @@ describe('ExhibitList', () => {
     const rows = screen.getAllByRole('button')
     expect(rows[0]).toHaveTextContent(/Exhibit 2.*rfc9110\.pdf.*p\. 151/)
     expect(rows[0]).not.toHaveTextContent('(page 151)')
-    expect(rows[1]).toHaveTextContent(/Exhibit 1.*https:\/\/example\.com\/guide/)
+    expect(rows[1]).toHaveTextContent(/Exhibit 1.*guide/)
+    expect(rows[1]).not.toHaveTextContent('https://')
     expect(rows[1]).not.toHaveTextContent('p.')
+  })
+
+  it('keeps the whole of a shortened web address on hover', () => {
+    render(<ExhibitList citations={citations} active={null} onOpen={() => {}} />)
+    expect(screen.getByText('guide')).toHaveAttribute('title', 'https://example.com/guide')
+    expect(screen.getByText(/rfc9110\.pdf/)).not.toHaveAttribute('title')
   })
 
   it('opens an exhibit and shows which is active', async () => {

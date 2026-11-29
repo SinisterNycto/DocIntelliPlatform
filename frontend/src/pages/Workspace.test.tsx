@@ -685,6 +685,15 @@ describe('Workspace: history and exhibits', () => {
 })
 
 describe('Workspace: rail and threads', () => {
+  it('names a web page source by the end of its address, with the whole of it on hover', async () => {
+    setup('/app/p/p1', { sources: [source()] })
+    const list = await screen.findByRole('list', { name: 'Sources' })
+    expect(await within(list).findByText('guide')).toHaveAttribute(
+      'title',
+      'https://example.com/guide',
+    )
+  })
+
   it('lists sources and uploads with their state, and links to Sources', async () => {
     setup('/app/p/p1', {
       sources: [source({ sync: { status: 'running' } })],
@@ -694,7 +703,7 @@ describe('Workspace: rail and threads', () => {
       ],
     })
     const list = await screen.findByRole('list', { name: 'Sources' })
-    await waitFor(() => expect(list).toHaveTextContent('example.com/guide'))
+    await waitFor(() => expect(list).toHaveTextContent('guide'))
     expect(list).toHaveTextContent('Syncing')
     await waitFor(() => expect(list).toHaveTextContent('handbook.md'))
     expect(list).toHaveTextContent('Embedding 14 of 22')

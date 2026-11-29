@@ -13,7 +13,7 @@ import { cn } from '@/ui/cn'
 import { Notice } from '@/ui/Notice'
 import { Skeleton } from '@/ui/Skeleton'
 import { closestSentence } from './closestSentence'
-import { exhibitTitle } from './exhibitTitle'
+import { exhibitAddress, exhibitTitle } from './exhibitTitle'
 import { Passage } from './Passage'
 
 export type Exhibit = {
@@ -189,7 +189,10 @@ export function ExhibitSheet({
             top && 'sticky top-0 z-10 bg-white pt-4',
           )}
         >
-          <h2 className="min-w-0 flex-1 font-semibold wrap-anywhere">
+          <h2
+            title={shown ? exhibitAddress(shown.label, shown.page) : undefined}
+            className="min-w-0 flex-1 font-semibold wrap-anywhere"
+          >
             Exhibit {selected}
             {shown && ` · ${exhibitTitle(shown.label, shown.page)}`}
           </h2>

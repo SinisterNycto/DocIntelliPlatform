@@ -1,5 +1,5 @@
 import type { Schema } from '@/api/client'
-import { exhibitTitle } from './exhibitTitle'
+import { exhibitAddress, exhibitTitle } from './exhibitTitle'
 
 export type ExhibitListProps = {
   citations: Schema['CitationOut'][]
@@ -21,7 +21,7 @@ export function ExhibitList({ citations, active, onOpen }: ExhibitListProps) {
             className="grid min-h-10 w-full grid-cols-[5.5rem_minmax(0,1fr)] items-baseline gap-x-2 px-2 py-2 text-left transition-colors duration-150 hover:bg-tint aria-pressed:bg-tint pointer-coarse:min-h-11"
           >
             <span className="font-bold text-blue">Exhibit {n}</span>
-            <span className="wrap-anywhere">
+            <span className="wrap-anywhere" title={exhibitAddress(label, page)}>
               {exhibitTitle(label, page)}
               {page ? ` · p. ${page}` : null}
             </span>
