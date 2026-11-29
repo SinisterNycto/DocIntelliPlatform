@@ -17,9 +17,10 @@ export type DrawerProps = {
 }
 
 const sides = {
-  left: 'drawer-left inset-y-0 left-0 h-dvh max-h-none w-[min(19rem,calc(100vw-3rem))] border-r',
+  // The side rail, so it is the rail's blue.
+  left: 'drawer-left inset-y-0 left-0 h-dvh max-h-none w-[min(17rem,calc(100vw-3rem))] bg-blue text-white',
   bottom:
-    'drawer-bottom inset-x-0 bottom-0 mt-auto max-h-[85dvh] w-full rounded-t-lg border-t shadow-xl',
+    'drawer-bottom inset-x-0 bottom-0 mt-auto max-h-[85dvh] w-full rounded-t-2xl bg-white text-ink shadow-page',
 }
 
 /** A modal on one edge of a small screen. A tap outside closes it. */
@@ -56,7 +57,7 @@ export function Drawer({
       // The content fills the dialog, so a click on the dialog itself is on the backdrop.
       onClick={(event) => event.target === event.currentTarget && onClose()}
       className={cn(
-        'fixed m-0 max-w-none overflow-hidden bg-tint p-0 text-ink open:flex open:flex-col backdrop:bg-ink/40',
+        'fixed m-0 max-w-none overflow-hidden p-0 open:flex open:flex-col backdrop:bg-ink/50',
         sides[side],
       )}
     >

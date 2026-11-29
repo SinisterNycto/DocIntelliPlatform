@@ -4,10 +4,15 @@ import { cn } from './cn'
 
 const variants = {
   primary: 'bg-blue text-white enabled:hover:brightness-90 enabled:active:brightness-75',
-  secondary: 'border-line bg-white text-ink enabled:hover:bg-tint enabled:active:bg-line',
+  secondary: 'border-line bg-white text-ink enabled:hover:bg-page enabled:active:bg-faint',
   quiet: 'text-blue enabled:hover:bg-ink/5 enabled:active:bg-ink/10',
   danger: 'bg-danger text-white enabled:hover:brightness-90 enabled:active:brightness-75',
 }
+
+/** The shape of a button, for a link that is drawn as one too. */
+// oxlint-disable-next-line react/only-export-components
+export const buttonShape =
+  'relative inline-flex min-h-10 items-center justify-center gap-2 rounded-[10px] border border-transparent px-4 py-1.5 font-bold whitespace-nowrap transition-[background-color,filter] duration-150 pointer-coarse:min-h-11'
 
 export type ButtonProps = ComponentPropsWithRef<'button'> & {
   variant?: keyof typeof variants
@@ -33,7 +38,7 @@ export function Button({
       aria-busy={busy || undefined}
       onClick={busy ? (event) => event.preventDefault() : onClick}
       className={cn(
-        'relative inline-flex min-h-10 items-center justify-center rounded-md border border-transparent px-4 py-1.5 font-semibold transition-[background-color,filter] duration-150 pointer-coarse:min-h-11',
+        buttonShape,
         variants[variant],
         busy ? 'cursor-progress' : 'disabled:cursor-not-allowed disabled:opacity-50',
         className,

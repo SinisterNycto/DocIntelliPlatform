@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* "Exhibit File": light only, one blue. These are the only colours; Tailwind's
+/* Light only, one blue, one highlighter. These are the only colours; Tailwind's
    default palette is cleared so nothing else can slip in. */
 @theme {
   --color-*: initial;
@@ -11,10 +11,30 @@
   --color-tint: #eef1f7;
   --color-blue: #1b4fd8;
   --color-mark: #dbe6ff;
-  /* The landing page's highlighter, on the quoted passage and the thread. */
+  /* The highlighter: the marked sentence everywhere, and the landing page's thread. */
   --color-highlight: #ffe27a;
   --color-danger: #b42318;
   --color-warn: #8a5300;
+  /* The app: the pale ground behind the cards, rules inside a card, and the blue family. */
+  --color-page: #f4f6fc;
+  --color-faint: #e9edf6;
+  --color-wash: #e3eaff;
+  --color-chip: #eef2ff;
+  --color-stack: #cbd8ff;
+  --color-navy: #12307f;
+  /* Secondary text on solid blue (4.98:1). On a white-tinted row, use white. */
+  --color-pale: #d5deff;
+  /* Status, always beside a word. */
+  --color-ok: #0c6b47;
+  --color-ok-wash: #e3f6ec;
+  --color-busy: #7a5600;
+  --color-busy-wash: #fff4c9;
+  --color-danger-wash: #fbeceb;
+  --color-warn-wash: #f8f1e5;
+
+  /* A white page floating over the ground, and the composer above the thread. */
+  --shadow-page: 0 24px 48px -22px rgb(9 25 90 / 0.38), 0 0 0 1px rgb(19 26 43 / 0.06);
+  --shadow-float: 0 10px 30px -14px rgb(9 25 90 / 0.35);
 
   /* Public Sans for the interface; Source Serif 4 only for quoted source text. */
   --font-sans: "Public Sans Variable", ui-sans-serif, system-ui, sans-serif;
@@ -84,13 +104,40 @@
 }
 
 @layer components {
+  /* Everything behind sign-in, and the plain pages: smaller than the public page. */
+  .app {
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+
+  /* A card on the pale ground. */
+  .card {
+    border-radius: 1rem;
+    background: var(--color-white);
+    box-shadow: var(--shadow-page);
+  }
+
+  /* A source's number where it is listed. */
+  .number {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    min-width: 1.1875rem;
+    height: 1.1875rem;
+    border-radius: 5px;
+    background: var(--color-wash);
+    color: var(--color-blue);
+    font-size: 0.6875rem;
+    font-weight: 800;
+  }
+
   /* Text inputs, selects and textareas; Field adds this to its control. The
      border is darker than --color-line so the box reaches 3:1. */
   .control {
     width: 100%;
     min-height: 2.5rem;
     border: 1px solid color-mix(in srgb, var(--color-muted) 75%, white);
-    border-radius: var(--radius-md);
+    border-radius: 10px;
     background: var(--color-white);
     padding: 0.5rem 0.75rem;
     color: var(--color-ink);
@@ -245,10 +292,30 @@
 
   /* The closest matching sentence. */
   .markdown mark {
-    background: var(--color-mark);
-    box-shadow: inset 0 -2px var(--color-blue);
+    background: var(--color-highlight);
     color: inherit;
     box-decoration-break: clone;
+  }
+
+  /* A code name inside the marked sentence reads as part of it: same font, no box. */
+  .markdown mark code {
+    background: transparent;
+    padding: 0;
+    font-family: inherit;
+    font-size: inherit;
+  }
+
+  /* No side padding: one sentence can be several marks, around code or emphasis. */
+  .app .markdown mark {
+    padding-block: 1px;
+  }
+
+  /* Code on the passage page wraps, so that none of it is out of sight. */
+  .app .passage pre {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    font-size: 0.75rem;
+    line-height: 1.6;
   }
 
 }
@@ -265,10 +332,16 @@
   }
 }
 
-/* The landing page. Unlayered, so these beat the utilities of the components it reuses. */
+/* On solid blue the focus ring is white; on a white box inside it, blue again. */
 .on-blue :focus-visible {
   outline-color: var(--color-white);
 }
+
+.on-blue :is(.on-white, dialog) :focus-visible {
+  outline-color: var(--color-blue);
+}
+
+/* The landing page. Unlayered, so these beat the utilities of the components it reuses. */
 
 .hero-answer .markdown {
   max-width: 46ch;
@@ -287,8 +360,10 @@
   margin: 0 0.18em;
   border: 0;
   background: var(--color-white);
+  border-radius: 3px;
   color: var(--color-blue);
   font-size: 0.62em;
+  font-weight: 700;
 }
 
 .hero-answer button[data-exhibit][aria-pressed="true"] {
@@ -304,17 +379,8 @@
   border: 0;
   background: linear-gradient(var(--color-highlight), var(--color-highlight)) 0 0 / 100% 100%
     no-repeat;
-  box-shadow: none;
   text-decoration: none;
   animation: sweep 0.9s 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-/* A code name inside the marked sentence reads as part of it: same font, no box. */
-.hero-page .markdown mark code {
-  background: transparent;
-  padding: 0;
-  font-family: inherit;
-  font-size: inherit;
 }
 
 .thread path {
