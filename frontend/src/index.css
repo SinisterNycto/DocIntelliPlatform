@@ -305,6 +305,12 @@
   animation: sweep 0.9s 0.2s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+/* A code name inside the marked sentence is highlighted with it, not boxed in grey. */
+.hero-page .markdown mark code {
+  background: transparent;
+  padding: 0;
+}
+
 .thread path {
   fill: none;
   stroke: var(--color-highlight);
