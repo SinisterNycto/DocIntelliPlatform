@@ -4,7 +4,6 @@ import { useId, type ReactNode } from 'react'
 import type { Schema } from '@/api/client'
 import { AnswerText } from '@/features/evidence/AnswerText'
 import { ExhibitList } from '@/features/evidence/ExhibitList'
-import { exhibitAddress, exhibitTitle } from '@/features/evidence/exhibitTitle'
 import { Button } from '@/ui/Button'
 import { Notice } from '@/ui/Notice'
 import type { AnswerState } from './turn'
@@ -15,7 +14,7 @@ export type AnswerProps = {
   state: AnswerState
   content: string
   citations: Schema['CitationOut'][]
-  /** What retrieval returned, shown until the first words arrive; then for their sections. */
+  /** What retrieval returned: tells searching from writing, and names the cited sections. */
   passagesFound: (Pick<Schema['PassageOut'], 'n' | 'label' | 'page'> &
     Partial<Pick<Schema['PassageOut'], 'chunk_id' | 'heading_path'>>)[]
   error: { message: string } | null
@@ -33,26 +32,6 @@ function Working({ children }: { children: ReactNode }) {
       <LoaderCircle aria-hidden="true" className="size-4 shrink-0 animate-spin" />
       {children}
     </p>
-  )
-}
-
-function Found({ passages }: { passages: AnswerProps['passagesFound'] }) {
-  if (passages.length === 0) return <Working>Searching your documents</Working>
-  return (
-    <>
-      <ul
-        aria-label="Passages found"
-        className="mt-2 mb-3 divide-y divide-faint rounded-xl bg-page px-3 text-[0.78rem] text-muted"
-      >
-        {passages.map(({ n, label, page }) => (
-          <li key={n} title={exhibitAddress(label, page)} className="py-1.5 wrap-anywhere">
-            {exhibitTitle(label, page)}
-            {page ? ` · p. ${page}` : null}
-          </li>
-        ))}
-      </ul>
-      <Working>Writing the answer</Working>
-    </>
   )
 }
 
@@ -80,7 +59,6 @@ export function Answer({
 }: AnswerProps) {
   const id = useId()
   const running = state === 'waiting' || state === 'streaming'
-  const found = state === 'waiting' ? passagesFound.length : 0
   const askAgain = onRetry && (
     <Button type="button" variant="secondary" onClick={onRetry}>
       Ask again
@@ -99,18 +77,13 @@ export function Answer({
           </span>
         </h2>
       )}
-      {/* Not inside the busy region below, which may hold back what it announces until the
-          answer ends. Mounted empty: only changes inside a live region are announced. */}
-      <div role="status">
-        {found > 0 && (
-          <p className="font-bold">
-            Found {found} {found === 1 ? 'passage' : 'passages'}
-          </p>
-        )}
-      </div>
-      {/* Mounted from the first moment, for the same reason. */}
+      {/* Mounted from the first moment: only changes inside a live region are announced. */}
       <div aria-live="polite" aria-busy={running}>
-        {state === 'waiting' && <Found passages={passagesFound} />}
+        {state === 'waiting' && (
+          <Working>
+            {passagesFound.length === 0 ? 'Searching your documents' : 'Writing the answer'}
+          </Working>
+        )}
         {/* The server's own sentences for these two are written for developers. */}
         {state === 'refused' ? (
           <Instead title="Not found in your documents">

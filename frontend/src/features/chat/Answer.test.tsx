@@ -34,19 +34,6 @@ function show(props: Partial<AnswerProps> = {}) {
 }
 
 describe('Answer', () => {
-  it('names a found web page by the end of its address, with the whole of it on hover', () => {
-    const label = 'https://example.com/docs/compatibility.md'
-    show({
-      state: 'waiting',
-      content: '',
-      citations: [],
-      passagesFound: [{ n: 1, label, page: null }],
-    })
-    const found = screen.getByRole('list', { name: 'Passages found' })
-    expect(within(found).getByText('compatibility.md')).toHaveAttribute('title', label)
-    expect(found).not.toHaveTextContent('https://')
-  })
-
   it('shows the question, the answer and its sources', async () => {
     const onOpen = vi.fn()
     show({ onOpen })
@@ -86,28 +73,12 @@ describe('Answer', () => {
     expect(container.querySelector('[aria-live]')).toBe(region)
   })
 
-  it('lists what was found while waiting for the first words', () => {
+  it('only says it is writing while waiting, with no list of what was found', () => {
     const passagesFound = [1, 2, 3, 4, 5].map(passage)
-    show({ state: 'waiting', content: '', citations: [], passagesFound })
-    expect(screen.getByText('Found 5 passages')).toBeInTheDocument()
-    const found = screen.getByRole('list', { name: 'Passages found' })
-    expect(
-      within(found)
-        .getAllByRole('listitem')
-        .map((li) => li.textContent),
-    ).toEqual(['Section 1', 'Section 2', 'Section 3', 'Section 4', 'Section 5'])
-  })
-
-  it('announces what was found from a live region that was there before and is not busy', () => {
-    const { rerender, all } = show({ state: 'waiting', content: '', citations: [] })
-    const status = screen.getByRole('status')
-    expect(status).toBeEmptyDOMElement()
-    rerender(<Answer {...all} passagesFound={[passage(1), passage(2)]} />)
-    expect(screen.getByRole('status')).toBe(status)
-    expect(status).toHaveTextContent('Found 2 passages')
-    expect(status.closest('[aria-busy="true"]')).toBeNull()
-    rerender(<Answer {...all} state="streaming" content="A 204" passagesFound={[passage(1)]} />)
-    expect(status).toBeEmptyDOMElement()
+    const { region } = show({ state: 'waiting', content: '', citations: [], passagesFound })
+    expect(region).toHaveTextContent('Writing the answer')
+    expect(document.body).not.toHaveTextContent(/found|passages|Section 1/i)
+    expect(screen.queryByRole('list')).not.toBeInTheDocument()
   })
 
   it('says plainly that a refused question was not found', () => {

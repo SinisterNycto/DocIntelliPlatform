@@ -112,8 +112,8 @@ describe('Workspace: sending', () => {
     expect(stream.signal?.aborted).toBe(false)
 
     await stream.send('retrieval', retrieval('t9', 5))
-    expect(screen.getByText('Found 5 passages')).toBeInTheDocument()
-    for (const n of [1, 2, 3, 4, 5]) expect(screen.getByText(`Section ${n}`)).toBeInTheDocument()
+    expect(screen.getByText('Writing the answer')).toBeInTheDocument()
+    expect(screen.queryByText('Section 1')).not.toBeInTheDocument()
     expect(await box()).toHaveValue('')
 
     await stream.send('token', { text: 'A 204 response ' })
