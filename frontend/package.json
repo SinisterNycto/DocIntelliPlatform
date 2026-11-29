@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "test": "vitest run",
+    "e2e": "playwright test",
     "api": "openapi-typescript ../backend/openapi.json -o src/api/schema.d.ts",
     "eval-data": "node scripts/build-eval-data.mjs"
   },
@@ -32,6 +33,7 @@
     "unified": "^11.0.5"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/vite": "^4.3.2",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^8.0.0",

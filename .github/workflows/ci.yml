@@ -79,3 +79,7 @@ jobs:
         run: test -d dist && ! grep -rq e2e-stub-token dist
       - name: Dependency audit
         run: npm audit --omit=dev
+      - name: Browser for the smoke test
+        run: npx playwright install --with-deps chromium
+      - name: Smoke test (built app, test sign-in stub, faked API)
+        run: npm run e2e
