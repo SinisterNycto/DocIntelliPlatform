@@ -117,7 +117,6 @@ export function Thread({ children }: { children?: React.ReactNode }) {
         <p className="mt-6 text-sm font-semibold text-white/85">
           Pick a number to read the passage it came from.
         </p>
-        <p className="mt-1 text-sm text-white/75">A recorded answer from {run.model}.</p>
       </section>
 
       <div className="relative min-w-0 lg:mt-4">

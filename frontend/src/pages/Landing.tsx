@@ -82,9 +82,6 @@ export default function Landing() {
         <div className="rounded-2xl border-2 border-dashed border-muted/40 p-7 text-lg">
           <p className="text-xl font-extrabold">{refused.question}</p>
           <p className="mt-3 text-muted">{refusal}</p>
-          <p className="mt-4 inline-block -rotate-2 rounded-lg border-2 border-warn px-3 py-0.5 font-extrabold text-warn">
-            No exhibit
-          </p>
         </div>
       </section>
 

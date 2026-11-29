@@ -2,7 +2,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { recordedRuns } from '@/demo/recording'
+import { finalTurn, recordedRuns } from '@/demo/recording'
 import { NOT_FOUND } from '@/features/chat/turn'
 import licence from '../../public/licenses/httpx.txt?raw'
 import Landing from './Landing'
@@ -58,36 +58,39 @@ function preferReducedMotion() {
 }
 
 describe('the recorded answer', () => {
-  it('shows the question, the answer, and that it is a recording', () => {
+  it('shows a short question and answer, without naming a model', () => {
     open()
 
     expect(screen.getByText(cited.question)).toBeInTheDocument()
     const answer = screen.getByRole('region', { name: 'Recorded answer' })
     expect(answer).toHaveTextContent('does not follow redirects by default')
-    expect(answer).toHaveTextContent(`A recorded answer from ${cited.model}`)
+    expect(document.body).not.toHaveTextContent(cited.model)
+    expect(document.body).not.toHaveTextContent(/recorded answer from/i)
+    // A first-time visitor reads this: keep a new recording as short.
+    expect(finalTurn(cited).content.length).toBeLessThanOrEqual(220)
   })
 
   it('opens on the first exhibit, with its closest sentence and rerank score', () => {
     open()
 
-    expect(pageTitle()).toHaveTextContent('quickstart.md')
-    expect(evidence()).toHaveTextContent('QuickStart › Redirection and History')
+    expect(pageTitle()).toHaveTextContent('compatibility.md')
+    expect(evidence()).toHaveTextContent('Requests Compatibility Guide › Redirects')
     expect(evidence()).not.toHaveTextContent('raw.githubusercontent.com')
-    expect(marked()).toContain('follow redirects')
+    expect(marked()).toContain('not follow redirects by default')
     expect(evidence()).toHaveTextContent('Closest matching sentence marked')
-    expect(evidence()).toHaveTextContent(
-      `Reranker ${cited.trace.candidates[0].rerank_score!.toFixed(2)}`,
-    )
+    const first = finalTurn(cited).citations[0].chunk_id
+    const { rerank_score } = cited.trace.candidates.find((c) => c.chunk_id === first)!
+    expect(evidence()).toHaveTextContent(`Reranker ${rerank_score!.toFixed(2)}`)
     expect(marker(1)).toHaveAttribute('aria-pressed', 'true')
   })
 
-  it('shows the passage of the number that is picked', () => {
+  it('shows the passage of the number that is picked, with a sentence marked', () => {
     open()
 
     fireEvent.click(marker(2))
 
-    expect(pageTitle()).toHaveTextContent('compatibility.md')
-    expect(marked()).toContain('instantiate a client')
+    expect(pageTitle()).toHaveTextContent('quickstart.md')
+    expect(marked()).toContain('follow redirects for all HTTP methods')
     expect(marker(2)).toHaveAttribute('aria-pressed', 'true')
   })
 
@@ -110,9 +113,9 @@ describe('the recorded answer', () => {
     open()
 
     advance(4_000)
-    expect(pageTitle()).toHaveTextContent('compatibility.md')
+    expect(pageTitle()).toHaveTextContent('quickstart.md')
     advance(60_000)
-    expect(pageTitle()).toHaveTextContent('compatibility.md')
+    expect(pageTitle()).toHaveTextContent('quickstart.md')
   })
 
   it('does not move after the reader has picked a number', () => {
@@ -121,7 +124,7 @@ describe('the recorded answer', () => {
     fireEvent.click(marker(1))
     advance(60_000)
 
-    expect(pageTitle()).toHaveTextContent('quickstart.md')
+    expect(pageTitle()).toHaveTextContent('compatibility.md')
   })
 
   it('does not move when motion is reduced', () => {
@@ -130,7 +133,7 @@ describe('the recorded answer', () => {
 
     advance(60_000)
 
-    expect(pageTitle()).toHaveTextContent('quickstart.md')
+    expect(pageTitle()).toHaveTextContent('compatibility.md')
   })
 })
 
@@ -152,6 +155,8 @@ describe('the page', () => {
     expect(section).toHaveTextContent(refused.question)
     expect(section).toHaveTextContent(NOT_FOUND)
     expect(section).toHaveTextContent('flagged as not cited')
+    // The app's own word for a cited passage means nothing to a first-time visitor.
+    expect(section).not.toHaveTextContent(/exhibit/i)
   })
 
   it('links to the source code and to email without printing the address', () => {

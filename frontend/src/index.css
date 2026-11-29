@@ -271,8 +271,8 @@
 }
 
 .hero-answer .markdown {
-  max-width: 40ch;
-  font-size: clamp(1.125rem, 1.6vw, 1.45rem);
+  max-width: 34ch;
+  font-size: clamp(1.25rem, 2vw, 1.8rem);
   font-weight: 500;
   line-height: 1.55;
 }

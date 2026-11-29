@@ -219,7 +219,7 @@ test('add a source, ask, and read the passage behind the answer', async ({ page,
 
   const answer = page.getByRole('article', { name: run.question })
   await expect(answer).toContainText('Grounded · 2 exhibits')
-  await expect(answer).toContainText('instantiate a client with redirect following enabled')
+  await expect(answer).toContainText('redirect following enabled by default')
   expect(network.sent.question).toEqual({ content: run.question })
 
   // The sheet opens on Exhibit 1 by itself, so go to the other one first.
@@ -227,13 +227,13 @@ test('add a source, ask, and read the passage behind the answer', async ({ page,
   const marker = (n: number) =>
     answer.getByRole('button', { name: `Exhibit ${n}`, exact: true }).first()
   await marker(2).click()
-  await expect(sheet.getByRole('heading', { name: 'Exhibit 2 · compatibility.md' })).toBeVisible()
+  await expect(sheet.getByRole('heading', { name: 'Exhibit 2 · quickstart.md' })).toBeVisible()
   await marker(1).click()
-  await expect(sheet.getByRole('heading', { name: 'Exhibit 1 · quickstart.md' })).toBeVisible()
-  await expect(sheet.getByRole('tabpanel')).toContainText('HTTPX will not follow redirects')
+  await expect(sheet.getByRole('heading', { name: 'Exhibit 1 · compatibility.md' })).toBeVisible()
+  await expect(sheet.getByRole('tabpanel')).toContainText('does not follow redirects by default')
   await expect(sheet.locator('mark').first()).toBeVisible()
   expect((await sheet.locator('mark').allTextContents()).join('')).toContain(
-    'follow redirects for all HTTP methods',
+    'not follow redirects by default',
   )
 })
 
@@ -245,7 +245,7 @@ test('the landing page asks the API for nothing', async ({ page, network }) => {
   const sheet = page.getByRole('region', { name: 'Evidence' })
   await expect(sheet.locator('mark').first()).toBeVisible()
   await page.getByRole('button', { name: 'Exhibit 2' }).click()
-  await expect(sheet.getByRole('heading', { level: 2 })).toContainText('compatibility.md')
+  await expect(sheet.getByRole('heading', { level: 2 })).toContainText('quickstart.md')
   // The thread from the number to the sentence is drawn on a wide screen.
   await expect(page.locator('svg.thread path')).toBeAttached()
   await page.waitForLoadState('networkidle')

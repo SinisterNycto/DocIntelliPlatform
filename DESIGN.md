@@ -245,6 +245,7 @@ The one page built to be noticed, not worked in. It may break the app's flat, ti
 - **Highlight:** the closest matching sentence is marked in `highlight` (yellow) here only; the app keeps `mark`.
 - **Depth:** the page casts a large shadow and tilts one degree.
 - **Motion:** the page moves to the second exhibit once, after 4 s; the mark sweeps and the thread draws. Reduced motion: none of it.
+- **Copy for a first visit:** the answer stays short (220 characters at most, tested). No model name, scores or app terms such as "exhibit" in the visible text (user decision).
 - **Below:** a recorded refusal, then an `ink` footer. Links: Source code, Contact (a mail link; the address is not printed), Sign in.
 
 ## Components
