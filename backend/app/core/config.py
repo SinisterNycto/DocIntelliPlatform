@@ -113,11 +113,19 @@ class Settings(BaseSettings):
     GIT_MAX_FILE_KB: int = 1024
     GIT_MAX_MEMBERS: int = 50000
 
+    # The MCP server at /mcp (read-only tools behind access tokens). Allowed Host headers
+    # (comma-separated, `host` or `host:*` for any port); empty in development means localhost and
+    # 127.0.0.1, and empty in production refuses every request (set it to your public host name).
+    MCP_ENABLED: bool = True
+    MCP_ALLOWED_HOSTS: Annotated[list[str], NoDecode] = []
+
     # Dev-only static bearer token for the eval harness (eval/). Never valid in production.
     EVAL_AUTH_TOKEN: str = ""
     EVAL_USER_ID: str = "eval-user"
 
-    @field_validator("CLERK_AUTHORIZED_PARTIES", "CORS_ORIGINS", "GIT_HOSTS", mode="before")
+    @field_validator(
+        "CLERK_AUTHORIZED_PARTIES", "CORS_ORIGINS", "GIT_HOSTS", "MCP_ALLOWED_HOSTS", mode="before"
+    )
     @classmethod
     def _split_csv(cls, value):
         if isinstance(value, str):
@@ -168,6 +176,15 @@ class Settings(BaseSettings):
         if self.CLERK_AUTHORIZED_PARTIES:
             return self.CLERK_AUTHORIZED_PARTIES
         return DEV_ORIGINS if self.ENV == "development" else []
+
+    @property
+    def mcp_allowed_hosts(self) -> list[str]:
+        """Host headers the MCP endpoint accepts; localhost when unset in development."""
+        if self.MCP_ALLOWED_HOSTS:
+            return self.MCP_ALLOWED_HOSTS
+        if self.ENV == "development":
+            return ["localhost", "localhost:*", "127.0.0.1", "127.0.0.1:*"]
+        return []
 
     @property
     def cors_origins(self) -> list[str]:

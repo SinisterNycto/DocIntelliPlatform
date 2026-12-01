@@ -1,4 +1,4 @@
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -18,24 +18,47 @@ from app.api import (
 from app.api.events import EVENT_MODELS
 from app.api.openapi import install_openapi, operation_id
 from app.api.responses import ErrorResponse
+from app.container import get_services
 from app.core.config import Settings
 from app.core.config import settings as default_settings
 from app.core.database import get_db, init_db
 from app.core.middleware import RequestContextMiddleware, unhandled_exception_handler
 from app.core.migrations import migrate_v1_messages
+from app.core.ratelimit import get_redis
+from app.mcp_server.server import McpEndpoint, build_mcp
 
 
-@asynccontextmanager
-async def lifespan(app: FastAPI):
-    db = get_db()
-    await init_db(db)
-    await migrate_v1_messages(db)
-    yield
+def _resolver(app: FastAPI, dependency):
+    """Calls a FastAPI dependency outside a request, honouring the app's overrides (tests)."""
+    return lambda: app.dependency_overrides.get(dependency, dependency)()
+
+
+async def _close_directory(app: FastAPI) -> None:
+    """Close the membership client at shutdown, without building services only to close them."""
+    override = app.dependency_overrides.get(get_services)
+    if override is None and not get_services.cache_info().currsize:
+        return
+    directory = (override or get_services)().directory
+    aclose = getattr(directory, "aclose", None)
+    if aclose is not None:
+        await aclose()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or default_settings
     public_docs = settings.ENV != "production"
+    mcp: list[McpEndpoint] = []  # filled below, once the app exists (it needs the app's overrides)
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        db = _resolver(app, get_db)()
+        await init_db(db)
+        await migrate_v1_messages(db)
+        async with AsyncExitStack() as stack:
+            for endpoint in mcp:
+                await stack.enter_async_context(endpoint.manager.run())
+            yield
+        await _close_directory(app)
 
     app = FastAPI(
         title="Documentation Intelligence Platform API",
@@ -74,6 +97,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/", include_in_schema=False)
     def read_root():
         return {"message": "Welcome to the Documentation Intelligence Platform API"}
+
+    if settings.MCP_ENABLED:
+        endpoint = build_mcp(
+            settings,
+            _resolver(app, get_db),
+            _resolver(app, get_services),
+            _resolver(app, get_redis),
+        )
+        mcp.append(endpoint)
+        app.router.routes.extend(endpoint.routes)  # plain routes: not in the OpenAPI schema
 
     install_openapi(app, extra_models=(*EVENT_MODELS, ErrorResponse))
     return app

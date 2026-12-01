@@ -249,3 +249,17 @@ async def test_the_fake_directory_follows_the_port():
     directory.down = True
     with pytest.raises(DirectoryUnavailable):
         await directory.is_member(USER, ORG)
+
+
+async def test_aclose_closes_the_client_and_a_later_question_opens_a_new_one():
+    directory, _ = make(listing(1))
+    await directory.aclose()  # nothing opened yet: fine
+    await directory.is_member(USER, ORG)
+    client = directory._client
+    assert client is not None and not client.is_closed
+
+    await directory.aclose()
+
+    assert client.is_closed and directory._client is None
+    await directory.is_member("user_other", ORG)
+    assert directory._client is not None and not directory._client.is_closed

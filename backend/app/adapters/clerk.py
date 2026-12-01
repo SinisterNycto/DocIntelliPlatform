@@ -54,6 +54,12 @@ class ClerkDirectory:
         self._store(key, answer)
         return answer
 
+    async def aclose(self) -> None:
+        """Close the HTTP client (at shutdown). A later question opens a new one."""
+        client, self._client = self._client, None
+        if client is not None:
+            await client.aclose()
+
     def _store(self, key: tuple[str, str], answer: bool) -> None:
         self._cache.pop(key, None)
         self._cache[key] = (answer, self._clock())
