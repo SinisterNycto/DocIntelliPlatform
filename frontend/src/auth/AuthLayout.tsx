@@ -1,12 +1,13 @@
 import { QueryClientProvider } from '@tanstack/react-query'
-import { useState } from 'react'
-import { Link, Outlet } from 'react-router-dom'
+import { useEffect, useState } from 'react'
+import { Link, Outlet, useNavigate } from 'react-router-dom'
 import { createQueryClient } from '@/api/queries'
-import { AuthProvider, RequireSignIn, useUserId } from '@/auth/provider'
+import { AuthProvider, RequireSignIn, useWorkspaceKey } from '@/auth/provider'
 import { Notice } from '@/ui/Notice'
 
-// Mounted only while signed in and keyed on the user, so cached data goes when the
-// user leaves or another one takes over (Clerk can switch without signing out).
+// Mounted only while signed in and keyed on the workspace, so cached data goes when the user
+// leaves, another one takes over (Clerk can switch without signing out) or the same person
+// moves to another organization.
 function SignedInArea() {
   const [ended, setEnded] = useState(false)
   const [client] = useState(() => createQueryClient(setEnded))
@@ -34,8 +35,17 @@ function SignedInArea() {
 }
 
 function SignedInUser() {
-  const userId = useUserId()
-  return <SignedInArea key={userId} />
+  const key = useWorkspaceKey()
+  const navigate = useNavigate()
+  const [shown, setShown] = useState(key)
+  // A page of the old workspace is not asked for again in the new one: it would say "not found".
+  const switched = key !== null && shown !== null && key !== shown
+  useEffect(() => {
+    if (key === null || key === shown) return
+    if (switched) void navigate('/app', { replace: true })
+    setShown(key)
+  }, [switched, key, shown, navigate])
+  return switched ? null : <SignedInArea key={key} />
 }
 
 /** The route element above every /app page. */

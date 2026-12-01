@@ -1,7 +1,7 @@
 import { MessageSquare } from 'lucide-react'
 import { useRef } from 'react'
 import { Link, useParams } from 'react-router-dom'
-import { ApiError, describeError } from '@/api/errors'
+import { ApiError } from '@/api/errors'
 import { useDocuments, useProject, useSources } from '@/api/queries'
 import { AddSource } from '@/features/sources/AddSource'
 import { DocumentTable } from '@/features/sources/DocumentTable'
@@ -9,7 +9,7 @@ import { SourceTable } from '@/features/sources/SourceTable'
 import { AppShell } from '@/ui/AppShell'
 import { buttonShape } from '@/ui/Button'
 import { cn } from '@/ui/cn'
-import { Notice } from '@/ui/Notice'
+import { MissingProject } from '@/ui/MissingProject'
 import { PageHeader } from '@/ui/PageHeader'
 import { useTitle } from '@/ui/useTitle'
 
@@ -21,6 +21,8 @@ function ProjectSources({ projectId }: { projectId: string }) {
   const headingRef = useRef<HTMLHeadingElement>(null)
   const formRef = useRef<HTMLFormElement>(null)
 
+  // Only what the API says: nothing is shown to a member before it is known.
+  const canManage = project.data?.can_manage === true
   const missing = project.error instanceof ApiError && project.error.status === 404
   useTitle(project.data ? `Sources · ${project.data.name}` : 'Sources')
 
@@ -54,27 +56,18 @@ function ProjectSources({ projectId }: { projectId: string }) {
 
         <div className="mt-6 flex max-w-[65.5rem] flex-col gap-5">
           {missing ? (
-            <Notice
-              tone="error"
-              title={describeError(project.error).title}
-              action={
-                <Link to="/app" className="font-bold text-blue underline">
-                  Back to projects
-                </Link>
-              }
-            >
-              {describeError(project.error).detail}
-            </Notice>
+            <MissingProject error={project.error} />
           ) : (
             <>
-              <AddSource projectId={projectId} formRef={formRef} />
+              {canManage && <AddSource projectId={projectId} formRef={formRef} />}
               <SourceTable
                 projectId={projectId}
+                canManage={canManage}
                 query={sources}
                 onAdd={toForm}
                 headingRef={headingRef}
               />
-              <DocumentTable projectId={projectId} query={documents} />
+              <DocumentTable projectId={projectId} query={documents} canManage={canManage} />
             </>
           )}
         </div>

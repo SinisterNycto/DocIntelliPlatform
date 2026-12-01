@@ -4,7 +4,7 @@ import { ChevronDown, FileText, Globe, MessageSquare, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useProjects } from '@/api/queries'
-import { AccountButton } from '@/auth/provider'
+import { AccountButton, WorkspaceSwitcher } from '@/auth/provider'
 import { cn } from './cn'
 
 export type RailPlace = {
@@ -19,8 +19,9 @@ export type AppRailProps = RailPlace & {
   /** Under the links. */
   children?: ReactNode
   className?: string
-  /** In a drawer: a Close button takes the account button's place. Clerk's menu is drawn
-   * outside a modal dialog, where it could not be used. */
+  /** In a drawer: a Close button takes the account button's place. Clerk's menus (account and
+   * workspace) are drawn outside a modal dialog, where they could not be used: the workspace
+   * switcher is in the Projects page's header there. */
   onClose?: () => void
 }
 
@@ -104,6 +105,12 @@ export function AppRail({
           </button>
         )}
       </div>
+
+      {!onClose && (
+        <div className="mb-3 shrink-0">
+          <WorkspaceSwitcher />
+        </div>
+      )}
 
       {project && <ProjectSwitcher project={project} current={current} />}
 

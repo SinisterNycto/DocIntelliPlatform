@@ -30,6 +30,15 @@ export function createQueryClient(onSession: (ended: boolean) => void = () => {}
   })
 }
 
+/** The active workspace: whether the person may create projects and change what is in them. */
+export function useWorkspace() {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['workspace'],
+    queryFn: ({ signal }) => unwrap(api.GET('/api/workspace', { signal })),
+  })
+}
+
 export function useProjects() {
   const api = useApi()
   return useQuery({

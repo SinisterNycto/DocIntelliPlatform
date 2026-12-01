@@ -39,7 +39,15 @@ function details({ config, sync }: Source): string {
     .join(' · ')
 }
 
-function SourceRow({ source, onDelete }: { source: Source; onDelete: () => void }) {
+function SourceRow({
+  source,
+  canManage,
+  onDelete,
+}: {
+  source: Source
+  canManage: boolean
+  onDelete: () => void
+}) {
   // The result of an action is reported in its own row, where the user is looking.
   const [message, setMessage] = useState<Message | null>(null)
   // The reader's choice; until then the options are open when there is a problem to act on.
@@ -56,7 +64,7 @@ function SourceRow({ source, onDelete }: { source: Source; onDelete: () => void 
   const { sync, documents } = source
   const syncing = sync.status === 'queued' || sync.status === 'running'
   const state = sourceState(source)
-  const open = chosen ?? !!sync.error
+  const open = canManage && (chosen ?? !!sync.error)
   const Icon = source.type === 'git' ? GitBranch : Globe
 
   const updated = (changed: Source) => {
@@ -85,8 +93,7 @@ function SourceRow({ source, onDelete }: { source: Source; onDelete: () => void 
       updated(changed)
       setMessage({ tone: 'info', title: `Schedule saved for ${name}` })
     },
-    onError: (error) =>
-      setMessage(errorMessage(error, `Couldn't change the schedule of ${name}`)),
+    onError: (error) => setMessage(errorMessage(error, `Couldn't change the schedule of ${name}`)),
   })
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -121,9 +128,7 @@ function SourceRow({ source, onDelete }: { source: Source; onDelete: () => void 
         </div>
         <div className="col-start-2 row-start-2 min-w-0 @2xl:col-start-3 @2xl:row-start-1">
           <StatusPill tone={state.tone}>{state.label}</StatusPill>
-          {state.progress && (
-            <ProgressBar label={`Reading ${name}`} {...state.progress} />
-          )}
+          {state.progress && <ProgressBar label={`Reading ${name}`} {...state.progress} />}
         </div>
         <div className="col-start-2 row-start-3 text-[0.78rem] text-muted @2xl:col-start-4 @2xl:row-start-1">
           <p>
@@ -134,17 +139,19 @@ function SourceRow({ source, onDelete }: { source: Source; onDelete: () => void 
           {documents.working > 0 && <p>{documents.working} in progress</p>}
           {documents.failed > 0 && <p className="text-danger">{documents.failed} failed</p>}
         </div>
-        <button
-          ref={more}
-          type="button"
-          aria-label={`More for ${name}`}
-          aria-expanded={open}
-          aria-controls={open ? optionsId : undefined}
-          onClick={() => setChosen(!open)}
-          className="col-start-3 row-start-1 grid size-9 place-items-center self-start rounded-[10px] text-muted hover:bg-page hover:text-ink aria-expanded:bg-wash aria-expanded:text-navy @2xl:col-start-5 @2xl:self-center pointer-coarse:size-11"
-        >
-          <Ellipsis aria-hidden="true" className="size-5" />
-        </button>
+        {canManage && (
+          <button
+            ref={more}
+            type="button"
+            aria-label={`More for ${name}`}
+            aria-expanded={open}
+            aria-controls={open ? optionsId : undefined}
+            onClick={() => setChosen(!open)}
+            className="col-start-3 row-start-1 grid size-9 place-items-center self-start rounded-[10px] text-muted hover:bg-page hover:text-ink aria-expanded:bg-wash aria-expanded:text-navy @2xl:col-start-5 @2xl:self-center pointer-coarse:size-11"
+          >
+            <Ellipsis aria-hidden="true" className="size-5" />
+          </button>
+        )}
       </div>
 
       {skipped > 0 && (
@@ -213,6 +220,8 @@ function SourceRow({ source, onDelete }: { source: Source; onDelete: () => void 
 export type SourceTableProps = {
   projectId: string
   query: UseQueryResult<Source[]>
+  /** Members read the list; they cannot sync, reschedule, delete or add. */
+  canManage: boolean
   /** Takes the user to the add form. */
   onAdd: () => void
   /** Where focus goes after a delete. */
@@ -220,7 +229,7 @@ export type SourceTableProps = {
 }
 
 /** The project's sources, with their sync state and actions. */
-export function SourceTable({ projectId, query, onAdd, headingRef }: SourceTableProps) {
+export function SourceTable({ projectId, query, canManage, onAdd, headingRef }: SourceTableProps) {
   const api = useApi()
   const client = useQueryClient()
   const [message, setMessage] = useState<Message | null>(null)
@@ -261,20 +270,28 @@ export function SourceTable({ projectId, query, onAdd, headingRef }: SourceTable
       ) : query.data.length ? (
         <ul aria-label="Sources" className="card @container">
           {query.data.map((source) => (
-            <SourceRow key={source.id} source={source} onDelete={() => removal.ask(source)} />
+            <SourceRow
+              key={source.id}
+              source={source}
+              canManage={canManage}
+              onDelete={() => removal.ask(source)}
+            />
           ))}
         </ul>
       ) : (
         <EmptyState
           title="No sources yet"
           action={
-            <Button type="button" variant="secondary" onClick={onAdd}>
-              Add the first source
-            </Button>
+            canManage && (
+              <Button type="button" variant="secondary" onClick={onAdd}>
+                Add the first source
+              </Button>
+            )
           }
         >
-          A source is a web page, a whole site or a Git repository that is read again on its
-          schedule. You can also upload a file.
+          {canManage
+            ? 'A source is a web page, a whole site or a Git repository that is read again on its schedule. You can also upload a file.'
+            : 'An admin has to add one. A source is a web page, a whole site or a Git repository.'}
         </EmptyState>
       )}
 

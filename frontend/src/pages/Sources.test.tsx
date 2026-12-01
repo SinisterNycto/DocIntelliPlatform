@@ -106,6 +106,52 @@ describe('Sources page', () => {
   })
 })
 
+describe('Sources page for a member', () => {
+  const member = { ...project, org_id: 'org_1', can_manage: false }
+
+  function asMember(state: State = {}) {
+    return setup(state, {
+      'GET /api/projects/p1': () => json(member),
+      'GET /api/projects': () => json([member]),
+    })
+  }
+
+  it('lists what the project reads, without a way to add, upload, sync, schedule or delete', async () => {
+    asMember({
+      sources: [source()],
+      documents: [document({ id: 'd1', filename: 'handbook.md' })],
+    })
+    expect(await screen.findByRole('list', { name: 'Sources' })).toBeInTheDocument()
+    expect(await screen.findByText('handbook.md')).toBeInTheDocument()
+    expect(screen.queryByRole('form', { name: 'Add a source' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^More for / })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Delete / })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Sync now/ })).not.toBeInTheDocument()
+    expect(screen.queryByRole('combobox', { name: /^Schedule/ })).not.toBeInTheDocument()
+    expect(screen.queryByText('Upload a file')).not.toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Ask a question' })).toBeInTheDocument()
+  })
+
+  it('says an admin has to add sources when there are none', async () => {
+    asMember()
+    expect(await screen.findByText(/An admin has to add one/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add the first source' })).not.toBeInTheDocument()
+  })
+
+  it('hints at switching workspace when the project is not found', async () => {
+    const missing = () => json({ detail: 'project not found' }, 404)
+    setup(
+      {},
+      {
+        'GET /api/projects/p1': missing,
+        'GET /api/projects/p1/sources': missing,
+        'GET /api/projects/p1/documents': missing,
+      },
+    )
+    expect(await screen.findByText(/switch workspace/i)).toBeInTheDocument()
+  })
+})
+
 describe('source list', () => {
   const sitemap = source({
     id: 's2',

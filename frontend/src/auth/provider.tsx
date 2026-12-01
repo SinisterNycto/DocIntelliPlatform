@@ -1,7 +1,15 @@
 // The only module that imports Clerk. `vite --mode e2e` swaps it for
 // provider.stub.tsx, so always import it as '@/auth/provider'.
-import { ClerkProvider, SignIn, UserButton, useAuth } from '@clerk/clerk-react'
-import { useCallback, type ReactNode } from 'react'
+import {
+  ClerkProvider,
+  OrganizationSwitcher,
+  SignIn,
+  UserButton,
+  useAuth,
+  useOrganization,
+  useUser,
+} from '@clerk/clerk-react'
+import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { RouteLoading } from '@/pages/RouteStates'
 import { Standalone } from '@/ui/Standalone'
@@ -20,6 +28,31 @@ const railAccount = {
   elements: {
     userButtonBox: { flexDirection: 'row-reverse' as const, gap: '0.625rem' },
     userButtonOuterIdentifier: { color: '#ffffff', fontWeight: 700, paddingLeft: 0 },
+  },
+}
+
+// The workspace button on the rail: white on the blue, with the menu itself left as Clerk draws it.
+const railWorkspace = {
+  elements: {
+    rootBox: { width: '100%' },
+    organizationSwitcherTrigger: {
+      width: '100%',
+      minHeight: '2.75rem',
+      justifyContent: 'space-between',
+      padding: '0.375rem 0.5rem',
+      color: '#ffffff',
+      '&:hover, &:focus-visible': { backgroundColor: 'rgb(255 255 255 / 0.14)' },
+      '& .cl-organizationPreviewMainIdentifier': { color: '#ffffff', fontWeight: 700 },
+      '& .cl-organizationPreviewSecondaryIdentifier': { color: '#ffffff' },
+      '& .cl-organizationSwitcherTriggerIcon': { color: '#ffffff' },
+    },
+  },
+}
+
+// On the page, in the Projects header of a narrow screen: the same size as a button there.
+const pageWorkspace = {
+  elements: {
+    organizationSwitcherTrigger: { minHeight: '2.75rem' },
   },
 }
 
@@ -76,10 +109,45 @@ export function useAuthToken(): () => Promise<string | null> {
   return useCallback(() => getToken(), [getToken])
 }
 
-/** Who is signed in. Whatever holds one user's data is keyed on this. */
+/**
+ * Whose data is on screen: the person, and the organization when one is chosen. Whatever holds
+ * one workspace's data is keyed on this. Clerk can change it without signing out.
+ */
 // oxlint-disable-next-line react/only-export-components
-export function useUserId(): string | null {
-  return useAuth().userId ?? null
+export function useWorkspaceKey(): string | null {
+  const { userId, orgId } = useAuth()
+  if (!userId) return null
+  return orgId ? `${userId}:${orgId}` : userId
+}
+
+const FORMER_MEMBER = 'Former member'
+
+/** A person's name from their ID, as the active workspace knows it. */
+// oxlint-disable-next-line react/only-export-components
+export function useMemberNames(): (userId: string) => string {
+  const { user } = useUser()
+  const { memberships } = useOrganization({
+    memberships: { infinite: true, pageSize: 100, keepPreviousData: true },
+  })
+  // A large organization comes in pages; read them all.
+  const more = memberships?.hasNextPage && !memberships.isFetching
+  const fetchNext = memberships?.fetchNext
+  useEffect(() => {
+    if (more) void fetchNext?.()
+  }, [more, fetchNext])
+
+  const people = memberships?.data
+  const names = useMemo(() => {
+    const byId = new Map<string, string>()
+    if (user?.fullName) byId.set(user.id, user.fullName)
+    for (const { publicUserData } of people ?? []) {
+      if (!publicUserData?.userId) continue
+      const { userId, firstName, lastName, identifier } = publicUserData
+      byId.set(userId, [firstName, lastName].filter(Boolean).join(' ') || identifier)
+    }
+    return byId
+  }, [people, user])
+  return useCallback((userId: string) => names.get(userId) ?? FORMER_MEMBER, [names])
 }
 
 export function SignInScreen() {
@@ -97,4 +165,22 @@ export function SignInScreen() {
 /** `showName`: the person's name beside the picture, for the foot of the rail. */
 export function AccountButton({ showName = false }: { showName?: boolean }) {
   return <UserButton showName={showName} appearance={showName ? railAccount : undefined} />
+}
+
+/**
+ * Switches between the personal workspace and the person's organizations, and creates one.
+ * `placement="rail"` is white on the blue rail; `"page"` is for the narrow screen's Projects
+ * header, because Clerk's menu is drawn outside the drawer and could not be used there.
+ */
+export function WorkspaceSwitcher({ placement = 'rail' }: { placement?: 'rail' | 'page' }) {
+  return (
+    <OrganizationSwitcher
+      hidePersonal={false}
+      // Switching ends up on Projects whatever these say (AuthLayout); the paths just agree.
+      afterSelectOrganizationUrl="/app"
+      afterSelectPersonalUrl="/app"
+      afterCreateOrganizationUrl="/app"
+      appearance={placement === 'rail' ? railWorkspace : pageWorkspace}
+    />
+  )
 }

@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react'
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createMemoryRouter, RouterProvider } from 'react-router-dom'
 import { describe, expect, it, vi } from 'vitest'
 import { useProjects } from '@/api/queries'
@@ -46,5 +47,38 @@ describe('AuthLayout', () => {
     expect(await screen.findByText('loaded')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(fetch.mock.calls[0][0].headers.get('Authorization')).toBe('Bearer e2e-stub-token')
+  })
+
+  it('clears what was loaded and goes to Projects when the stub workspace is switched', async () => {
+    const fetch = vi.fn<(request: Request) => Promise<Response>>(async () => Response.json([]))
+    vi.stubGlobal('fetch', fetch)
+    function Switcher() {
+      return (
+        <>
+          <stub.WorkspaceSwitcher />
+          <Probe />
+        </>
+      )
+    }
+    const router = createMemoryRouter(
+      [
+        {
+          path: '/app',
+          Component: AuthLayout,
+          children: [
+            { index: true, Component: Switcher },
+            { path: 'p/:id', Component: Switcher },
+          ],
+        },
+      ],
+      { initialEntries: ['/app/p/p1'] },
+    )
+    render(<RouterProvider router={router} />)
+    expect(await screen.findByText('loaded')).toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: /member/i }))
+    await waitFor(() => expect(router.state.location.pathname).toBe('/app'))
+    expect(window.localStorage.getItem('stub.workspace')).toBe('member')
+    // Read again, not taken from what the other workspace left in the cache.
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
   })
 })

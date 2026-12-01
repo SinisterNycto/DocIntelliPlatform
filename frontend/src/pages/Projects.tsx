@@ -4,7 +4,8 @@ import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useApi, type Schema } from '@/api/client'
 import { unwrap } from '@/api/errors'
-import { useProjects } from '@/api/queries'
+import { useProjects, useWorkspace } from '@/api/queries'
+import { WorkspaceSwitcher } from '@/auth/provider'
 import { Announcement, errorMessage, type Message } from '@/ui/Announcement'
 import { AppShell } from '@/ui/AppShell'
 import { Button } from '@/ui/Button'
@@ -16,6 +17,7 @@ import { formatDate } from '@/ui/formatDate'
 import { LoadFailure, LoadingRows } from '@/ui/ListState'
 import { PageHeader } from '@/ui/PageHeader'
 import { useConfirmDelete } from '@/ui/useConfirmDelete'
+import { useLayout } from '@/ui/useLayout'
 import { useTitle } from '@/ui/useTitle'
 
 type Project = Schema['ProjectOut']
@@ -137,14 +139,16 @@ function ProjectCard({ project, onDelete }: { project: Project; onDelete: () => 
           >
             Sources
           </Link>
-          <button
-            type="button"
-            aria-label={`Delete ${project.name}`}
-            onClick={onDelete}
-            className={`${aside} w-8 hover:text-danger pointer-coarse:w-11`}
-          >
-            <Trash2 aria-hidden="true" className="size-4" />
-          </button>
+          {project.can_manage && (
+            <button
+              type="button"
+              aria-label={`Delete ${project.name}`}
+              onClick={onDelete}
+              className={`${aside} w-8 hover:text-danger pointer-coarse:w-11`}
+            >
+              <Trash2 aria-hidden="true" className="size-4" />
+            </button>
+          )}
         </div>
       </div>
       <h2 className="text-base font-extrabold wrap-anywhere">
@@ -181,6 +185,10 @@ export default function Projects() {
   const api = useApi()
   const client = useQueryClient()
   const projects = useProjects()
+  const workspace = useWorkspace()
+  // Only what the API says: until it has answered, nobody is offered anything.
+  const canCreate = workspace.data?.can_manage === true
+  const phone = useLayout() === 'phone'
   const headingRef = useRef<HTMLHeadingElement>(null)
   const [message, setMessage] = useState<Message | null>(null)
   const [creating, setCreating] = useState(false)
@@ -218,10 +226,18 @@ export default function Projects() {
           title="Projects"
           subtitle="Each project is one set of documentation you can ask about."
           action={
-            <Button type="button" onClick={startNew}>
-              <Plus aria-hidden="true" className="size-4" />
-              New project
-            </Button>
+            // Clerk's menu does not work in the phone's drawer, so it is here instead.
+            (phone || canCreate) && (
+              <div className="flex flex-wrap items-center gap-3">
+                {phone && <WorkspaceSwitcher placement="page" />}
+                {canCreate && (
+                  <Button type="button" onClick={startNew}>
+                    <Plus aria-hidden="true" className="size-4" />
+                    New project
+                  </Button>
+                )}
+              </div>
+            )
           }
         />
         <Announcement message={message} />
@@ -244,28 +260,33 @@ export default function Projects() {
                   onDelete={() => removal.ask(project)}
                 />
               ))}
-              <li className="flex">
-                <button
-                  type="button"
-                  onClick={startNew}
-                  className="flex min-h-54 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-stack font-extrabold text-blue transition-colors duration-150 hover:border-blue hover:bg-chip"
-                >
-                  <Plus aria-hidden="true" className="size-8" />
-                  New project
-                </button>
-              </li>
+              {canCreate && (
+                <li className="flex">
+                  <button
+                    type="button"
+                    onClick={startNew}
+                    className="flex min-h-54 w-full flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-stack font-extrabold text-blue transition-colors duration-150 hover:border-blue hover:bg-chip"
+                  >
+                    <Plus aria-hidden="true" className="size-8" />
+                    New project
+                  </button>
+                </li>
+              )}
             </ul>
           ) : (
             <EmptyState
               title="No projects yet"
               action={
-                <Button type="button" variant="secondary" onClick={startNew}>
-                  Create a project
-                </Button>
+                canCreate && (
+                  <Button type="button" variant="secondary" onClick={startNew}>
+                    Create a project
+                  </Button>
+                )
               }
             >
-              A project holds one set of documentation. Add its sources, then ask questions about
-              them.
+              {workspace.data && !canCreate
+                ? 'An admin has to create one. A project holds one set of documentation you can then ask about.'
+                : 'A project holds one set of documentation. Add its sources, then ask questions about them.'}
             </EmptyState>
           )}
         </div>

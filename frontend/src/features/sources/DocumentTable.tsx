@@ -25,7 +25,15 @@ const ICON = { upload: FileText, url: Globe, git: GitBranch }
 // A Git file's path says more than its title; a page's title says more than its address.
 const documentName = (doc: Doc) => (doc.kind === 'url' && doc.title) || doc.filename
 
-function DocumentRow({ doc, onDelete }: { doc: Doc; onDelete: () => void }) {
+function DocumentRow({
+  doc,
+  canManage,
+  onDelete,
+}: {
+  doc: Doc
+  canManage: boolean
+  onDelete: () => void
+}) {
   const name = documentName(doc)
   const url = doc.url && /^https?:\/\//i.test(doc.url) ? doc.url : null
   const Icon = ICON[doc.kind]
@@ -74,18 +82,20 @@ function DocumentRow({ doc, onDelete }: { doc: Doc; onDelete: () => void }) {
       <td className="hidden w-28 py-3.5 pr-3 text-[0.78rem] text-muted @2xl:table-cell">
         {passages > 0 && `${passages} ${passages === 1 ? 'passage' : 'passages'}`}
       </td>
-      <td className="w-13 py-2 pr-2.5 text-right pointer-coarse:w-14">
-        <Button
-          type="button"
-          variant="quiet"
-          aria-label={`Delete ${name}`}
-          disabled={doc.status === 'deleting'}
-          onClick={onDelete}
-          className="w-9 px-0 text-muted enabled:hover:text-danger pointer-coarse:w-11"
-        >
-          <Trash2 aria-hidden="true" className="size-4" />
-        </Button>
-      </td>
+      {canManage && (
+        <td className="w-13 py-2 pr-2.5 text-right pointer-coarse:w-14">
+          <Button
+            type="button"
+            variant="quiet"
+            aria-label={`Delete ${name}`}
+            disabled={doc.status === 'deleting'}
+            onClick={onDelete}
+            className="w-9 px-0 text-muted enabled:hover:text-danger pointer-coarse:w-11"
+          >
+            <Trash2 aria-hidden="true" className="size-4" />
+          </Button>
+        </td>
+      )}
     </tr>
   )
 }
@@ -93,10 +103,12 @@ function DocumentRow({ doc, onDelete }: { doc: Doc; onDelete: () => void }) {
 export type DocumentTableProps = {
   projectId: string
   query: UseQueryResult<Doc[]>
+  /** Members read the list; they cannot delete. */
+  canManage: boolean
 }
 
 /** Every document of the project, from sources and uploads, with its progress. */
-export function DocumentTable({ projectId, query }: DocumentTableProps) {
+export function DocumentTable({ projectId, query, canManage }: DocumentTableProps) {
   const api = useApi()
   const client = useQueryClient()
   const headingRef = useRef<HTMLHeadingElement>(null)
@@ -152,19 +164,26 @@ export function DocumentTable({ projectId, query }: DocumentTableProps) {
                   <th scope="col" className="hidden @2xl:table-cell">
                     Passages
                   </th>
-                  <th scope="col">Actions</th>
+                  {canManage && <th scope="col">Actions</th>}
                 </tr>
               </thead>
               <tbody>
                 {query.data.map((doc) => (
-                  <DocumentRow key={doc.id} doc={doc} onDelete={() => removal.ask(doc)} />
+                  <DocumentRow
+                    key={doc.id}
+                    doc={doc}
+                    canManage={canManage}
+                    onDelete={() => removal.ask(doc)}
+                  />
                 ))}
               </tbody>
             </table>
           </div>
         ) : (
           <EmptyState title="No documents yet">
-            Add a source or upload a file. Each document appears here as it is read.
+            {canManage
+              ? 'Add a source or upload a file. Each document appears here as it is read.'
+              : 'Each document appears here as it is read.'}
           </EmptyState>
         )}
       </div>

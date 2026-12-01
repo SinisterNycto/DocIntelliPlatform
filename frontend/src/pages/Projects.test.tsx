@@ -259,3 +259,81 @@ describe('Projects page', () => {
     expect(await screen.findByText("Couldn't delete HTTP project")).toBeInTheDocument()
   })
 })
+
+describe('Projects page in a workspace', () => {
+  const orgProject = (id: string, name: string, can_manage: boolean) => ({
+    ...project(id, name),
+    org_id: 'org_1',
+    can_manage,
+  })
+  const noneOf = (name: string | RegExp) => screen.queryAllByRole('button', { name })
+
+  function inWorkspace(
+    role: 'admin' | 'member',
+    projects: Schema['ProjectOut'][],
+    can_manage = role === 'admin',
+  ) {
+    window.localStorage.setItem('stub.workspace', role)
+    return setup(projects, {
+      'GET /api/workspace': () => json({ org_id: 'org_1', can_manage }),
+    })
+  }
+
+  it('shows an admin every action', async () => {
+    inWorkspace('admin', [orgProject('p1', 'Handbook', true)])
+    await screen.findByRole('link', { name: 'Handbook' })
+    expect(await screen.findAllByRole('button', { name: 'New project' })).not.toHaveLength(0)
+    expect(screen.getByRole('button', { name: 'Delete Handbook' })).toBeInTheDocument()
+  })
+
+  it('shows a member the projects but no way to create or delete one', async () => {
+    inWorkspace('member', [orgProject('p1', 'Handbook', false)])
+    await screen.findByRole('link', { name: 'Handbook' })
+    // Both answers are in: the workspace is read as well.
+    await waitFor(() => expect(screen.getByRole('link', { name: 'Sources of Handbook' })).toBeVisible())
+    expect(noneOf('New project')).toHaveLength(0)
+    expect(noneOf('Create a project')).toHaveLength(0)
+    expect(noneOf(/^Delete /)).toHaveLength(0)
+    expect(screen.getByRole('link', { name: 'Handbook' })).toHaveAttribute('href', '/app/p/p1')
+  })
+
+  it('tells a member of an empty workspace that an admin has to create a project', async () => {
+    inWorkspace('member', [])
+    expect(await screen.findByText(/An admin has to create one/)).toBeInTheDocument()
+    expect(noneOf('New project')).toHaveLength(0)
+    expect(noneOf('Create a project')).toHaveLength(0)
+  })
+
+  it('offers an admin of an empty workspace to create a project', async () => {
+    inWorkspace('admin', [])
+    expect(await screen.findByRole('button', { name: 'Create a project' })).toBeInTheDocument()
+    expect(screen.queryByText(/An admin has to create one/)).not.toBeInTheDocument()
+  })
+
+  it('hides the create button while it is not known whether the workspace allows it', async () => {
+    fakeApi({
+      'GET /api/projects': () => json([]),
+      'GET /api/workspace': () => new Promise<Response>(() => {}),
+    })
+    renderRoute('/app')
+    expect(await screen.findByText('No projects yet')).toBeInTheDocument()
+    expect(noneOf(/New project|Create a project/)).toHaveLength(0)
+  })
+
+  it('has the workspace switcher in the rail', async () => {
+    setup([http])
+    const rail = await screen.findByRole('navigation', { name: 'Workspace' })
+    expect(within(rail).getByRole('group', { name: 'Switch workspace' })).toBeInTheDocument()
+  })
+
+  it('has the switcher in the page header on a phone, and not in the drawer', async () => {
+    screenWidth(390)
+    const { user } = setup([http])
+    const header = (await screen.findByRole('heading', { level: 1, name: 'Projects' }))
+      .parentElement!.parentElement!
+    expect(within(header).getByRole('group', { name: 'Switch workspace' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Menu' }))
+    const drawer = screen.getByRole('dialog', { name: 'Menu' })
+    expect(within(drawer).queryByRole('group', { name: 'Switch workspace' })).not.toBeInTheDocument()
+  })
+})

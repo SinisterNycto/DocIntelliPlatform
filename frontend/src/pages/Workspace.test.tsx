@@ -653,7 +653,15 @@ describe('Workspace: history and sources', () => {
       '/app',
     )
     expect(screen.getByText('project not found')).toBeInTheDocument()
+    expect(screen.getByText(/switch workspace/i)).toBeInTheDocument()
     expect(screen.queryByRole('textbox', { name: 'Your question' })).not.toBeInTheDocument()
+  })
+
+  it('tells a member that an admin has to add documents', async () => {
+    const member = project({ org_id: 'org_1', can_manage: false })
+    setup('/app/p/p1', { documents: [] }, { 'GET /api/projects/p1': () => json(member) })
+    expect(await screen.findByText(/An admin has to add documents/)).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Go to sources' })).not.toBeInTheDocument()
   })
 
   it('points to Sources while no document is ready', async () => {

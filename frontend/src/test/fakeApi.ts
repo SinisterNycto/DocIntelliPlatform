@@ -22,8 +22,14 @@ async function readBody(request: Request): Promise<unknown> {
   return type.startsWith('application/json') ? request.clone().json() : null
 }
 
+/** The workspace every page asks for; a test that cares about it lists its own. */
+const personalWorkspace: Routes = {
+  'GET /api/workspace': () => json({ org_id: null, can_manage: true }),
+}
+
 /** Returns the calls made and the (live) routes, so a test can change an answer. */
-export function fakeApi(routes: Routes) {
+export function fakeApi(given: Routes) {
+  const routes: Routes = { ...personalWorkspace, ...given }
   const calls: Call[] = []
   vi.stubGlobal(
     'fetch',

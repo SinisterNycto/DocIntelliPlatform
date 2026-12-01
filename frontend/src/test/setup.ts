@@ -27,4 +27,8 @@ HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
   this.dispatchEvent(new Event('close'))
 }
 
-afterEach(cleanup)
+// The e2e sign-in stub keeps its workspace here.
+afterEach(() => {
+  cleanup()
+  window.localStorage.clear()
+})

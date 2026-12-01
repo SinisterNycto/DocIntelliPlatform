@@ -109,6 +109,8 @@ function document(synced: boolean): Schema['DocumentOut'] {
 /** The few endpoints the flow needs, with just enough memory to behave like the API. */
 function fakeApi() {
   const state = { created: false, added: false, synced: false, thread: false, asked: false }
+  // What the API says about the active workspace and its one project.
+  const workspace = { org_id: null as string | null, can_manage: true }
   const sent: Record<string, unknown> = {}
   const json = (route: Route, body: unknown, status = 200) =>
     route.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } })
@@ -117,13 +119,15 @@ function fakeApi() {
   const page = <T>(items: T[]) => ({ items, next_cursor: null })
 
   const endpoints: Record<string, (route: Route) => Promise<void>> = {
-    'GET /api/projects': (route) => json(route, state.created ? [project] : []),
+    'GET /api/workspace': (route) => json(route, workspace),
+    'GET /api/projects': (route) =>
+      json(route, state.created ? [{ ...project, ...workspace }] : []),
     'POST /api/projects': (route) => {
       state.created = true
       sent.project = route.request().postDataJSON()
       return json(route, project, 201)
     },
-    [`GET ${projectPath}`]: (route) => json(route, project),
+    [`GET ${projectPath}`]: (route) => json(route, { ...project, ...workspace }),
     [`GET ${projectPath}/sources`]: (route) =>
       json(route, state.added ? [source(state.synced)] : []),
     [`POST ${projectPath}/sources`]: (route) => {
@@ -150,7 +154,19 @@ function fakeApi() {
     },
   }
 
-  return { endpoints, sent, finishSync: () => void (state.synced = true) }
+  return {
+    endpoints,
+    sent,
+    finishSync: () => void (state.synced = true),
+    /** The project already exists in a shared workspace the person is a member of. */
+    asMember: () => {
+      workspace.org_id = 'org_member'
+      workspace.can_manage = false
+      state.created = true
+      state.added = true
+      state.synced = true
+    },
+  }
 }
 
 type Network = ReturnType<typeof fakeApi> & {
@@ -262,4 +278,28 @@ test('the landing page asks the API for nothing', async ({ page, network }) => {
   await page.waitForLoadState('networkidle')
 
   expect(network.apiCalls).toEqual([])
+})
+
+test('a member of an organization reads, and is offered nothing to change', async ({
+  page,
+  network,
+}) => {
+  network.asMember()
+  await page.addInitScript("window.localStorage.setItem('stub.workspace', 'member')")
+  await page.goto('/app')
+  await expect(page.getByRole('link', { name: project.name, exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /New project/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Delete / })).toHaveCount(0)
+
+  await page.getByRole('link', { name: `Sources of ${project.name}` }).click()
+  await expect(page.getByRole('list', { name: 'Sources' }).getByRole('listitem')).toBeVisible()
+  await expect(page.getByRole('form', { name: 'Add a source' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^(More for|Delete) / })).toHaveCount(0)
+
+  // Switching workspace goes back to Projects.
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('button', { name: 'Personal account' })
+    .click()
+  await expect(page).toHaveURL('/app')
 })

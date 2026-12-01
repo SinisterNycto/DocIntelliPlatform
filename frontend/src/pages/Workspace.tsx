@@ -16,6 +16,7 @@ import { useSendMessage } from '@/features/chat/useSendMessage'
 import { useStickToBottom } from '@/features/chat/useStickToBottom'
 import { Announcement, errorMessage } from '@/ui/Announcement'
 import { AppShell } from '@/ui/AppShell'
+import { MissingProject } from '@/ui/MissingProject'
 import { Button } from '@/ui/Button'
 import { cn } from '@/ui/cn'
 import { Drawer } from '@/ui/Drawer'
@@ -84,9 +85,11 @@ function sendFailure(error: unknown) {
 function NothingYet({
   projectId,
   documents,
+  canManage,
 }: {
   projectId: string
   documents: Schema['DocumentOut'][]
+  canManage: boolean
 }) {
   if (documents.some(answers)) {
     return (
@@ -100,17 +103,21 @@ function NothingYet({
     <EmptyState
       title="No documents ready yet"
       action={
-        <Link
-          to={`/app/p/${projectId}/sources`}
-          className="font-bold text-blue underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
-        >
-          Go to sources
-        </Link>
+        canManage && (
+          <Link
+            to={`/app/p/${projectId}/sources`}
+            className="font-bold text-blue underline pointer-coarse:inline-flex pointer-coarse:min-h-11 pointer-coarse:items-center"
+          >
+            Go to sources
+          </Link>
+        )
       }
     >
       {reading
         ? 'Your documents are still being read. This page updates by itself.'
-        : 'Add a web page, a repository or a file, then ask about it.'}
+        : canManage
+          ? 'Add a web page, a repository or a file, then ask about it.'
+          : 'An admin has to add documents before you can ask about them.'}
     </EmptyState>
   )
 }
@@ -166,7 +173,6 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   useTitle(title)
 
   if (missing(project)) {
-    const { title, detail } = describeError(project.error)
     return (
       <AppShell current="chat">
         <main className="px-4 py-5 sm:px-9 sm:py-6">
@@ -174,17 +180,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
             Chat
           </h1>
           <div className="max-w-2xl">
-            <Notice
-              tone="error"
-              title={title}
-              action={
-                <Link to="/app" className="font-bold text-blue underline">
-                  Back to projects
-                </Link>
-              }
-            >
-              {detail}
-            </Notice>
+            <MissingProject error={project.error} />
           </div>
         </main>
       </AppShell>
@@ -212,6 +208,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const noThread = threadId !== null && missing(messages) && !live
   const loading = threadId !== null && messages.isPending && !live
   const unread = threadId !== null && !loading && !messages.data && !live
+  // Only what the API says: nothing is offered before it is known.
+  const canManage = project.data?.can_manage === true
   const noneReady = documents.data && !documents.data.some(answers)
 
   const answer = (exchange: Exchange) => {
@@ -342,7 +340,11 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
                 />
               ) : exchanges.length === 0 ? (
                 documents.data && (
-                  <NothingYet projectId={projectId} documents={documents.data} />
+                  <NothingYet
+                    projectId={projectId}
+                    documents={documents.data}
+                    canManage={canManage}
+                  />
                 )
               ) : (
                 <>
