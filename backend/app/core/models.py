@@ -6,6 +6,8 @@ from pydantic import AfterValidator, BaseModel, ConfigDict, Field, GetJsonSchema
 from pydantic.json_schema import JsonSchemaValue
 from pydantic_core import core_schema
 
+from app.core.workspace import Principal
+
 
 def _as_utc(value: datetime) -> datetime:
     return value.replace(tzinfo=UTC) if value.tzinfo is None else value
@@ -50,7 +52,8 @@ class PyObjectId(ObjectId):
 
 class ProjectModel(BaseModel):
     id: PyObjectId | None = Field(alias="_id", default=None)
-    user_id: str
+    user_id: str  # who created it
+    org_id: str | None = None  # the Clerk organization it belongs to; none means personal
     name: str
     description: str | None = ""
     status: str = "active"  # active | deleting (hidden while the worker removes its data)
@@ -69,9 +72,11 @@ class ProjectOut(BaseModel):
     status: Literal["active", "deleting"]
     embedder_id: str | None = None
     created_at: UtcDatetime
+    org_id: str | None
+    can_manage: bool
 
     @classmethod
-    def from_mongo(cls, doc: dict) -> "ProjectOut":
+    def from_mongo(cls, doc: dict, who: Principal) -> "ProjectOut":
         return cls(
             id=str(doc["_id"]),
             name=doc["name"],
@@ -79,4 +84,6 @@ class ProjectOut(BaseModel):
             status=doc.get("status") or "active",
             embedder_id=doc.get("embedder_id"),
             created_at=doc["created_at"],
+            org_id=doc.get("org_id"),
+            can_manage=who.can_manage,
         )

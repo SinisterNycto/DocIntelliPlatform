@@ -3,10 +3,11 @@
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException
 
-from app.api.auth import get_current_user
-from app.api.deps import load_owned_project
+from app.api.auth import get_principal
+from app.api.deps import load_project
 from app.api.responses import ChunkOut, errors
 from app.core.database import get_db
+from app.core.workspace import Principal
 from app.rag.retrieval import source_for
 
 router = APIRouter()
@@ -15,7 +16,7 @@ PASSAGE_NOT_FOUND = "passage not found"
 
 
 @router.get("/{chunk_id}", response_model=ChunkOut, responses=errors(401, 404))
-async def get_chunk(chunk_id: str, user_id: str = Depends(get_current_user), db=Depends(get_db)):
+async def get_chunk(chunk_id: str, who: Principal = Depends(get_principal), db=Depends(get_db)):
     """A cited passage. `active` is false when its document was re-ingested since, so the
     passage is no longer what the document says. A missing, foreign or malformed ID is a 404."""
     not_found = HTTPException(status_code=404, detail=PASSAGE_NOT_FOUND)
@@ -26,7 +27,7 @@ async def get_chunk(chunk_id: str, user_id: str = Depends(get_current_user), db=
     if doc is None or doc.get("status") == "deleting" or doc["project_id"] != chunk["project_id"]:
         raise not_found
     try:
-        await load_owned_project(db, doc["project_id"], user_id)
+        await load_project(db, doc["project_id"], who)
     except HTTPException:
         raise not_found from None
     source = source_for(doc, chunk.get("page"))

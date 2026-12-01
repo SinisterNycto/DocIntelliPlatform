@@ -21,6 +21,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt.algorithms import RSAAlgorithm
 
 from app.core.config import settings
+from app.core.workspace import Principal
 
 logger = logging.getLogger(__name__)
 
@@ -128,17 +129,31 @@ def _unauthorized(reason: str) -> HTTPException:
     )
 
 
-async def get_current_user(
+def _organization(payload: dict) -> tuple[str | None, str | None]:
+    """The active organization of a Clerk v2 session token: its `o` claim is
+    `{"id": ..., "rol": ...}` (the role without the `org:` prefix) and is absent for a personal
+    session. A claim that is present but not that shape is rejected, never read as personal."""
+    if "o" not in payload:
+        return None, None
+    claim = payload["o"]
+    org_id = claim.get("id") if isinstance(claim, dict) else None
+    role = claim.get("rol") if isinstance(claim, dict) else None
+    if not isinstance(org_id, str) or not org_id or not isinstance(role, str) or not role:
+        raise _unauthorized("malformed organization claim")
+    return org_id, role
+
+
+async def get_principal(
     credentials: HTTPAuthorizationCredentials | None = Security(bearer_scheme),
     jwks: JWKSCache = Depends(get_jwks_cache),
-) -> str:
+) -> Principal:
     if credentials is None or not credentials.credentials:
         raise _unauthorized("missing bearer token")
     token = credentials.credentials
 
     eval_user = _eval_user(token)
     if eval_user is not None:
-        return eval_user
+        return Principal(eval_user)
 
     try:
         header = jwt.get_unverified_header(token)
@@ -178,4 +193,10 @@ async def get_current_user(
     user_id = payload.get("sub")
     if not isinstance(user_id, str) or not user_id:
         raise _unauthorized("empty sub")
-    return user_id
+    org_id, org_role = _organization(payload)
+    return Principal(user_id, org_id, org_role)
+
+
+async def get_current_user(principal: Principal = Depends(get_principal)) -> str:
+    """The caller's user ID, for data that belongs to a person (conversations, ratings)."""
+    return principal.user_id

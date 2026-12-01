@@ -28,6 +28,7 @@ def get_db() -> AsyncDatabase:
 async def init_db(db: AsyncDatabase) -> None:
     """Create the indexes the API's queries rely on. Safe to run on every startup."""
     await db.projects.create_index([("user_id", ASCENDING), ("created_at", DESCENDING)])
+    await db.projects.create_index([("org_id", ASCENDING), ("created_at", DESCENDING)])
     await db.documents.create_index([("project_id", ASCENDING)])
     await db.documents.create_index([("project_id", ASCENDING), ("status", ASCENDING)])
     await db.documents.create_index([("status", ASCENDING), ("status_changed_at", ASCENDING)])

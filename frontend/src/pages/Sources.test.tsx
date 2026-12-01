@@ -16,6 +16,8 @@ const project: Schema['ProjectOut'] = {
   description: '',
   status: 'active',
   created_at: '2026-11-20T10:00:00Z',
+  org_id: null,
+  can_manage: true,
 }
 
 function setup(state: State = {}, routes: Routes = {}) {

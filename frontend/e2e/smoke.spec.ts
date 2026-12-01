@@ -34,6 +34,8 @@ const project: Schema['ProjectOut'] = {
   description: '',
   status: 'active',
   created_at: NOW,
+  org_id: null,
+  can_manage: true,
 }
 
 const thread: Schema['ThreadOut'] = {

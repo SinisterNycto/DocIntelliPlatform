@@ -9,6 +9,8 @@ export const project = (overrides: Partial<Schema['ProjectOut']> = {}): Schema['
   description: '',
   status: 'active',
   created_at: T,
+  org_id: null,
+  can_manage: true,
   ...overrides,
 })
 

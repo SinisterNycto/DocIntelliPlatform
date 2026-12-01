@@ -14,6 +14,8 @@ const project = (id: string, name: string, description = ''): Schema['ProjectOut
   description,
   status: 'active',
   created_at: '2026-11-20T10:00:00Z',
+  org_id: null,
+  can_manage: true,
 })
 
 const http = project('p1', 'HTTP project', 'RFC 9110 and httpx')

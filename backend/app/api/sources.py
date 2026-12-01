@@ -9,13 +9,15 @@ from fastapi import APIRouter, Depends, HTTPException
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from app.api.auth import get_current_user
+from app.api.auth import get_principal
 from app.api.deps import (
     ensure_index_matches,
-    get_owned_project,
+    get_managed_project,
+    get_managed_source,
     get_owned_source,
+    get_workspace_project,
     ingest_limit,
-    load_owned_project,
+    load_project,
 )
 from app.api.responses import AcceptedResponse, DocumentCounts, SourceOut, errors
 from app.api.schemas import SourceCreate, SourceUpdate
@@ -24,6 +26,7 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.net import UnsafeURLError, assert_public_http_url
 from app.core.ratelimit import rate_limit
+from app.core.workspace import Principal
 from app.ingest import state
 from app.sources import git
 from app.sources.sync import (
@@ -97,8 +100,8 @@ async def _source_out(db, source: dict) -> SourceOut:
 )
 async def create_source(
     body: SourceCreate,
-    project: dict = Depends(get_owned_project),
-    user_id: str = Depends(get_current_user),
+    project: dict = Depends(get_managed_project),
+    who: Principal = Depends(get_principal),
     db=Depends(get_db),
     services: Services = Depends(get_services),
 ):
@@ -139,7 +142,7 @@ async def create_source(
     run_id = uuid.uuid4().hex
     row = {
         "project_id": project_id,
-        "user_id": user_id,
+        "user_id": who.user_id,  # who added it; access goes by project
         "type": config["type"],
         "key": key,
         "config": config,
@@ -172,7 +175,7 @@ async def create_source(
     response_model=list[SourceOut],
     responses=errors(401, 404),
 )
-async def list_sources(project: dict = Depends(get_owned_project), db=Depends(get_db)):
+async def list_sources(project: dict = Depends(get_workspace_project), db=Depends(get_db)):
     """The project's sources, newest first (at most the per-project source limit)."""
     project_id = str(project["_id"])
     counts = await _counts(db, {"project_id": project_id, "source_id": {"$type": "string"}})
@@ -185,9 +188,9 @@ async def get_source(source: dict = Depends(get_owned_source), db=Depends(get_db
     return await _source_out(db, source)
 
 
-@router.patch("/sources/{source_id}", response_model=SourceOut, responses=errors(401, 404))
+@router.patch("/sources/{source_id}", response_model=SourceOut, responses=errors(401, 403, 404))
 async def update_source(
-    body: SourceUpdate, source: dict = Depends(get_owned_source), db=Depends(get_db)
+    body: SourceUpdate, source: dict = Depends(get_managed_source), db=Depends(get_db)
 ):
     """Change how often the source re-syncs; the next run is counted from now."""
     updated = await db.sources.find_one_and_update(
@@ -209,17 +212,17 @@ async def update_source(
     "/sources/{source_id}/sync",
     status_code=202,
     response_model=SourceOut,
-    responses=errors(401, 404, 409, 429),
+    responses=errors(401, 403, 404, 409, 429),
     dependencies=[sync_limit],
 )
 async def sync_source_now(
-    source: dict = Depends(get_owned_source),
-    user_id: str = Depends(get_current_user),
+    source: dict = Depends(get_managed_source),
+    who: Principal = Depends(get_principal),
     db=Depends(get_db),
     services: Services = Depends(get_services),
 ):
     """Start a sync now instead of waiting for the schedule."""
-    project = await load_owned_project(db, source["project_id"], user_id)
+    project = await load_project(db, source["project_id"], who)
     ensure_index_matches(project, services)
     source_id = str(source["_id"])
     run_id = await claim_async(db, source_id, datetime.now(UTC))
@@ -238,9 +241,9 @@ async def sync_source_now(
     "/sources/{source_id}",
     status_code=202,
     response_model=AcceptedResponse,
-    responses=errors(401, 404),
+    responses=errors(401, 403, 404),
 )
-async def delete_source(source: dict = Depends(get_owned_source), db=Depends(get_db)):
+async def delete_source(source: dict = Depends(get_managed_source), db=Depends(get_db)):
     """Delete the source and every document it brought in."""
     source_id, project_id = str(source["_id"]), source["project_id"]
     # Hidden from answers and search at once; the worker removes vectors and chunks.

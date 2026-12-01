@@ -268,3 +268,84 @@ def test_short_eval_token_rejected():
 
     with pytest.raises(ValidationError, match="EVAL_AUTH_TOKEN"):
         Settings(_env_file=None, EVAL_AUTH_TOKEN="short")
+
+
+async def principal_for(client, use_jwks, key, **claims):
+    use_jwks(FakeJWKS([key[1]]))
+    response = await client.get(
+        "/api/workspace",
+        headers={"Authorization": f"Bearer {token(key[0], 'kid-a', **claims)}"},
+    )
+    return response
+
+
+async def test_token_without_org_claim_is_personal(client, use_jwks, key_a):
+    response = await principal_for(client, use_jwks, key_a)
+
+    assert response.status_code == 200
+    assert response.json() == {"org_id": None, "can_manage": True}
+
+
+async def test_org_claim_admin(client, use_jwks, key_a):
+    response = await principal_for(client, use_jwks, key_a, o={"id": "org_1", "rol": "admin"})
+
+    assert response.json() == {"org_id": "org_1", "can_manage": True}
+
+
+async def test_org_claim_member(client, use_jwks, key_a):
+    response = await principal_for(client, use_jwks, key_a, o={"id": "org_1", "rol": "member"})
+
+    assert response.json() == {"org_id": "org_1", "can_manage": False}
+
+
+async def test_get_principal_values(key_a):
+    from fastapi.security import HTTPAuthorizationCredentials
+
+    from app.api.auth import get_principal
+
+    cache = JWKSCache(fetch=FakeJWKS([key_a[1]]))
+
+    def creds(**claims):
+        bearer = token(key_a[0], "kid-a", **claims)
+        return HTTPAuthorizationCredentials(scheme="Bearer", credentials=bearer)
+
+    personal = await get_principal(creds(sub="user_a"), cache)
+    admin = await get_principal(creds(sub="user_a", o={"id": "org_1", "rol": "admin"}), cache)
+
+    assert (personal.user_id, personal.org_id, personal.org_role) == ("user_a", None, None)
+    assert (admin.user_id, admin.org_id, admin.org_role) == ("user_a", "org_1", "admin")
+
+
+@pytest.mark.parametrize(
+    "claim",
+    [
+        "org_1",
+        {},
+        {"id": ""},
+        {"id": "org_1"},
+        {"id": "org_1", "rol": ""},
+        {"id": 5, "rol": "admin"},
+        None,
+        [],
+    ],
+    ids=["string", "empty", "empty_id", "no_rol", "empty_rol", "int_id", "null", "list"],
+)
+async def test_malformed_org_claim_is_401(client, use_jwks, key_a, claim):
+    use_jwks(FakeJWKS([key_a[1]]))
+    # `token` drops None claims, so build the malformed one by hand.
+    now = int(time.time())
+    claims = {"sub": "u", "iss": ISSUER, "azp": AZP, "iat": now, "exp": now + 300, "o": claim}
+    bearer = jwt.encode(claims, key_a[0], algorithm="RS256", headers={"kid": "kid-a"})
+
+    response = await client.get("/api/workspace", headers={"Authorization": f"Bearer {bearer}"})
+
+    assert response.status_code == 401
+    assert response.json() == INVALID
+
+
+async def test_eval_token_is_a_personal_workspace(client, use_jwks, eval_token):
+    use_jwks(FakeJWKS([]))
+
+    response = await client.get("/api/workspace", headers={"Authorization": f"Bearer {eval_token}"})
+
+    assert response.json() == {"org_id": None, "can_manage": True}

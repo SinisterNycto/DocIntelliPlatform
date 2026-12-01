@@ -166,10 +166,12 @@ async def client(app):
 
 @pytest.fixture
 def login(app):
-    from app.api.auth import get_current_user
+    from app.api.auth import get_principal
+    from app.core.workspace import Principal
 
-    def _login(user_id: str) -> None:
-        app.dependency_overrides[get_current_user] = lambda: user_id
+    def _login(user_id: str, org_id: str | None = None, role: str | None = None) -> None:
+        principal = Principal(user_id, org_id, role)
+        app.dependency_overrides[get_principal] = lambda: principal
 
     return _login
 

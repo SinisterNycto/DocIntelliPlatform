@@ -8,12 +8,12 @@ from datetime import UTC, datetime
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from app.api.auth import get_current_user
+from app.api.auth import get_current_user, get_principal
 from app.api.deps import (
     ensure_index_matches,
-    get_owned_project,
     get_owned_thread,
-    load_owned_project,
+    get_workspace_project,
+    load_project,
 )
 from app.api.pagination import before, encode_cursor
 from app.api.responses import (
@@ -29,6 +29,7 @@ from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.ratelimit import rate_limit
+from app.core.workspace import Principal
 from app.services.chat import (
     acquire_reply_lock,
     release_reply_lock,
@@ -47,7 +48,7 @@ _TRACE_DELETE_BATCH = 1000
     responses=errors(400, 401, 404),
 )
 async def list_threads(
-    project: dict = Depends(get_owned_project),
+    project: dict = Depends(get_workspace_project),
     user_id: str = Depends(get_current_user),
     db=Depends(get_db),
     limit: int = Query(20, ge=1, le=100),
@@ -77,7 +78,7 @@ async def list_threads(
 )
 async def create_thread(
     body: ThreadCreate,
-    project: dict = Depends(get_owned_project),
+    project: dict = Depends(get_workspace_project),
     user_id: str = Depends(get_current_user),
     db=Depends(get_db),
 ):
@@ -172,14 +173,14 @@ class ReplySlot:
 
 async def reserve_reply(
     thread: dict = Depends(get_owned_thread),
-    user_id: str = Depends(get_current_user),
+    who: Principal = Depends(get_principal),
     db=Depends(get_db),
     services: Services = Depends(get_services),
 ) -> AsyncIterator[ReplySlot]:
     """Everything that can fail with a plain JSON error before the stream starts: the project's
     embedder, then the thread's lock. The lock is released when the request ends, should the
     stream not have released it (it never started, or the request failed validation)."""
-    project = await load_owned_project(db, thread["project_id"], user_id)
+    project = await load_project(db, thread["project_id"], who)
     ensure_index_matches(project, services)
     lock = await acquire_reply_lock(db, thread)
     try:

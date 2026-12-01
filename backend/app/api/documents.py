@@ -6,12 +6,14 @@ import anyio
 from bson import ObjectId
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
 
-from app.api.auth import get_current_user
+from app.api.auth import get_principal
 from app.api.deps import (
     ensure_index_matches,
-    get_owned_project,
+    get_managed_project,
+    get_workspace_project,
     ingest_limit,
-    load_owned_project,
+    load_project,
+    require_manage,
 )
 from app.api.responses import (
     AcceptedResponse,
@@ -24,6 +26,7 @@ from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.files import sanitize_filename, upload_ext_for
+from app.core.workspace import Principal
 from app.ingest.pipeline import upload_path
 from app.ingest.state import DocumentBusy, upsert_document
 from app.tasks import enqueue
@@ -55,7 +58,7 @@ async def _check_document_quota(db, project_id: str, uri: str) -> None:
 async def list_documents(
     source_id: str | None = None,
     status: DocumentStatus | None = Query(default=None),
-    project: dict = Depends(get_owned_project),
+    project: dict = Depends(get_workspace_project),
     db=Depends(get_db),
 ):
     """The project's documents, newest first (at most the per-project document limit)."""
@@ -70,16 +73,16 @@ async def list_documents(
     return [DocumentOut.from_mongo(doc) async for doc in cursor]
 
 
-async def _load_owned_document(db, document_id: str, user_id: str) -> dict:
-    """The document if `user_id` owns its project. Missing, malformed and foreign IDs get the
-    same 404."""
+async def _load_document(db, document_id: str, who: Principal) -> dict:
+    """The document if its project is in the caller's workspace. Missing, malformed and foreign
+    IDs get the same 404."""
     if not ObjectId.is_valid(document_id):
         raise HTTPException(status_code=404, detail=DOCUMENT_NOT_FOUND)
     doc = await db.documents.find_one({"_id": ObjectId(document_id)})
     if not doc:
         raise HTTPException(status_code=404, detail=DOCUMENT_NOT_FOUND)
     try:
-        await load_owned_project(db, doc["project_id"], user_id)
+        await load_project(db, doc["project_id"], who)
     except HTTPException as exc:
         # Someone else's document looks exactly like a missing one.
         raise HTTPException(status_code=404, detail=DOCUMENT_NOT_FOUND) from exc
@@ -88,9 +91,9 @@ async def _load_owned_document(db, document_id: str, user_id: str) -> dict:
 
 @router.get("/documents/{document_id}", response_model=DocumentOut, responses=errors(401, 404))
 async def get_document(
-    document_id: str, user_id: str = Depends(get_current_user), db=Depends(get_db)
+    document_id: str, who: Principal = Depends(get_principal), db=Depends(get_db)
 ):
-    return DocumentOut.from_mongo(await _load_owned_document(db, document_id, user_id))
+    return DocumentOut.from_mongo(await _load_document(db, document_id, who))
 
 
 @router.post(
@@ -102,7 +105,7 @@ async def get_document(
 )
 async def upload_file(
     file: UploadFile = File(...),
-    project: dict = Depends(get_owned_project),
+    project: dict = Depends(get_managed_project),
     db=Depends(get_db),
     services: Services = Depends(get_services),
 ):
@@ -189,12 +192,13 @@ async def _save_upload(file: UploadFile, dest: anyio.Path, ext: str, max_bytes: 
     "/documents/{document_id}",
     status_code=202,
     response_model=AcceptedResponse,
-    responses=errors(401, 404),
+    responses=errors(401, 403, 404),
 )
 async def delete_document(
-    document_id: str, user_id: str = Depends(get_current_user), db=Depends(get_db)
+    document_id: str, who: Principal = Depends(get_principal), db=Depends(get_db)
 ):
-    doc = await _load_owned_document(db, document_id, user_id)
+    doc = await _load_document(db, document_id, who)
+    require_manage(who)
 
     # Hidden from answers and search at once; the worker removes vectors and chunks.
     now = datetime.now(UTC)

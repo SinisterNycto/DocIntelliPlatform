@@ -25,8 +25,12 @@ async def request_project_deletion(db: AsyncDatabase, project_id: str) -> None:
 
 
 async def request_user_deletion(db: AsyncDatabase, user_id: str) -> int:
-    """Delete every project a user owns. Returns how many projects were scheduled."""
-    project_ids = [str(p["_id"]) async for p in db.projects.find({"user_id": user_id}, {"_id": 1})]
+    """Delete every personal project a user owns (organization projects they created stay with
+    the organization). Returns how many projects were scheduled."""
+    project_ids = [
+        str(p["_id"])
+        async for p in db.projects.find({"user_id": user_id, "org_id": None}, {"_id": 1})
+    ]
     for project_id in project_ids:
         await request_project_deletion(db, project_id)
     logger.info("Scheduled deletion of %d projects for user %s", len(project_ids), user_id)

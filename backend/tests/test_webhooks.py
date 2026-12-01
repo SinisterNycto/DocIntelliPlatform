@@ -62,3 +62,18 @@ async def test_webhook_bad_signature_rejected(client, db, celery_tasks):
     assert response.status_code == 400
     assert await db.projects.count_documents({"status": "deleting"}) == 0
     assert celery_tasks.calls == []
+
+
+async def test_user_deleted_keeps_organization_projects_they_created(client, db, celery_tasks):
+    await db.projects.insert_many(
+        [
+            {"user_id": "user_a", "name": "mine"},
+            {"user_id": "user_a", "org_id": "org_1", "name": "ours"},
+        ]
+    )
+    body = json.dumps({"type": "user.deleted", "data": {"id": "user_a"}})
+
+    await client.post("/api/webhooks/clerk", content=body, headers=signed_headers(body))
+
+    statuses = {p["name"]: p.get("status", "active") async for p in db.projects.find({})}
+    assert statuses == {"mine": "deleting", "ours": "active"}

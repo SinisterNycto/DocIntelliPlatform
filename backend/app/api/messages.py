@@ -7,7 +7,7 @@ from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 
 from app.api.auth import get_current_user
-from app.api.deps import get_owned_message, get_owned_project
+from app.api.deps import get_owned_message, get_workspace_project
 from app.api.pagination import before, encode_cursor
 from app.api.responses import (
     CitationOut,
@@ -84,7 +84,7 @@ async def clear_feedback(message: dict = Depends(get_owned_message), db=Depends(
     responses=errors(400, 401, 404),
 )
 async def list_feedback(
-    project: dict = Depends(get_owned_project),
+    project: dict = Depends(get_workspace_project),
     user_id: str = Depends(get_current_user),
     db=Depends(get_db),
     rating: Literal["up", "down"] | None = None,
