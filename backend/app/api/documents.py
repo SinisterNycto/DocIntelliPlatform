@@ -29,6 +29,7 @@ from app.core.files import sanitize_filename, upload_ext_for
 from app.core.workspace import Principal
 from app.ingest.pipeline import upload_path
 from app.ingest.state import DocumentBusy, upsert_document
+from app.services import audit
 from app.tasks import enqueue
 
 router = APIRouter()
@@ -106,6 +107,7 @@ async def get_document(
 async def upload_file(
     file: UploadFile = File(...),
     project: dict = Depends(get_managed_project),
+    who: Principal = Depends(get_principal),
     db=Depends(get_db),
     services: Services = Depends(get_services),
 ):
@@ -142,6 +144,7 @@ async def upload_file(
         raise
 
     await enqueue.enqueue_ingest(doc_id, version)
+    await audit.record(db, who, "document.upload", doc_id, display_name, project_id)
     return UploadAccepted(document_id=doc_id, version=version)
 
 
@@ -207,4 +210,12 @@ async def delete_document(
         {"$set": {"status": "deleting", "status_changed_at": now, "updated_at": now}},
     )
     await enqueue.enqueue_delete_document(document_id)
+    await audit.record(
+        db,
+        who,
+        "document.delete",
+        document_id,
+        doc.get("filename") or doc.get("uri") or document_id,
+        doc["project_id"],
+    )
     return AcceptedResponse(message="document deletion started")

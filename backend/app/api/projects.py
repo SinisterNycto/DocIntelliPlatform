@@ -16,6 +16,7 @@ from app.core.models import ProjectModel, ProjectOut
 from app.core.ratelimit import rate_limit
 from app.core.workspace import Principal
 from app.rag.retrieval import retrieve
+from app.services import audit
 from app.services.projects import request_project_deletion
 
 router = APIRouter()
@@ -51,6 +52,8 @@ async def create_project(
         embedder_id=settings.EMBEDDER_MODEL,
     )
     result = await db.projects.insert_one(new_project.model_dump(by_alias=True, exclude_none=True))
+    project_id = str(result.inserted_id)
+    await audit.record(db, who, "project.create", project_id, body.name, project_id)
     return ProjectOut.from_mongo({**new_project.model_dump(), "_id": result.inserted_id}, who)
 
 
@@ -67,8 +70,14 @@ async def get_project(
     response_model=AcceptedResponse,
     responses=errors(401, 403, 404),
 )
-async def delete_project(project: dict = Depends(get_managed_project), db=Depends(get_db)):
-    await request_project_deletion(db, str(project["_id"]))
+async def delete_project(
+    project: dict = Depends(get_managed_project),
+    who: Principal = Depends(get_principal),
+    db=Depends(get_db),
+):
+    project_id = str(project["_id"])
+    await request_project_deletion(db, project_id)
+    await audit.record(db, who, "project.delete", project_id, project["name"], project_id)
     return AcceptedResponse(message="project deletion started")
 
 

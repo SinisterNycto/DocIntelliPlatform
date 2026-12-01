@@ -5,6 +5,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, Field
 
 from app.core.models import UtcDatetime
+from app.services.audit import AuditAction
 
 
 class ErrorResponse(BaseModel):
@@ -82,6 +83,35 @@ class ThreadOut(BaseModel):
 
 class ThreadPage(BaseModel):
     items: list[ThreadOut]
+    next_cursor: str | None = None
+
+
+class AuditEntryOut(BaseModel):
+    """`user_id` is the actor; `label` names the thing even after it is deleted."""
+
+    id: str
+    user_id: str
+    action: AuditAction
+    target_id: str
+    project_id: str | None = None
+    label: str
+    at: UtcDatetime
+
+    @classmethod
+    def from_mongo(cls, doc: dict) -> "AuditEntryOut":
+        return cls(
+            id=str(doc["_id"]),
+            user_id=doc["user_id"],
+            action=doc["action"],
+            target_id=doc["target_id"],
+            project_id=doc.get("project_id"),
+            label=doc["label"],
+            at=doc["at"],
+        )
+
+
+class AuditPage(BaseModel):
+    items: list[AuditEntryOut]
     next_cursor: str | None = None
 
 

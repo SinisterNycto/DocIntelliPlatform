@@ -28,6 +28,7 @@ from app.core.net import UnsafeURLError, assert_public_http_url
 from app.core.ratelimit import rate_limit
 from app.core.workspace import Principal
 from app.ingest import state
+from app.services import audit
 from app.sources import git
 from app.sources.sync import (
     ENQUEUE_FAILED,
@@ -62,6 +63,10 @@ def _source_key(config: dict) -> str:
         repo = git.parse_repo_url(config["url"], config["ref"], settings.GIT_HOSTS)
         return f"git:{repo.host}/{repo.owner}/{repo.repo}@{repo.ref}"
     return f"{config['type']}:{config['url']}"
+
+
+def _source_label(source: dict) -> str:
+    return source["config"]["url"]
 
 
 async def _counts(db, match: dict) -> dict[str, DocumentCounts]:
@@ -167,6 +172,7 @@ async def create_source(
     except Exception:
         await db.sources.delete_one({"_id": row["_id"]})  # so that trying again is not a 409
         raise
+    await audit.record(db, who, "source.create", str(row["_id"]), config["url"], project_id)
     return SourceOut.from_mongo(row)
 
 
@@ -190,7 +196,10 @@ async def get_source(source: dict = Depends(get_owned_source), db=Depends(get_db
 
 @router.patch("/sources/{source_id}", response_model=SourceOut, responses=errors(401, 403, 404))
 async def update_source(
-    body: SourceUpdate, source: dict = Depends(get_managed_source), db=Depends(get_db)
+    body: SourceUpdate,
+    source: dict = Depends(get_managed_source),
+    who: Principal = Depends(get_principal),
+    db=Depends(get_db),
 ):
     """Change how often the source re-syncs; the next run is counted from now."""
     updated = await db.sources.find_one_and_update(
@@ -205,6 +214,9 @@ async def update_source(
     )
     if updated is None:  # deleted a moment ago
         raise HTTPException(status_code=404, detail="source not found")
+    await audit.record(
+        db, who, "source.update", str(source["_id"]), _source_label(source), source["project_id"]
+    )
     return await _source_out(db, updated)
 
 
@@ -234,6 +246,9 @@ async def sync_source_now(
         # Nothing will run it: don't leave the source "queued".
         await mark_failed_async(db, source_id, run_id, *ENQUEUE_FAILED, datetime.now(UTC))
         raise
+    await audit.record(
+        db, who, "source.sync", source_id, _source_label(source), source["project_id"]
+    )
     return await _source_out(db, await db.sources.find_one({"_id": source["_id"]}))
 
 
@@ -243,7 +258,11 @@ async def sync_source_now(
     response_model=AcceptedResponse,
     responses=errors(401, 403, 404),
 )
-async def delete_source(source: dict = Depends(get_managed_source), db=Depends(get_db)):
+async def delete_source(
+    source: dict = Depends(get_managed_source),
+    who: Principal = Depends(get_principal),
+    db=Depends(get_db),
+):
     """Delete the source and every document it brought in."""
     source_id, project_id = str(source["_id"]), source["project_id"]
     # Hidden from answers and search at once; the worker removes vectors and chunks.
@@ -254,4 +273,5 @@ async def delete_source(source: dict = Depends(get_managed_source), db=Depends(g
     )
     await db.sources.delete_one({"_id": source["_id"]})
     await enqueue.enqueue_delete_source_documents(source_id, project_id)
+    await audit.record(db, who, "source.delete", source_id, _source_label(source), project_id)
     return AcceptedResponse(message="source deletion started")

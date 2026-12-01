@@ -75,6 +75,13 @@ async def init_db(db: AsyncDatabase) -> None:
     await db.documents.create_index(
         [("source_id", ASCENDING)], partialFilterExpression={"source_id": {"$type": "string"}}
     )
+    # Audit log: an organization's entries (admins) and a member's own, newest first.
+    await db.audit_log.create_index(
+        [("org_id", ASCENDING), ("user_id", ASCENDING), ("at", DESCENDING), ("_id", DESCENDING)]
+    )
+    await db.audit_log.create_index(
+        [("org_id", ASCENDING), ("at", DESCENDING), ("_id", DESCENDING)]
+    )
     if settings.MONGOT_ENABLED:
         await _ensure_search_index(db)
 

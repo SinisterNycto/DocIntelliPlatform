@@ -3,7 +3,17 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.api import chunks, documents, messages, projects, sources, threads, webhooks, workspace
+from app.api import (
+    audit,
+    chunks,
+    documents,
+    messages,
+    projects,
+    sources,
+    threads,
+    webhooks,
+    workspace,
+)
 from app.api.events import EVENT_MODELS
 from app.api.openapi import install_openapi, operation_id
 from app.api.responses import ErrorResponse
@@ -49,6 +59,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(RequestContextMiddleware)
     app.add_exception_handler(Exception, unhandled_exception_handler)
 
+    app.include_router(audit.router, prefix="/api/audit", tags=["audit"])
     app.include_router(workspace.router, prefix="/api/workspace", tags=["workspace"])
     app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
     app.include_router(threads.router, prefix="/api", tags=["threads"])

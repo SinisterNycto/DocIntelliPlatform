@@ -60,6 +60,9 @@ async def request_user_deletion(db: AsyncDatabase, user_id: str) -> int:
     threads = await _delete_conversations(
         db, {"user_id": user_id, "project_id": {"$in": org_project_ids}}
     )
+    # Their personal entries go with them; what they did in an organization is that
+    # organization's record and stays.
+    await db.audit_log.delete_many({"user_id": user_id, "org_id": None})
     logger.info(
         "Scheduled deletion of %d projects and removed %d organization threads for user %s",
         len(project_ids),
@@ -78,5 +81,6 @@ async def request_org_deletion(db: AsyncDatabase, org_id: str | None) -> int:
     project_ids = [str(p["_id"]) async for p in db.projects.find({"org_id": org_id}, {"_id": 1})]
     for project_id in project_ids:
         await request_project_deletion(db, project_id)
+    await db.audit_log.delete_many({"org_id": org_id})
     logger.info("Scheduled deletion of %d projects for organization %s", len(project_ids), org_id)
     return len(project_ids)
