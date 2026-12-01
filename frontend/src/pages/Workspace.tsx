@@ -86,10 +86,13 @@ function NothingYet({
   projectId,
   documents,
   canManage,
+  isMember,
 }: {
   projectId: string
   documents: Schema['DocumentOut'][]
   canManage: boolean
+  /** Known not to be allowed (the project has answered), as opposed to not known yet. */
+  isMember: boolean
 }) {
   if (documents.some(answers)) {
     return (
@@ -117,7 +120,9 @@ function NothingYet({
         ? 'Your documents are still being read. This page updates by itself.'
         : canManage
           ? 'Add a web page, a repository or a file, then ask about it.'
-          : 'An admin has to add documents before you can ask about them.'}
+          : isMember
+            ? 'An admin has to add documents before you can ask about them.'
+            : 'Documents appear here once they are added and read.'}
     </EmptyState>
   )
 }
@@ -210,6 +215,8 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const unread = threadId !== null && !loading && !messages.data && !live
   // Only what the API says: nothing is offered before it is known.
   const canManage = project.data?.can_manage === true
+  // A member only once the project has answered: the copy for one must not flash for an admin.
+  const isMember = project.data !== undefined && !project.data.can_manage
   const noneReady = documents.data && !documents.data.some(answers)
 
   const answer = (exchange: Exchange) => {
@@ -282,9 +289,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   // The conversation's column, centred once there is more room than it reads well in.
   const lane = 'mx-auto w-full max-w-[52rem]'
   const gutter = phone ? 'px-4' : 'px-6 xl:px-9'
-  const heading = (
-    <h1 className={cn('min-w-0 truncate font-extrabold', !phone && lane)}>{title}</h1>
-  )
+  const heading = <h1 className={cn('min-w-0 truncate font-extrabold', !phone && lane)}>{title}</h1>
 
   return (
     <AppShell
@@ -299,7 +304,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
         <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-white">
           {!phone && (
             <header className={cn('shrink-0', gutter)}>
-              <div className="border-b border-faint py-4.5 [@media(max-height:30rem)]:py-2">{heading}</div>
+              <div className="border-b border-faint py-4.5 [@media(max-height:30rem)]:py-2">
+                {heading}
+              </div>
             </header>
           )}
 
@@ -344,6 +351,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
                     projectId={projectId}
                     documents={documents.data}
                     canManage={canManage}
+                    isMember={isMember}
                   />
                 )
               ) : (
@@ -363,9 +371,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
                       </Button>
                       <div role="alert">
                         {messages.isFetchNextPageError && (
-                          <p className="mt-2 text-danger">
-                            {describeError(messages.error).title}
-                          </p>
+                          <p className="mt-2 text-danger">{describeError(messages.error).title}</p>
                         )}
                       </div>
                     </div>
@@ -387,7 +393,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
                 {noneReady && exchanges.length > 0 && (
                   <p className="mb-2 text-warn">
                     No documents are ready yet.{' '}
-                    <Link to={`/app/p/${projectId}/sources`} className="font-bold text-blue underline">
+                    <Link
+                      to={`/app/p/${projectId}/sources`}
+                      className="font-bold text-blue underline"
+                    >
                       Go to sources
                     </Link>
                   </p>

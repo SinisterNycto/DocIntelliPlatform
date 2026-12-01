@@ -657,6 +657,24 @@ describe('Workspace: history and sources', () => {
     expect(screen.queryByRole('textbox', { name: 'Your question' })).not.toBeInTheDocument()
   })
 
+  it.each([
+    ['is loading', () => new Promise<Response>(() => {})],
+    ['failed to load', () => json({ detail: 'down' }, 500)],
+  ])('does not tell anyone to ask an admin while the project %s', async (_, answer) => {
+    setup('/app/p/p1', { documents: [] }, { 'GET /api/projects/p1': answer })
+    expect(await screen.findByRole('heading', { name: 'No documents ready yet' })).toBeInTheDocument()
+    // The project query tries once more, after a second, before it counts as failed.
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    expect(screen.queryByText(/admin has to/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Go to sources' })).not.toBeInTheDocument()
+  })
+
+  it('tells an admin to add documents, with a link to Sources', async () => {
+    setup('/app/p/p1', { documents: [] })
+    expect(await screen.findByRole('link', { name: 'Go to sources' })).toBeInTheDocument()
+    expect(screen.queryByText(/admin has to/i)).not.toBeInTheDocument()
+  })
+
   it('tells a member that an admin has to add documents', async () => {
     const member = project({ org_id: 'org_1', can_manage: false })
     setup('/app/p/p1', { documents: [] }, { 'GET /api/projects/p1': () => json(member) })

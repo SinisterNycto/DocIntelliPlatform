@@ -222,6 +222,8 @@ export type SourceTableProps = {
   query: UseQueryResult<Source[]>
   /** Members read the list; they cannot sync, reschedule, delete or add. */
   canManage: boolean
+  /** Known not to be allowed (the project has answered), as opposed to not known yet. */
+  isMember: boolean
   /** Takes the user to the add form. */
   onAdd: () => void
   /** Where focus goes after a delete. */
@@ -229,7 +231,14 @@ export type SourceTableProps = {
 }
 
 /** The project's sources, with their sync state and actions. */
-export function SourceTable({ projectId, query, canManage, onAdd, headingRef }: SourceTableProps) {
+export function SourceTable({
+  projectId,
+  query,
+  canManage,
+  isMember,
+  onAdd,
+  headingRef,
+}: SourceTableProps) {
   const api = useApi()
   const client = useQueryClient()
   const [message, setMessage] = useState<Message | null>(null)
@@ -291,7 +300,9 @@ export function SourceTable({ projectId, query, canManage, onAdd, headingRef }: 
         >
           {canManage
             ? 'A source is a web page, a whole site or a Git repository that is read again on its schedule. You can also upload a file.'
-            : 'An admin has to add one. A source is a web page, a whole site or a Git repository.'}
+            : isMember
+              ? 'An admin has to add one. A source is a web page, a whole site or a Git repository.'
+              : 'A source is a web page, a whole site or a Git repository.'}
         </EmptyState>
       )}
 

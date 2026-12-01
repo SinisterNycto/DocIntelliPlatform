@@ -138,6 +138,30 @@ describe('Sources page for a member', () => {
     expect(screen.queryByRole('button', { name: 'Add the first source' })).not.toBeInTheDocument()
   })
 
+  describe('before it is known whether the person is a member', () => {
+    const noAdminCopy = () => {
+      expect(screen.queryByText(/admin has to/i)).not.toBeInTheDocument()
+      expect(screen.queryByRole('form', { name: 'Add a source' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Add the first source' })).not.toBeInTheDocument()
+    }
+
+    it('does not tell anyone to ask an admin while the project loads', async () => {
+      setup({}, { 'GET /api/projects/p1': () => new Promise<Response>(() => {}) })
+      expect(await screen.findByText('No sources yet')).toBeInTheDocument()
+      expect(await screen.findByText('No documents yet')).toBeInTheDocument()
+      noAdminCopy()
+    })
+
+    it('does not tell anyone to ask an admin when the project failed to load', async () => {
+      setup({}, { 'GET /api/projects/p1': () => json({ detail: 'down' }, 500) })
+      expect(await screen.findByText('No sources yet')).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByText('No documents yet')).toBeInTheDocument())
+      // The project query tries once more, after a second, before it counts as failed.
+      await new Promise((resolve) => setTimeout(resolve, 1500))
+      noAdminCopy()
+    })
+  })
+
   it('hints at switching workspace when the project is not found', async () => {
     const missing = () => json({ detail: 'project not found' }, 404)
     setup(

@@ -23,6 +23,8 @@ function ProjectSources({ projectId }: { projectId: string }) {
 
   // Only what the API says: nothing is shown to a member before it is known.
   const canManage = project.data?.can_manage === true
+  // A member only once the project has answered: the copy for one must not flash for an admin.
+  const isMember = project.data !== undefined && !project.data.can_manage
   const missing = project.error instanceof ApiError && project.error.status === 404
   useTitle(project.data ? `Sources · ${project.data.name}` : 'Sources')
 
@@ -63,6 +65,7 @@ function ProjectSources({ projectId }: { projectId: string }) {
               <SourceTable
                 projectId={projectId}
                 canManage={canManage}
+                isMember={isMember}
                 query={sources}
                 onAdd={toForm}
                 headingRef={headingRef}
