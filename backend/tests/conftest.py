@@ -125,6 +125,7 @@ async def redis(redis_url):
 def services(monkeypatch):
     """Fakes for every port, used by both the API (dependency override) and worker code."""
     from app import container
+    from tests.fakes.directory import FakeDirectory
     from tests.fakes.embedder import HashEmbedder
     from tests.fakes.fetcher import DictFetcher
     from tests.fakes.lexical import InMemoryBM25
@@ -139,6 +140,7 @@ def services(monkeypatch):
         fetcher=DictFetcher(),
         lexical=InMemoryBM25,
         throttle=RecordingThrottle(),
+        directory=FakeDirectory(),
     )
     monkeypatch.setattr(container, "get_services", lambda: fakes)
     return fakes

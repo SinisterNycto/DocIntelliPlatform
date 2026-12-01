@@ -6,6 +6,7 @@ from functools import cache
 
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app.adapters.clerk import ClerkDirectory
 from app.adapters.embedder import HuggingFaceEmbedder
 from app.adapters.fetcher import HttpFetcher
 from app.adapters.llm import build_llm
@@ -20,6 +21,7 @@ from app.ports import (
     HostThrottle,
     LexicalIndex,
     LLMProvider,
+    MembershipDirectory,
     Reranker,
     VectorIndex,
 )
@@ -36,6 +38,8 @@ class Services:
     reranker: Reranker | None = None
     # Paces page fetches per host; only the worker uses it (the API never fetches pages).
     throttle: HostThrottle | None = None
+    # Live organization-membership check (Clerk); `None` only in tests that don't need it.
+    directory: MembershipDirectory | None = None
 
 
 def _build_embedder() -> Embedder:
@@ -79,4 +83,5 @@ def get_services() -> Services:
         fetcher=_build_fetcher(),
         reranker=_build_reranker(),
         throttle=RedisHostThrottle(settings.REDIS_URL),
+        directory=ClerkDirectory(settings.CLERK_SECRET_KEY),
     )

@@ -133,3 +133,14 @@ class LexicalMatch:
 
 class LexicalIndex(Protocol):
     async def search(self, project_id: str, query: str, top_k: int) -> list[LexicalMatch]: ...
+
+
+class DirectoryUnavailable(Exception):
+    """The membership directory can't be asked and has no fresh answer. Callers must deny."""
+
+
+class MembershipDirectory(Protocol):
+    async def is_member(self, user_id: str, org_id: str) -> bool:
+        """Whether `user_id` is currently a member of organization `org_id`.
+        Raises `DirectoryUnavailable` when that can't be established (never guesses)."""
+        ...
