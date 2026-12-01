@@ -8,14 +8,15 @@ This is the system we are building toward. `docs/roadmap.md` says in what order;
 - Answer questions over a team's private documentation with grounded, clickable, chunk-level citations.
 - Privacy by design: document text never leaves infrastructure you control (§8).
 - Retrieval quality that is measured, not claimed: an eval suite whose numbers appear in the README.
-- Multi-tenant: projects isolated per user, later per organization with roles.
-- Operable: idempotent ingestion, self-healing deletes, real traces of every answer.
+- Multi-tenant: projects isolated per user, and per organization with admin and member roles (phase 7).
+- Operable: idempotent ingestion, self-healing deletes, real traces of every answer, opt-in OpenTelemetry and an audit log of admin actions.
 
 **Non-goals**
 - A general web crawler or search engine.
 - Fine-tuning models.
 - Real-time collaborative editing of documents.
 - Supporting every file format. Scope: web pages, PDFs, Markdown/MDX/RST, Git repos.
+- Per-document access control, private Git repositories, custom roles, billing, OAuth sign-in for MCP, and MCP tools that write (phase 7 left these out).
 
 ## 2. Principles
 
@@ -34,6 +35,8 @@ flowchart LR
   FE -- Clerk session JWT --> API
   FE <-- SSE token stream --> API
   Clerk[(Clerk)] -. JWKS .-> API
+  Tool[MCP client<br/>Claude Code, Cursor] -- dik_ token --> API
+  API -. membership check<br/>(organization tokens) .-> Clerk
 
   subgraph Your infrastructure
     API[FastAPI api]
@@ -56,13 +59,14 @@ flowchart LR
 
 | Component | Responsibility |
 |---|---|
-| **api** (FastAPI) | Auth, authorization, rate limits, CRUD, the query pipeline, SSE streaming, `/search` for eval and MCP, `/mcp` (phase 7) |
+| **api** (FastAPI) | Auth, workspaces and roles, rate limits, CRUD, the query pipeline, SSE streaming, `/search` for eval, access tokens, the audit log, and `/mcp`, the read-only MCP server (same process, same retrieval pipeline) |
 | **worker** (Celery) | Ingestion pipeline, deletion, source syncs, reconciliation. Celery beat starts due source syncs every 15 minutes and reconciles hourly |
-| **MongoDB** | System of record: projects, documents, chunk text, threads, messages, traces. Lexical search through mongot (`$search`, BM25) |
+| **MongoDB** | System of record: projects, documents, chunk text, threads, messages, traces, access tokens, the audit log. Lexical search through mongot (`$search`, BM25) |
 | **Pinecone** | Dense vector retrieval. One namespace per project |
-| **Redis** | Celery broker, rate-limit counters |
+| **Redis** | Celery broker, rate-limit counters (including the MCP limit) |
 | **LLM runtime** | Ollama on the host by default (on macOS it must run natively; Docker on Mac has no GPU access). Any OpenAI-compatible server works |
-| **Clerk** | Identity: users now, organizations and roles in phase 7 |
+| **Clerk** | Identity: users, organizations and their roles. Sessions carry the active organization and role (D14); the Backend API is asked for membership only when an organization access token is used (D32) |
+| **Jaeger, Prometheus** *(optional)* | Compose profile `observability` (`make observe`): traces and metrics from the api and worker over OTLP/HTTP when `OTEL_ENABLED=true` (D34). Off unless asked for |
 
 ## 4. Data model
 
@@ -70,20 +74,23 @@ flowchart LR
 
 | Collection | Key fields | Indexes |
 |---|---|---|
-| `projects` | `user_id` (v1's name for the owner), `org_id?`, `name`, `description`, `status: active\|deleting`, `embedder_id`, `stats{documents,chunks}`, `created_at` | `(user_id, created_at)`, `(org_id)` |
+| `projects` | `user_id` (v1's name for the creator), `org_id?` (absent or null: personal; set: owned by that Clerk organization), `name`, `description`, `status: active\|deleting`, `embedder_id`, `stats{documents,chunks}`, `created_at` | `(user_id, created_at)`, `(org_id, created_at)` |
 | `sources` *(phase 5)* | `project_id`, `user_id`, `type: url\|sitemap\|git` (uploads are documents without a source), `key` (normalised identity), `config{…}`, `sync{schedule,status,run_id,started_at,last_synced_at,next_sync_at,error,stats}`, `created_at` | `(project_id, created_at)`, unique `(project_id, key)`, `(sync.status, sync.next_sync_at)` |
 | `documents` | `project_id`, `source_id?`, `kind: url\|upload\|git`, `uri` (the URL, or `upload:{filename}`), `display_url?`, `upload_ext?`, `filename` (display name), `title`, `content_hash` (of the extracted text, D28), `raw_hash`, `crawl_delay_s?`, `version`, `active_version`, `status`, `progress{done,total}`, `error{code,message}`, `chunk_count`, `bytes`, timestamps | `(project_id, status)`, unique `(project_id, uri)` |
 | `chunks` | `_id = "{document_id}:{version}:{ordinal}"`, `project_id`, `document_id`, `version`, `ordinal`, `text` (without its heading line), `heading_path[]`, `page?` (of its first block), `anchor?`, `token_count`, `overlap_chars` (leading characters repeated from the previous chunk; 0 unless overlap is on) | `(document_id, version)`; mongot search index on `text` with `project_id` as a filter field |
 | `threads` *(phase 5)* | `project_id`, `user_id`, `title`, timestamps | `(project_id, user_id, updated_at)` |
 | `messages` | `thread_id`, `project_id`, `user_id`, `role`, `content`, `citations[{n,chunk_id,document_id,label,url,page,heading_path}]`, `grounded`, `status: complete\|error\|incomplete`, `error?`, `reply_to?`, `trace_id`, `feedback?{rating,comment}`, `created_at` | `(thread_id, created_at)` |
 | `query_traces` | `message_id`, `thread_id`, `project_id`, `query`, `retrieval_mode`, `timings{condense,embed,dense,lexical,fuse,fetch,rerank,ttft,total}`, `candidates[{chunk_id,dense_rank,lexical_rank,fused_score,rerank_score}]`, `models{llm,embedder,reranker}`, `tokens{in,out}`, `created_at` | unique `(message_id)`, `(project_id, created_at)`, TTL 30 days on `created_at` |
-| `api_tokens` *(phase 7)* | `user_id`, `name`, `prefix`, `sha256_hash`, `scopes[]`, `last_used_at`, `revoked_at` | unique `(prefix)` |
+| `api_tokens` *(phase 7)* | `user_id`, `org_id?` (the workspace the token was created in), `name`, `prefix`, `sha256_hash` (of the whole token; the token itself is never stored), `scopes[]` (`["read"]`), `created_at`, `expires_at`, `last_used_at?` (refreshed at most once a minute), `revoked_at?` | unique `(prefix)`, `(user_id, org_id)`, `(org_id)` |
+| `audit_log` *(phase 7)* | `org_id?`, `user_id` (the actor), `action` (one of ten: `project.create`, `project.delete`, `source.create`, `source.update`, `source.sync`, `source.delete`, `document.upload`, `document.delete`, `token.create`, `token.revoke`), `target_id`, `project_id?`, `label` (what a person needs to recognise a deleted thing: a name, file name, source address; at most 300 characters), `at` | `(org_id, user_id, at, _id)`, `(org_id, at, _id)` |
+
+A project belongs to a **workspace**: personal (`org_id` absent or null; visible only to its creator) or an organization (`org_id` set; visible to all members, managed by admins). Existing projects have no `org_id` and stay personal; nothing was migrated. Threads, messages, traces and feedback keep their author's `user_id` and stay private to them, also inside an organization. Entries in `audit_log` hold only the actor's user ID: the browser shows names from Clerk's member list, and "Former member" for anyone no longer in it.
 
 `documents.status` is a state machine: `queued → fetching → parsing → embedding → indexing → ready`, with `failed` reachable from any working state and `deleting` reachable from any state.
 
 ### Pinecone layout
 - One serverless dense index per environment and embedder: `{PINECONE_INDEX_PREFIX}-{embedder_slug}`, e.g. `docintelli-dev-minilm-l6`, `docintelli-eval-minilm-l6` (cosine, dimension from the embedder). The adapter creates a missing index on first upsert (D17). Changing the embedder means a new index plus a background re-embed, so the old index keeps serving until the switch.
-- Namespace = `project_id`. Record ID = chunk ID. Metadata: `document_id`, `version`, `ordinal`. In phase 7, add the access-control fields used as filters.
+- Namespace = `project_id`. Record ID = chunk ID. Metadata: `document_id`, `version`, `ordinal`. (Per-document access control, which would have added filter fields here, was not built in phase 7.)
 - **No text, titles or URLs** in Pinecone. URLs can leak internal hostnames.
 
 ## 5. Flows
@@ -121,6 +128,12 @@ flowchart LR
    - or `error` in place of `citations` and `done` (or of `done` alone, after `citations`, when the finished answer could not be stored): `code` (`retrieval_timeout`, `llm_timeout`, `llm_error` or `internal`), `message`, `message_id`. Text streamed before the failure is kept. If retrieval itself fails (`retrieval_timeout`, `internal`), `error` is the only event: no `retrieval` comes first. `message_id` is null if no answer could be stored. Any unexpected failure after retrieval ends the stream with `internal`.
 8. Persistence: the user's message is saved before retrieval, so a failed turn keeps its question. The assistant message and its `query_trace` are saved after `citations` and before `done`, or at once on an error (no trace when retrieval failed). If the client disconnects, generation stops and the message is saved with status `incomplete` and the text so far. The LLM call is bounded by `LLM_TIMEOUT_S` for the whole generation. Later turns' history leaves out failed and incomplete answers together with the question each one answered. A project or account deletion does not wait for a running reply: after storing the question and after storing the answer, the API checks that the thread still exists and its project is not `deleting`, and otherwise deletes that thread's messages and traces and ends the stream with `error`.
 
+### MCP tool call (phase 7)
+1. `POST /mcp` with `Authorization: Bearer dik_…` (stateless, plain JSON, no sessions). Our token layer runs first: hash lookup by prefix (not revoked, not expired), constant-time compare, then, for an organization token, `MembershipDirectory.is_member` (D32). Any credential failure is the same 401; Clerk unreachable is a 503; over 60 calls a minute is a 429. The SDK then checks the `Host` header against `MCP_ALLOWED_HOSTS` (421) and refuses any `Origin` (403). The two SDK checks run after the token check.
+2. The identity reaches the tools as `Principal(user_id, org_id, "member")` on the request scope. A token holder is never an admin, and no tool calls the admin check because none writes.
+3. `list_projects` lists the token's workspace; `search_project(project_id, query, top_k)` runs the same `retrieve()` as chat (same embedder guard, hybrid fusion, rerank); `get_document(project_id, document_id, cursor)` returns the active version's chunks in order, at most about 20,000 characters per call, with `next_cursor`. Project and document lookups use the REST routes' loaders, so missing, foreign and being-deleted things give the same error.
+4. Each call is one `mcp.tool` span and one `mcp.calls` count by tool and outcome (D34); `last_used_at` is updated at most once a minute.
+
 ### Deletion and reconciliation
 - Delete document: set `status = deleting` (it disappears from answers immediately) → the worker deletes vectors by the chunk IDs in Mongo, falling back to Pinecone `list(prefix="{document_id}:")` → delete chunks → delete the document.
 - Delete project: the same per document, then `delete_namespace`.
@@ -147,7 +160,7 @@ Results and the keep rule are in `eval/README.md` (phase 4 results); the reasoni
 
 ## 7. Internal interfaces
 
-All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes in `backend/tests/fakes/`. A cached `Services` container (`backend/app/container.py`) builds the adapters from settings; it is the one seam tests replace. Ports are synchronous, except `LLMProvider` and `LexicalIndex`: the Celery worker is sync, and the API calls sync ports through `asyncio.to_thread`. Adapters turn rate limits, 5xx responses and dropped connections into `TransientError`, which Celery retries. `Reranker` arrived with phase 4; `Embedder` also exposes `max_tokens` and `count_tokens` so chunk budgets are measured with the model's own tokenizer.
+All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes in `backend/tests/fakes/`. A cached `Services` container (`backend/app/container.py`) builds the adapters from settings (the directory included); it is the one seam tests replace. Ports are synchronous, except `LLMProvider` and `LexicalIndex`: the Celery worker is sync, and the API calls sync ports through `asyncio.to_thread`. Adapters turn rate limits, 5xx responses and dropped connections into `TransientError`, which Celery retries. `Reranker` arrived with phase 4; `Embedder` also exposes `max_tokens` and `count_tokens` so chunk budgets are measured with the model's own tokenizer.
 
 | Protocol | Methods | Real implementations | Test fake |
 |---|---|---|---|
@@ -156,9 +169,10 @@ All in `backend/app/ports.py`; implementations in `backend/app/adapters/`; fakes
 | `Embedder` | `id`, `dim`, `max_tokens`, `count_tokens(text)`, `embed_documents(texts)`, `embed_query(text)` | `HuggingFaceEmbedder` (LangChain `HuggingFaceEmbeddings`) | `HashEmbedder` (deterministic) |
 | `Reranker` | `rerank(query, texts) -> scores` | `CrossEncoderReranker` | identity |
 | `LLMProvider` | `stream(messages, max_tokens, temperature, usage)`, `complete(messages, max_tokens, temperature)`. `stream` sets `usage["in"]` and `usage["out"]` when the provider reports token counts, and leaves the dict empty otherwise | `OpenAICompatibleProvider` (LangChain `ChatOpenAI`: Ollama, vLLM, LM Studio, OpenAI), `GeminiProvider` (LangChain `ChatGoogleGenerativeAI`) | `ScriptedLLM` |
-| `Fetcher` | `fetch(url, max_bytes=None) -> FetchResult`; `max_bytes` replaces the instance's byte cap for one call | `HttpFetcher` (+ optional `BrowserFetcher`, Playwright) | dict-backed |
+| `Fetcher` | `fetch(url, max_bytes=None) -> FetchResult`; `max_bytes` replaces the instance's byte cap for one call. Per hop it resolves the host once, checks every address is public, and connects to one of them (D35) | `HttpFetcher` (+ optional `BrowserFetcher`, Playwright) | dict-backed |
 | `HostThrottle` | `wait(host, interval_s)`: all workers together make at most one page fetch per interval to a host (redirect hops within a fetch are not paced). Raises `TransientError` after waiting 120 s | `RedisHostThrottle` (one Redis key per host, set with `NX` and a millisecond expiry) | `RecordingThrottle` (never waits) |
 | `Extractor` | `extract(raw, content_type, uri) -> ExtractedDoc(markdown, title, pages)` | HTML: `trafilatura`; PDF: `docling` (D16); Markdown: passthrough | — |
+| `MembershipDirectory` *(phase 7)* | `is_member(user_id, org_id) -> bool`; raises `DirectoryUnavailable` when Clerk cannot be asked. `aclose()` closes its HTTP client at shutdown | `ClerkDirectory`: `GET /v1/organizations/{org}/memberships?user_id=…&limit=1` with `CLERK_SECRET_KEY`, 5 s timeout, yes and no answers cached 60 s per user and organization, failures never cached, a stale yes never reused (D32) | `FakeDirectory` |
 
 Models run in-process (api: embedder + reranker; worker: embedder). If memory or latency measurements show a problem, they move to a dedicated inference service; the interfaces don't change.
 
@@ -172,19 +186,29 @@ Models run in-process (api: embedder + reranker; worker: embedder). If memory or
 | Questions + retrieved chunks | Local LLM | Gemini |
 | Page fetches | Directly from the worker | same |
 | Identity (email) | Clerk | Clerk |
+| Organization membership (user and organization IDs) | Clerk, asked only for organization access tokens | same |
+| Document text read through MCP | The connected tool and its model, **outside** our control | same |
+| Traces and metrics | Nothing leaves unless `OTEL_ENABLED=true`, then only counts, durations and opaque IDs go to the collector you run | same |
 
-**Residual risks we state openly:** embeddings are partially invertible (research such as vec2text recovers text from some embedding models), so Pinecone holds *derived* data, not nothing. Clerk sees user emails. For an air-gapped deployment, swap `PineconeIndex` for a self-hosted `VectorIndex`; that is a one-adapter change.
+**Residual risks we state openly:** embeddings are partially invertible (research such as vec2text recovers text from some embedding models), so Pinecone holds *derived* data, not nothing. Clerk sees user emails.
+
+**MCP qualifies "plaintext stays home".** The principle holds for what our infrastructure sends to third parties: Pinecone, Clerk, the telemetry collector and the LLM we choose. It does not hold for an MCP client the user connects: `search_project` and `get_document` return passages and whole documents to that tool, and its model sees them. The token screen says so ("Anything a connected tool reads is sent to that tool and the model it uses"). The tools are read-only, tokens expire and are revocable, and a client can read only the workspace its token was created in, but once text is in a tool, we cannot take it back.
+
+For an air-gapped deployment, swap `PineconeIndex` for a self-hosted `VectorIndex`; that is a one-adapter change.
 
 ## 9. Security model
 Summary here; full threat model in `docs/security.md` (phase 1, task 9).
 - Clerk JWT checks: RS256 only, issuer, `azp`, expiry; JWKS rotation handled.
-- Every project-scoped route goes through one ownership dependency (404 for missing and foreign projects alike).
+- Every project-scoped route goes through one workspace dependency (404 for missing, foreign and other-workspace projects alike); in an organization, admin-only actions return 403 to members.
 - SSRF guard at the API and again before every fetch and redirect.
 - Upload size caps and content checks: `%PDF-` magic for PDFs, strict UTF-8 for Markdown, reStructuredText and text; files never stored under user-supplied names.
 - Per-user rate limits and quotas.
 - Retrieved text and LLM output treated as untrusted: delimited in prompts, markdown sanitized in the UI.
 - Security headers, generic 500s, no database ports exposed, config validated at startup in production.
-- Phase 7: hashed, scoped, revocable API tokens for MCP.
+- Hashed, expiring, revocable, read-only access tokens for MCP, accepted by `/mcp` only; organization tokens re-checked against Clerk's membership (60 s cache, fail closed).
+- The MCP endpoint has its own token layer, host and Origin checks and a rate limit; its tools cannot write.
+- An audit log of admin actions; hand-written telemetry with an attribute allow-list (D34).
+- The fetcher connects to the address that passed the SSRF check (D35).
 
 ## 10. Testing strategy
 
@@ -227,7 +251,7 @@ Quality targets are goals; phase 2 records the v1 baseline and phase 4 reports w
 | D11 | PyMongo native async (`AsyncMongoClient`) | Motor | Motor is deprecated in favor of PyMongo's async API | — |
 | D12 | Real Mongo/Redis in tests via testcontainers; Pinecone faked + opt-in contract tests | mongomock/fakeredis; Pinecone Local | Mocks drift from real behavior (and mongomock can't run `$search`); Pinecone Local is end-of-life | — |
 | D13 | Eval is black-box over HTTP, labels are **evidence quotes** (not chunk IDs), and one corpus is fictional | Chunk-ID labels (v1); public docs only | Labels survive chunking changes; the fictional corpus can't be answered from the LLM's training data, so it truly tests retrieval | — |
-| D14 | Organizations through Clerk Organizations (phase 7) | Own org/role tables | Clerk puts `org_id` and `org_role` in the JWT; less code to secure | — |
+| D14 | Organizations through Clerk Organizations (phase 7) | Own org/role tables | Clerk puts the active organization and role in the session token (the v2 `o` claim: `o.id`, `o.rol`); less code to secure. Built as D31 | — |
 | D15 | CPU-only torch wheels in Docker and CI | Default PyPI torch | Default Linux torch pulls GBs of CUDA libraries | GPU deployment |
 | D17 | Pinecone index name `{PINECONE_INDEX_PREFIX}-{embedder_slug}`, created by the adapter on first upsert | One fixed index name per environment; manual index creation | A prefix keeps dev, eval and demo apart; creating on demand means switching embedders needs no manual step | Index limits on the Pinecone plan |
 | D18 | Re-ingesting a source (same URL, or the same upload filename) is a new **version** of the same document: unique `(project_id, uri)`, uploads keyed `upload:{filename}` | A new document per ingest (v1) | No duplicates; the version swap (D4) gives zero-downtime re-ingest; v1's delete-by-filename collisions disappear | Users need two different files with the same name in one project |
@@ -244,8 +268,14 @@ Quality targets are goals; phase 2 records the v1 baseline and phase 4 reports w
 | D28 | `content_hash` is the hash of the extracted text (title + normalised Markdown); a raw-bytes hash is kept as a cheap first check | Raw-bytes hash only (phase 3); HTTP `ETag`/`If-Modified-Since` | Most HTML pages change bytes on every request (nonces, timestamps) without changing their text, so a raw hash would re-index them on every re-sync | Conditional requests become worth the extra state |
 | D29 | Feedback reaches the eval set only through a human: `make feedback-export` writes thumbs-down answers as draft items (deliberately invalid until edited) to a gitignored folder on the operator's machine; nothing is added to `eval/datasets/` automatically | Auto-appending to the dataset; an API endpoint returning drafts | Production questions and answers can quote private documents and must never reach a public repo; an eval item needs evidence quotes only a human can choose (D13) | — |
 | D30 | API contract for generated clients: resource paths, `operation_id` = handler name, a response model on every route, `id` not `_id`, one `ErrorResponse` shape, 400 for semantic rejections and 422 only for request validation, and a committed `backend/openapi.json` kept current by a test | Generating the schema from a running server; FastAPI's default operation IDs | Stable, readable generated names; phase 6 builds against a reviewed file; schema drift fails CI | — |
+| D31 | Workspaces and roles: a project belongs to the creator's personal workspace (no `org_id`) or to a Clerk organization (`org_id`); the active workspace comes from the session token and a request sees only that workspace; in an organization, admins manage and members read, search, chat and keep their own conversations; a member's attempt at an admin action is 403 `admins only`; the UI asks the server (`can_manage`, `GET /api/workspace`) instead of working out permissions. Existing projects stay personal (no migration), and a project cannot move between workspaces. `user.deleted` removes the user's personal projects, their conversations in organization projects and their tokens, and leaves what they added to an organization; `organization.deleted` removes the organization's projects, tokens and audit entries | Own member tables with our own invitations; per-document access control; custom roles | Clerk's free plan gives Admin and Member roles and the invitation UI, so there is nothing of ours to secure or keep in sync; per-document access would change retrieval and Pinecone metadata for little a reviewer can check | Roles beyond admin and member are needed (needs a paid Clerk plan or our own tables), or a project must move between workspaces |
+| D32 | Organization membership for access tokens is asked from Clerk's Backend API on use and cached 60 s per user and organization, failing closed (503) when Clerk cannot be asked; browser sessions need no check because the signed token carries the role. Needs `CLERK_SECRET_KEY`; without it, personal tokens still work and organization tokens cannot be created. The port is `MembershipDirectory` (§7) | Mirror memberships from webhooks; tokens for personal projects only | A removal takes effect within about a minute with nothing to keep in sync; webhooks cannot reach localhost and a missed one would leave access open. The cost is a dependency on Clerk being up for organization tokens, and an organization-scoped call per use (cached) | Call volume makes the Clerk rate limit a problem (a shared cache in Redis), or Clerk offers membership events we can trust |
+| D33 | MCP is guarded by our own token layer (`dik_` bearer tokens, hashed, expiring, revocable, read-only, bound to a workspace), not by the SDK's OAuth support; the server runs inside the api, stateless, at `/mcp`; host and Origin checks stay on | OAuth 2.1 with dynamic client registration; a separate MCP service; session-based transport | The SDK's OAuth would publish discovery metadata we cannot honour and needs an authorization server; clients that matter here (Claude Code, Cursor) accept a custom `Authorization` header; one process means no new service to deploy. claude.ai web connectors (which need OAuth) are not supported | A target client needs OAuth, or MCP traffic needs to scale apart from the api |
+| D34 | Telemetry is written by hand with the OpenTelemetry SDK and the OTLP/HTTP exporter, off by default: fixed span and metric names, a 12-key attribute allow-list with shape checks, no exception text, no inbound trace context, private (non-global) providers, and a compose profile with Jaeger and Prometheus on 127.0.0.1 | Auto-instrumentation (FastAPI, httpx, pymongo); a vendor agent | Auto-instrumentation records URLs (those of fetched pages), query text and exception messages, which would break "plaintext stays home" (D2) on the telemetry path; hand-written spans make the leak test meaningful (a mutation check showed it fails if a path, message or exception is recorded) | A collector run by someone else needs more attributes, each added to the allow-list on purpose |
+| D35 | The fetcher connects to an address the SSRF check validated, per hop, keeping the original host for `Host`, TLS server name and certificate check; if one address fails it tries the next; no connection reuse across hosts; it ignores proxy and CA environment variables | A custom DNS resolver inside the HTTP client; allow-listing hosts; a forward proxy that enforces the policy | Closes the window between "is this host public?" and "connect to it" with one small change in the transport, without losing certificate verification of the real name; reading proxy settings would let a proxy bypass the pin | A deployment needs a proxy or private CA: add explicit settings for those rather than reading the environment |
 
 ## 13. Open questions (spikes at the start of the phase that needs them)
 - **Resolved in phase 3** (`docs/spikes/2026-11-22-phase-3.md`): docling meets the §11 target (194-page RFC in about 60 s on CPU, tables on), so no D16 fallback; `mongodb-atlas-local` runs on arm64 under testcontainers and a `project_id` filter field works; `pinecone` 10.3 (`list(prefix=…)` pages of 100, freshness about 6 s after upsert).
 - **Atlas M0 search (phase 8):** confirm the same search index definition works on the free Atlas tier.
 - **Resolved in phase 4:** splitting `snake_case` / `camelCase` / dotted names next to the whole token (a `wordDelimiterGraph` custom analyzer, index `chunks_text_v2`) raised MRR by 0.020 at equal recall@5 in hybrid retrieval, and mongot accepts it.
+- **Resolved in phase 7** (`docs/spikes/2026-12-01-phase-7.md`): the `mcp` 2.x SDK mounts at `/mcp` only through plain routes (a Starlette mount redirects `POST /mcp`), stateless with JSON replies, and takes the caller's identity from the request scope; Clerk's `organizations/{org}/memberships?user_id=…` answers membership in one small call. Still to confirm for real: the `user_id` filter semantics of that call, and the signed `user.deleted` and `organization.deleted` events (only fixtures so far).
