@@ -14,6 +14,7 @@ _TEST_ENV = {
     "CLERK_ISSUER_URL": "https://clerk.test",
     "CLERK_AUTHORIZED_PARTIES": "http://localhost:5173",
     "CLERK_WEBHOOK_SECRET": "",
+    "CLERK_SECRET_KEY": "",
     "MONGODB_URI": "mongodb://unused-in-tests:1",
     "REDIS_URL": "redis://unused-in-tests:1/0",
     "CORS_ORIGINS": "",

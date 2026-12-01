@@ -115,6 +115,34 @@ class AuditPage(BaseModel):
     next_cursor: str | None = None
 
 
+class TokenOut(BaseModel):
+    """A token as listed: never the token itself or its hash. `prefix` helps tell tokens apart."""
+
+    id: str
+    name: str
+    prefix: str
+    created_at: UtcDatetime
+    expires_at: UtcDatetime
+    last_used_at: UtcDatetime | None = None
+
+    @classmethod
+    def from_mongo(cls, doc: dict) -> "TokenOut":
+        return cls(
+            id=str(doc["_id"]),
+            name=doc["name"],
+            prefix=doc["prefix"],
+            created_at=doc["created_at"],
+            expires_at=doc["expires_at"],
+            last_used_at=doc.get("last_used_at"),
+        )
+
+
+class TokenCreated(TokenOut):
+    """The only response that carries the token. It cannot be shown again."""
+
+    token: str
+
+
 class CitationOut(BaseModel):
     n: int
     chunk_id: str

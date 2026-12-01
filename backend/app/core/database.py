@@ -82,6 +82,10 @@ async def init_db(db: AsyncDatabase) -> None:
     await db.audit_log.create_index(
         [("org_id", ASCENDING), ("at", DESCENDING), ("_id", DESCENDING)]
     )
+    # Access tokens: looked up by prefix on every use; listed per user and workspace.
+    await db.api_tokens.create_index([("prefix", ASCENDING)], unique=True)
+    await db.api_tokens.create_index([("user_id", ASCENDING), ("org_id", ASCENDING)])
+    await db.api_tokens.create_index([("org_id", ASCENDING)])
     if settings.MONGOT_ENABLED:
         await _ensure_search_index(db)
 

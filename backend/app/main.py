@@ -11,6 +11,7 @@ from app.api import (
     projects,
     sources,
     threads,
+    tokens,
     webhooks,
     workspace,
 )
@@ -67,6 +68,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(chunks.router, prefix="/api/chunks", tags=["chunks"])
     app.include_router(documents.router, prefix="/api", tags=["documents"])
     app.include_router(sources.router, prefix="/api", tags=["sources"])
+    app.include_router(tokens.router, prefix="/api/tokens", tags=["tokens"])
     app.include_router(webhooks.router, prefix="/api/webhooks", tags=["webhooks"])
 
     @app.get("/", include_in_schema=False)

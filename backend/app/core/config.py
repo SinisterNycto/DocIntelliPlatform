@@ -59,6 +59,9 @@ class Settings(BaseSettings):
     # Origins allowed in the token's `azp` claim (comma-separated in the environment).
     CLERK_AUTHORIZED_PARTIES: Annotated[list[str], NoDecode] = []
     CLERK_WEBHOOK_SECRET: str = ""
+    # Clerk Backend API key (sk_...): lets the server check that the owner of an organization
+    # access token is still a member. Without it only personal tokens can be created.
+    CLERK_SECRET_KEY: str = ""
 
     # Browser origins allowed by CORS (comma-separated). Empty in development means
     # the local Vite dev server.

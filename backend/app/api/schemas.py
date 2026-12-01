@@ -104,6 +104,13 @@ class ThreadUpdate(BaseModel):
     title: str = Field(min_length=1, max_length=100)
 
 
+class TokenCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    name: str = Field(min_length=1, max_length=100)
+    expires_in_days: Literal[30, 90, 365] = 90
+
+
 class FeedbackIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
