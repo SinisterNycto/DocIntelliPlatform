@@ -1,4 +1,5 @@
 from celery import Celery
+from celery.signals import worker_process_init, worker_process_shutdown
 
 from app.core.config import settings
 
@@ -42,3 +43,19 @@ celery_app.conf.update(
         },
     },
 )
+
+
+@worker_process_init.connect
+def _start_telemetry(**_):
+    """Each pool process makes its own exporter threads, after the fork (a no-op unless
+    OTEL_ENABLED). Processes are recycled every few tasks, so the flush on exit matters."""
+    from app import telemetry
+
+    telemetry.configure("docintelli-worker")
+
+
+@worker_process_shutdown.connect
+def _stop_telemetry(**_):
+    from app import telemetry
+
+    telemetry.shutdown()

@@ -14,6 +14,7 @@ from typing import TypedDict
 from bson import ObjectId
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app import telemetry
 from app.container import Services
 from app.core.config import settings
 from app.rag.fusion import rrf_fuse
@@ -93,6 +94,26 @@ def source_for(doc: dict, page: int | None) -> Source:
     return Source(label=f"{name} (page {page})" if page else name, url=None, page=page)
 
 
+def _stage_layout(timings: dict[str, float]) -> list[tuple[str, float, float]]:
+    """(stage, offset ms from the start, duration ms) for the retrieval stages that ran. Only
+    durations are measured: `embed` then `dense` run in sequence, `lexical` beside them, then
+    `fuse`, `fetch` and `rerank` one after the other."""
+    embed, dense, lexical = (timings.get(k) for k in ("embed", "dense", "lexical"))
+    layout = []
+    if embed is not None:
+        layout.append(("embed", 0.0, embed))
+    if dense is not None:
+        layout.append(("dense", embed or 0.0, dense))
+    if lexical is not None:
+        layout.append(("lexical", 0.0, lexical))
+    cursor = max((embed or 0.0) + (dense or 0.0), lexical or 0.0)
+    for stage in ("fuse", "fetch", "rerank"):
+        if stage in timings:
+            layout.append((stage, cursor, timings[stage]))
+            cursor += timings[stage]
+    return layout
+
+
 async def retrieve(
     db: AsyncDatabase,
     services: Services,
@@ -103,8 +124,42 @@ async def retrieve(
 ) -> list[RetrievedChunk]:
     """Best chunks for `query`, best first. Raises TimeoutError if the vector store is slow.
 
-    With a `trace`, records timings and the candidate window; without one nothing is recorded."""
+    With a `trace`, records timings and the candidate window; without one nothing is recorded
+    (unless telemetry is on, which keeps the timings to make the stage spans)."""
+    if not telemetry.enabled():
+        return await _retrieve(db, services, project_id, query, top_k, trace)
+    own = trace if trace is not None else RetrievalTrace()
+    started_ns, started = time.time_ns(), time.perf_counter()
+    outcome = "ok"
+    with telemetry.span("retrieval", project_id=project_id) as span:
+        try:
+            chunks = await _retrieve(db, services, project_id, query, top_k, own)
+            span.set(count=len(chunks))
+            return chunks
+        except BaseException:
+            outcome = "error"
+            raise
+        finally:
+            for stage, offset, duration in _stage_layout(own.timings):
+                telemetry.emit(
+                    "retrieval.stage",
+                    started_ns + int(offset * 1_000_000),
+                    duration,
+                    stage=stage,
+                )
+            elapsed = _ms(started)
+            span.set(duration_ms=round(elapsed, 3), outcome=outcome)
+            telemetry.record("retrieval.duration", elapsed, outcome=outcome)
 
+
+async def _retrieve(
+    db: AsyncDatabase,
+    services: Services,
+    project_id: str,
+    query: str,
+    top_k: int,
+    trace: RetrievalTrace | None,
+) -> list[RetrievedChunk]:
     hybrid = settings.RETRIEVAL_MODE == "hybrid"
     timings = trace.timings if trace is not None else {}
     if trace is not None:

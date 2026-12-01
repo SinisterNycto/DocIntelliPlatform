@@ -18,7 +18,15 @@ PY := $(VENV)/bin/python
 COMPOSE := BACKEND_PORT=8001 docker compose -p docintelli-eval -f docker-compose.yml -f docker-compose.eval.yml
 WITH_ENV := set -a; . ../backend/.env; set +a;
 
-.PHONY: openapi feedback-export lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
+.PHONY: observe observe-down openapi feedback-export lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
+
+# Traces and metrics (docs: README, "Observability"): the dev stack with telemetry on, plus Jaeger
+# (http://localhost:16686) and Prometheus (http://localhost:9090), both bound to this machine only.
+observe:
+	OTEL_ENABLED=true docker compose --profile observability up -d --build
+
+observe-down:
+	docker compose --profile observability down
 
 # Regenerate the committed API schema (backend/openapi.json); a test fails when it is stale.
 openapi:

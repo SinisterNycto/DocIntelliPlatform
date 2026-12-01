@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
@@ -22,10 +23,16 @@ from app.container import get_services
 from app.core.config import Settings
 from app.core.config import settings as default_settings
 from app.core.database import get_db, init_db
-from app.core.middleware import RequestContextMiddleware, unhandled_exception_handler
+from app.core.middleware import (
+    RequestContextMiddleware,
+    TelemetryMiddleware,
+    unhandled_exception_handler,
+)
 from app.core.migrations import migrate_v1_messages
 from app.core.ratelimit import get_redis
 from app.mcp_server.server import McpEndpoint, build_mcp
+from app.telemetry import configure, shutdown
+from app.telemetry.setup import is_configured as telemetry_is_configured
 
 
 def _resolver(app: FastAPI, dependency):
@@ -51,14 +58,19 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        db = _resolver(app, get_db)()
-        await init_db(db)
-        await migrate_v1_messages(db)
         async with AsyncExitStack() as stack:
+            # Callbacks run in reverse order: the MCP managers stop first, then the membership
+            # client closes (also when startup failed), and telemetry flushes last.
+            if not telemetry_is_configured():
+                configure("docintelli-api")
+                stack.push_async_callback(asyncio.to_thread, shutdown)
+            stack.push_async_callback(_close_directory, app)
+            db = _resolver(app, get_db)()
+            await init_db(db)
+            await migrate_v1_messages(db)
             for endpoint in mcp:
                 await stack.enter_async_context(endpoint.manager.run())
             yield
-        await _close_directory(app)
 
     app = FastAPI(
         title="Documentation Intelligence Platform API",
@@ -81,6 +93,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         expose_headers=["Retry-After", "X-Request-ID"],  # for the browser client to read
     )
     app.add_middleware(RequestContextMiddleware)
+    app.add_middleware(TelemetryMiddleware)  # last added = outermost: it times everything
     app.add_exception_handler(Exception, unhandled_exception_handler)
 
     app.include_router(audit.router, prefix="/api/audit", tags=["audit"])

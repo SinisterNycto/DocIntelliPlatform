@@ -119,6 +119,10 @@ class Settings(BaseSettings):
     MCP_ENABLED: bool = True
     MCP_ALLOWED_HOSTS: Annotated[list[str], NoDecode] = []
 
+    # OpenTelemetry traces and metrics (app/telemetry). Off: no exporter is built and nothing is
+    # sent. Endpoints come from OTEL_EXPORTER_OTLP_TRACES_ENDPOINT / ..._METRICS_ENDPOINT.
+    OTEL_ENABLED: bool = False
+
     # Dev-only static bearer token for the eval harness (eval/). Never valid in production.
     EVAL_AUTH_TOKEN: str = ""
     EVAL_USER_ID: str = "eval-user"

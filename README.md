@@ -66,6 +66,9 @@ Ollama runs natively on the host, not in Docker (Docker on macOS has no GPU acce
 
 4. The backend API will be available at `http://localhost:8000` (Swagger docs at `/docs`) and the frontend dashboard at `http://localhost:5173`
 
+### Observability (optional)
+Traces and metrics are off by default: with `OTEL_ENABLED=false` nothing is built and nothing is sent. `make observe` starts the stack with `OTEL_ENABLED=true` plus Jaeger (traces, http://localhost:16686) and Prometheus (metrics, http://localhost:9090; look for `docintelli_*`), both reachable from this machine only; `make observe-down` stops them. Spans and metrics are written by hand and carry only route templates, methods, status codes, stage names, counts, durations, model IDs, error codes, tool names and opaque project and document IDs: never text, queries, URLs, file names, user names, tokens or exception messages. To send them elsewhere, set `OTEL_ENABLED=true` and the standard `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` and `OTEL_EXPORTER_OTLP_METRICS_ENDPOINT`. A collector that is down never fails a request or a task.
+
 ## 5. How it works
 1. **Namespace initialized:** A developer creates a new workspace on the dashboard. The backend provisions an isolated namespace in MongoDB.
 2. **Data ingested:** The user submits a URL or PDF. A background Celery worker scrapes the text (using Jina Reader for complex websites) or extracts PDF text, running it through a `RecursiveCharacterTextSplitter`.

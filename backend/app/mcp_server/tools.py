@@ -6,6 +6,7 @@ Failures anticipated here are raised as `ToolError` with a fixed message. Anythi
 crash: the SDK logs it and the client sees only "Error executing tool <name>".
 """
 
+import functools
 from collections.abc import Callable
 from typing import Annotated, Any
 
@@ -17,6 +18,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app import telemetry
 from app.api.deps import ensure_index_matches, load_project
 from app.container import Services
 from app.core.workspace import Principal
@@ -55,6 +57,33 @@ class DocumentPage(BaseModel):
     next_cursor: int | None  # the chunk ordinal to pass as `cursor` for the next page
 
 
+def _traced(tool: str):
+    """Wrap a tool in an `mcp.tool` span and a call count, by the tool's own fixed name (never one
+    the client sent). A `ToolError` is an anticipated refusal (`rejected`), anything else a crash
+    (`error`, which also fails the span; the exception is never recorded)."""
+
+    def decorate(fn):
+        @functools.wraps(fn)
+        async def wrapper(*args, **kwargs):
+            outcome, refusal = "ok", None
+            with telemetry.span("mcp.tool", tool=tool) as span:
+                try:
+                    return await fn(*args, **kwargs)
+                except ToolError as exc:
+                    outcome, refusal = "rejected", exc
+                except Exception:
+                    outcome = "error"
+                    raise
+                finally:
+                    span.set(outcome=outcome)
+                    telemetry.record("mcp.calls", 1, tool=tool, outcome=outcome)
+            raise refusal
+
+        return wrapper
+
+    return decorate
+
+
 def _who(ctx: Context) -> Principal:
     return ctx.request_context.request.scope[PRINCIPAL_KEY]
 
@@ -76,6 +105,7 @@ def register_tools(
         + " Use a project_id from here with search_project and get_document.",
         annotations=_READ_ONLY,
     )
+    @_traced("list_projects")
     async def list_projects(ctx: Context) -> list[ProjectInfo]:
         who = _who(ctx)
         cursor = (
@@ -97,6 +127,7 @@ def register_tools(
         "their heading path, source label, URL and page." + UNTRUSTED,
         annotations=_READ_ONLY,
     )
+    @_traced("search_project")
     async def search_project(
         project_id: str,
         query: Annotated[str, Field(min_length=1, max_length=1000)],
@@ -131,6 +162,7 @@ def register_tools(
         + UNTRUSTED,
         annotations=_READ_ONLY,
     )
+    @_traced("get_document")
     async def get_document(
         project_id: str,
         document_id: str,

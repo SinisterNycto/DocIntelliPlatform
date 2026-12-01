@@ -6,7 +6,7 @@ from functools import cache
 import pymongo
 from bson import ObjectId
 
-from app import container
+from app import container, telemetry
 from app.core.config import settings
 from app.ingest import state
 from app.ingest.deletion import purge_version, remove_uploads
@@ -38,6 +38,15 @@ def ingest_document(self, document_id: str, version: int) -> str:
     A run that kills the worker is redelivered (acks_late); `begin_run` counts those, and after
     INGEST_MAX_ATTEMPTS the document fails instead of crashing the worker forever.
     """
+    with telemetry.span("ingest.task", document_id=document_id) as span:
+        outcome = _run(self, document_id, version)
+        span.set(outcome=outcome)
+        telemetry.record("ingest.documents", 1, outcome=outcome)
+        return outcome
+
+
+def _run(self, document_id: str, version: int) -> str:
+    """The task body; returns the outcome (`ready`, `skipped`, `failed` or `superseded`)."""
     db = get_sync_db()
     if state.begin_run(db, document_id, version) >= settings.INGEST_MAX_ATTEMPTS:
         logger.error("%s v%d crashed the worker repeatedly; giving up", document_id, version)

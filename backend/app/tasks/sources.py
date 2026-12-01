@@ -3,6 +3,7 @@
 import logging
 from datetime import UTC, datetime
 
+from app import telemetry
 from app.core.config import settings
 from app.ingest.deletion import delete_document_data
 from app.ports import TransientError
@@ -18,29 +19,34 @@ SYNC_RETRIES = 3
 @celery_app.task(bind=True, max_retries=SYNC_RETRIES)
 def sync_source(self, source_id: str, run_id: str) -> None:
     """Run one claimed sync. A transient failure retries with backoff, then the run fails."""
-    db = ingestion.get_sync_db()
-    now = datetime.now(UTC)
-    try:
-        run_sync(
-            db,
-            ingestion.get_services(),
-            source_id,
-            run_id,
-            now,
-            maintenance.CeleryEnqueuer(),
-            settings.UPLOAD_DIR,
-        )
-    except TransientError as exc:
-        if self.request.retries >= self.max_retries:
-            logger.warning("giving up on source %s: %s", source_id, exc)
-            mark_failed(
-                db, source_id, run_id, "transient", "a service kept failing; try again", now
+    with telemetry.span("source.sync") as span:
+        db = ingestion.get_sync_db()
+        now = datetime.now(UTC)
+        try:
+            run_sync(
+                db,
+                ingestion.get_services(),
+                source_id,
+                run_id,
+                now,
+                maintenance.CeleryEnqueuer(),
+                settings.UPLOAD_DIR,
             )
-            return
-        raise self.retry(exc=exc, countdown=min(300, 10 * 2**self.request.retries)) from exc
-    except Exception:
-        mark_failed(db, source_id, run_id, "internal", "unexpected error while syncing", now)
-        raise
+        except TransientError as exc:
+            if self.request.retries >= self.max_retries:
+                logger.warning("giving up on source %s: %s", source_id, exc)
+                mark_failed(
+                    db, source_id, run_id, "transient", "a service kept failing; try again", now
+                )
+                span.set(outcome="failed", error_code="transient")
+                return
+            span.set(outcome="retry")
+            raise self.retry(exc=exc, countdown=min(300, 10 * 2**self.request.retries)) from exc
+        except Exception:
+            mark_failed(db, source_id, run_id, "internal", "unexpected error while syncing", now)
+            span.set(outcome="failed")
+            raise
+        span.set(outcome="ok")
 
 
 @celery_app.task

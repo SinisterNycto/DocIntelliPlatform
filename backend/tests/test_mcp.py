@@ -9,6 +9,7 @@ import pytest
 from bson import ObjectId
 from mcp.client import Client
 from mcp.client.streamable_http import streamable_http_client
+from mcp.server.mcpserver import MCPServer
 
 from app.core.config import Settings
 from app.core.config import settings as default_settings
@@ -16,6 +17,7 @@ from app.core.database import get_db
 from app.core.ratelimit import get_redis
 from app.core.workspace import Principal
 from app.main import create_app
+from app.mcp_server.server import build_mcp, drop_sdk_tracing
 from app.services.tokens import create_token
 from tests.conftest import real_get_services
 from tests.fakes.directory import FakeDirectory
@@ -541,3 +543,42 @@ async def test_shutdown_closes_the_directory_client(mcp_app, services):
     async with running(mcp_app):
         assert closed == []
     assert closed == [True]
+
+
+async def test_directory_closes_even_when_startup_or_the_body_fails(mcp_app, services, monkeypatch):
+    closed = []
+
+    class Directory(FakeDirectory):
+        async def aclose(self):
+            closed.append(True)
+
+    services.directory = Directory()
+
+    async def broken(db):
+        raise RuntimeError("no database")
+
+    monkeypatch.setattr("app.main.init_db", broken)
+    with pytest.raises(RuntimeError, match="no database"):
+        async with running(mcp_app):
+            pytest.fail("the app must not start")
+    assert closed == [True]
+
+    monkeypatch.undo()
+    with pytest.raises(ExceptionGroup):  # the MCP session manager's task group wraps it
+        async with running(mcp_app):
+            raise RuntimeError("crashed while running")
+    assert closed == [True, True]
+
+
+def test_the_sdk_tracing_middleware_is_not_in_our_server():
+    def names(server):
+        return [type(m).__name__ for m in server.middleware]
+
+    assert "OpenTelemetryMiddleware" in names(MCPServer("probe"))  # the SDK default being removed
+    probe = MCPServer("probe")
+    assert drop_sdk_tracing(probe) == 1
+    assert "OpenTelemetryMiddleware" not in names(probe)
+
+    endpoint = build_mcp(default_settings, lambda: None, lambda: None, lambda: None)
+    assert "OpenTelemetryMiddleware" not in names(endpoint.server)
+    assert names(endpoint.server) == names(probe)  # the rest of the SDK's middleware is kept

@@ -7,6 +7,11 @@ x-backend-env: &backend-env
   # Dense + BM25 hybrid retrieval (eval/results/lab/step3-hybrid.json); needs mongot above.
   RETRIEVAL_MODE: hybrid
   LLM_BASE_URL: ${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+  # Traces and metrics (docs: `make observe`). Off unless OTEL_ENABLED=true; then they go to the
+  # jaeger and prometheus services of the `observability` profile.
+  OTEL_ENABLED: ${OTEL_ENABLED:-false}
+  OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://jaeger:4318/v1/traces
+  OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: http://prometheus:9090/api/v1/otlp/v1/metrics
 
 services:
   mongodb:
@@ -102,6 +107,31 @@ services:
       - ./frontend:/app
       - /app/node_modules
     command: npm run dev -- --host 0.0.0.0
+
+  # Optional, for `make observe` (profile `observability`): not started otherwise. Ports are
+  # bound to this machine only. Both images are Apache-2.0.
+  jaeger:
+    # Traces: OTLP over HTTP in on 4318 (compose network only), the UI on 16686.
+    image: jaegertracing/jaeger:2.23.0
+    container_name: docintelli_jaeger
+    profiles: [observability]
+    ports:
+      - "127.0.0.1:16686:16686"
+    restart: unless-stopped
+
+  prometheus:
+    # Metrics: receives OTLP at /api/v1/otlp/v1/metrics (no scraping); the UI on 9090.
+    image: prom/prometheus:v3.16.0
+    container_name: docintelli_prometheus
+    profiles: [observability]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --web.enable-otlp-receiver
+    volumes:
+      - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    restart: unless-stopped
 
 volumes:
   mongodb_data:

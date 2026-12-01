@@ -25,6 +25,17 @@ from app.mcp_server.tools import register_tools
 class McpEndpoint:
     manager: StreamableHTTPSessionManager  # `manager.run()` must be entered in the app lifespan
     routes: list[Route]
+    server: MCPServer
+
+
+def drop_sdk_tracing(server: MCPServer) -> int:
+    """Remove the SDK's own tracing middleware (by class name; the list is provisional API). It
+    records exception messages on spans and would continue a client's trace; our spans are
+    hand-written (app/telemetry). Returns how many were removed."""
+    kept = [m for m in server.middleware if type(m).__name__ != "OpenTelemetryMiddleware"]
+    removed = len(server.middleware) - len(kept)
+    server.middleware[:] = kept
+    return removed
 
 
 def build_mcp(
@@ -36,10 +47,7 @@ def build_mcp(
     """A fresh server per app (a session manager can run only once, and tools close over this
     app's dependencies)."""
     server = MCPServer("docintelli")
-    # The SDK's own tracing middleware records exception messages on spans; ours is hand-written.
-    server.middleware[:] = [
-        m for m in server.middleware if type(m).__name__ != "OpenTelemetryMiddleware"
-    ]
+    drop_sdk_tracing(server)
     register_tools(server, get_db, get_services)
     security = TransportSecuritySettings(
         enable_dns_rebinding_protection=True,
@@ -54,4 +62,6 @@ def build_mcp(
     )
     manager = server.session_manager  # bind now: a later build on this server replaces it
     gate = TokenAuth(StreamableHTTPASGIApp(manager), get_db, get_services, get_redis)
-    return McpEndpoint(manager, [Route("/mcp", endpoint=gate), Route("/mcp/", endpoint=gate)])
+    return McpEndpoint(
+        manager, [Route("/mcp", endpoint=gate), Route("/mcp/", endpoint=gate)], server
+    )

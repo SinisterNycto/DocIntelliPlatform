@@ -17,6 +17,7 @@ from bson import ObjectId
 from pymongo import ReplaceOne
 from pymongo.database import Database
 
+from app import telemetry
 from app.container import Services
 from app.core.config import settings
 from app.core.files import CONTENT_TYPE_BY_EXT, is_within
@@ -117,7 +118,8 @@ def run_ingestion(
     if not state.advance(db, document_id, version, "fetching"):
         return stop()
     try:
-        raw, content_type = _load(doc, services, upload_dir)
+        with telemetry.span("ingest.stage", stage="fetch"):
+            raw, content_type = _load(doc, services, upload_dir)
         raw_hash = hashlib.sha256(raw).hexdigest()
         if previous is not None and doc.get("raw_hash") == raw_hash:
             if not state.mark_skipped(db, document_id, version):
@@ -127,7 +129,8 @@ def run_ingestion(
         if not state.advance(db, document_id, version, "parsing"):
             return stop()
         try:
-            extracted = extract(raw, content_type, doc["uri"])
+            with telemetry.span("ingest.stage", stage="parse"):
+                extracted = extract(raw, content_type, doc["uri"])
         except UnsupportedContent as exc:
             raise _Failed("unsupported_type", str(exc)) from exc
         # Markup that changed without changing the text (a nonce, a timestamp) is not an edit.
@@ -136,17 +139,20 @@ def run_ingestion(
             if not state.mark_skipped(db, document_id, version, raw_hash=raw_hash):
                 return stop()
             return IngestOutcome("skipped")
-        drafts = make_chunks(
-            extracted,
-            services.embedder.count_tokens,
-            max_tokens=min(settings.CHUNK_TOKENS, services.embedder.max_tokens - 2),
-            overlap_tokens=settings.CHUNK_OVERLAP_TOKENS,
-            reserve_heading_tokens=settings.EMBED_HEADINGS,
-        )
+        with telemetry.span("ingest.stage", stage="chunk") as stage:
+            drafts = make_chunks(
+                extracted,
+                services.embedder.count_tokens,
+                max_tokens=min(settings.CHUNK_TOKENS, services.embedder.max_tokens - 2),
+                overlap_tokens=settings.CHUNK_OVERLAP_TOKENS,
+                reserve_heading_tokens=settings.EMBED_HEADINGS,
+            )
+            stage.set(count=len(drafts))
         if not drafts:
             raise _Failed("empty_document", "no text could be extracted from this source")
     except _Failed as failure:
         logger.info("ingestion of %s v%d failed: %s", document_id, version, failure.code)
+        telemetry.annotate(error_code=failure.code)  # on the task's span: the code is a fixed one
         if not state.fail(db, document_id, version, failure.code, failure.message):
             return stop()
         return IngestOutcome("failed")
@@ -179,11 +185,14 @@ def run_ingestion(
     if not state.advance(db, document_id, version, "embedding", total=len(drafts)):
         return stop()
     vectors: list[list[float]] = []
-    for start in range(0, len(drafts), EMBED_BATCH):
-        batch = [d.embed_text(settings.EMBED_HEADINGS) for d in drafts[start : start + EMBED_BATCH]]
-        vectors.extend(services.embedder.embed_documents(batch))
-        if not state.set_progress(db, document_id, version, len(vectors)):
-            return stop()
+    with telemetry.span("ingest.stage", stage="embed", count=len(drafts)):
+        for start in range(0, len(drafts), EMBED_BATCH):
+            batch = [
+                d.embed_text(settings.EMBED_HEADINGS) for d in drafts[start : start + EMBED_BATCH]
+            ]
+            vectors.extend(services.embedder.embed_documents(batch))
+            if not state.set_progress(db, document_id, version, len(vectors)):
+                return stop()
 
     if not state.advance(db, document_id, version, "indexing"):
         return stop()
@@ -195,8 +204,9 @@ def run_ingestion(
         )
         for chunk_id, vector, draft in zip(chunk_ids, vectors, drafts, strict=True)
     ]
-    for start in range(0, len(records), UPSERT_BATCH):
-        services.vectors.upsert(project_id, records[start : start + UPSERT_BATCH])
+    with telemetry.span("ingest.stage", stage="index", count=len(records)):
+        for start in range(0, len(records), UPSERT_BATCH):
+            services.vectors.upsert(project_id, records[start : start + UPSERT_BATCH])
 
     committed = state.commit(
         db,

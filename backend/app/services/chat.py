@@ -22,6 +22,7 @@ from fastapi.sse import ServerSentEvent
 from pydantic import BaseModel
 from pymongo.asynchronous.database import AsyncDatabase
 
+from app import telemetry
 from app.api.events import (
     CitationsEvent,
     DoneEvent,
@@ -191,6 +192,7 @@ class _Turn:
 
     async def _write(self) -> bool:
         self.timings["total"] = _ms(self.started)
+        telemetry.record("answer.duration", self.timings["total"], outcome=self.status)
         now = datetime.now(UTC)
         thread_id = self.thread["_id"]
         await self.db.threads.update_one({"_id": thread_id}, {"$set": {"updated_at": now}})
@@ -320,6 +322,7 @@ async def stream_turn(
         started=time.perf_counter(),
     )
     llm_stream = None
+    llm_span = telemetry.SpanHandle()  # replaced by the generation's span once it starts
     try:
         try:
             history = await _history(db, str(thread["_id"]))
@@ -360,6 +363,7 @@ async def stream_turn(
         text = ""
         failure: tuple[str, str] | None = None
         deadline = asyncio.get_running_loop().time() + settings.LLM_TIMEOUT_S
+        llm_span = telemetry.start("llm", model=getattr(services.llm, "model", None))
         llm_stream = services.llm.stream(prepared.messages, usage=turn.usage).__aiter__()
         while True:
             try:
@@ -380,14 +384,18 @@ async def stream_turn(
                 continue  # e.g. a usage-only final chunk
             if not text:
                 turn.timings["ttft"] = _ms(turn.started)
+                telemetry.record("chat.ttft", turn.timings["ttft"])
             text += piece
             turn.partial = text  # kept if the client goes away now
             yield _event("token", TokenEvent(text=piece))
         if failure is None and not text.strip():
             failure = ("llm_error", EMPTY_ANSWER)
         if failure is not None:
+            llm_span.fail(failure[0])
+            llm_span.end(outcome="error", error_code=failure[0])
             yield await turn.fail(*failure, partial=text)
             return
+        llm_span.end(outcome="ok")
 
         result = finish_answer(text, prepared.chunks)
         turn.content = result.content
@@ -409,6 +417,7 @@ async def stream_turn(
         # Runs on completion, on an error, and when the client goes away: FastAPI cancels the
         # producer task (CancelledError) or the iterator is closed (GeneratorExit). Either way
         # `turn` is still "incomplete" unless a terminal outcome was reached, and is saved so.
+        llm_span.end(outcome="interrupted")  # a no-op when the generation already ended
         with anyio.CancelScope(shield=True):
             await turn.save()
             if llm_stream is not None:

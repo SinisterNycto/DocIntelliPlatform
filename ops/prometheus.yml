@@ -1,0 +1,4 @@
+# Prometheus for `make observe`. It scrapes nothing: the API and the worker push their metrics to
+# its OTLP receiver (--web.enable-otlp-receiver). Look for docintelli_* in the UI on :9090.
+global:
+  evaluation_interval: 30s
