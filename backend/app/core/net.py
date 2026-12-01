@@ -16,11 +16,13 @@ def _is_public(address: str) -> bool:
     return ip.is_global and not ip.is_multicast
 
 
-def assert_public_http_url(url: str) -> None:
-    """Raise UnsafeURLError unless `url` is http(s) and every address it resolves to is public.
+def resolve_public_addresses(url: str) -> list[str]:
+    """Return the addresses `url`'s host resolves to, raising UnsafeURLError unless the URL is
+    http(s) and every one of them is public.
 
-    Blocking (does DNS); call it via `asyncio.to_thread` from async code. Re-check right
-    before fetching, since DNS can change between this check and the request.
+    Blocking (does DNS); call it via `asyncio.to_thread` from async code. A caller that goes
+    on to connect must connect to one of these addresses, not resolve the name again: DNS can
+    change between a check and a later connection.
     """
     try:
         parts = urlsplit(url)
@@ -36,5 +38,16 @@ def assert_public_http_url(url: str) -> None:
     except (socket.gaierror, UnicodeError) as exc:
         raise UnsafeURLError("host does not resolve") from exc
 
-    if not infos or not all(_is_public(info[4][0]) for info in infos):
+    addresses = list(dict.fromkeys(info[4][0] for info in infos))
+    if not addresses or not all(_is_public(address) for address in addresses):
         raise UnsafeURLError("host resolves to a non-public address")
+    return addresses
+
+
+def assert_public_http_url(url: str) -> None:
+    """Raise UnsafeURLError unless `url` is http(s) and every address it resolves to is public.
+
+    A check only: it does not stop the name resolving differently later. Fetchers use
+    `resolve_public_addresses` and connect to the result.
+    """
+    resolve_public_addresses(url)

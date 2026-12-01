@@ -725,6 +725,7 @@ def test_sitemap_on_a_private_address_fails_the_run_and_upserts_nothing(
     def guard(url):
         if urlsplit(url).hostname == "internal.corp":
             raise UnsafeURLError("host resolves to a non-public address")
+        return ["93.184.216.34"]
 
     requests = []
 
@@ -733,7 +734,7 @@ def test_sitemap_on_a_private_address_fails_the_run_and_upserts_nothing(
         return httpx.Response(200, content=sitemap_xml("/a"))
 
     services.fetcher = HttpFetcher(
-        max_bytes=1000, timeout_s=5, transport=httpx.MockTransport(handler), check_url=guard
+        max_bytes=1000, timeout_s=5, transport=httpx.MockTransport(handler), resolve=guard
     )
     config = {
         "type": "sitemap",

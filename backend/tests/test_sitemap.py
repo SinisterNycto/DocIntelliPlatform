@@ -537,9 +537,10 @@ def test_robots_sitemaps_all_on_other_origins_fall_back_to_default():
 
 
 class Guard:
-    def __call__(self, url: str) -> None:
+    def __call__(self, url: str) -> list[str]:
         if urlsplit(url).hostname in {"internal.corp", "169.254.169.254"}:
             raise UnsafeURLError("host resolves to a non-public address")
+        return ["93.184.216.34"]
 
 
 def real_fetcher(handler) -> HttpFetcher:
@@ -547,7 +548,7 @@ def real_fetcher(handler) -> HttpFetcher:
         max_bytes=1000,
         timeout_s=5,
         transport=httpx.MockTransport(handler),
-        check_url=Guard(),
+        resolve=Guard(),
     )
 
 
