@@ -6,7 +6,7 @@ from svix.webhooks import Webhook, WebhookVerificationError
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.services.projects import request_user_deletion
+from app.services.projects import request_org_deletion, request_user_deletion
 
 logger = logging.getLogger(__name__)
 
@@ -46,9 +46,13 @@ async def clerk_webhook(
     # svix >= 2 returns None from verify(); parse the body we just verified.
     event = json.loads(payload)
 
-    if event.get("type") == "user.deleted":
-        user_id = (event.get("data") or {}).get("id")
+    event_type = event.get("type")
+    data = event.get("data") or {}
+    if event_type == "user.deleted":
+        user_id = data.get("id")
         if user_id:
             await request_user_deletion(db, user_id)
+    elif event_type == "organization.deleted":
+        await request_org_deletion(db, data.get("id"))
 
     return {"success": True}

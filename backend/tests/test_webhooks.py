@@ -77,3 +77,87 @@ async def test_user_deleted_keeps_organization_projects_they_created(client, db,
 
     statuses = {p["name"]: p.get("status", "active") async for p in db.projects.find({})}
     assert statuses == {"mine": "deleting", "ours": "active"}
+
+
+async def test_user_deleted_removes_their_conversations_in_organization_projects(
+    client, db, celery_tasks
+):
+    project = await db.projects.insert_one({"user_id": "user_a", "org_id": "org_1", "name": "ours"})
+    pid = str(project.inserted_id)
+    mine = await db.threads.insert_one({"project_id": pid, "user_id": "user_a"})
+    theirs = await db.threads.insert_one({"project_id": pid, "user_id": "user_b"})
+    my_msgs = await db.messages.insert_many(
+        [{"project_id": pid, "thread_id": str(mine.inserted_id)} for _ in range(2)]
+    )
+    their_msg = await db.messages.insert_one(
+        {"project_id": pid, "thread_id": str(theirs.inserted_id)}
+    )
+    await db.query_traces.insert_many(
+        [{"project_id": pid, "message_id": m} for m in my_msgs.inserted_ids]
+        + [{"project_id": pid, "message_id": their_msg.inserted_id}]
+    )
+    body = json.dumps({"type": "user.deleted", "data": {"id": "user_a"}})
+
+    response = await client.post("/api/webhooks/clerk", content=body, headers=signed_headers(body))
+
+    assert response.status_code == 200
+    assert (await db.projects.find_one({"_id": project.inserted_id}))["name"] == "ours"
+    assert "status" not in await db.projects.find_one({"_id": project.inserted_id})
+    assert [t["_id"] async for t in db.threads.find({})] == [theirs.inserted_id]
+    assert [m["_id"] async for m in db.messages.find({})] == [their_msg.inserted_id]
+    assert [t["message_id"] async for t in db.query_traces.find({})] == [their_msg.inserted_id]
+    assert celery_tasks.calls == []
+
+
+async def seed_orgs(db):
+    await db.projects.insert_many(
+        [
+            {"user_id": "user_a", "org_id": "org_1", "name": "o1a"},
+            {"user_id": "user_b", "org_id": "org_1", "name": "o1b"},
+            {"user_id": "user_a", "org_id": "org_2", "name": "o2"},
+            {"user_id": "user_a", "name": "personal"},
+            {"user_id": "user_c", "org_id": None, "name": "personal-null"},
+        ]
+    )
+
+
+async def test_organization_deleted_deletes_its_projects_only(client, db, celery_tasks):
+    await seed_orgs(db)
+    body = json.dumps({"type": "organization.deleted", "data": {"id": "org_1"}})
+
+    response = await client.post("/api/webhooks/clerk", content=body, headers=signed_headers(body))
+
+    assert response.status_code == 200
+    statuses = {p["name"]: p.get("status", "active") async for p in db.projects.find({})}
+    assert statuses == {
+        "o1a": "deleting",
+        "o1b": "deleting",
+        "o2": "active",
+        "personal": "active",
+        "personal-null": "active",
+    }
+    deleting = {str(p["_id"]) async for p in db.projects.find({"status": "deleting"})}
+    assert sorted(celery_tasks.calls) == sorted(("delete_project", pid) for pid in deleting)
+
+
+@pytest.mark.parametrize("data", [{}, {"id": ""}, {"id": None}, None])
+async def test_organization_deleted_without_an_id_deletes_nothing(client, db, celery_tasks, data):
+    await seed_orgs(db)
+    body = json.dumps({"type": "organization.deleted", "data": data})
+
+    response = await client.post("/api/webhooks/clerk", content=body, headers=signed_headers(body))
+
+    assert response.status_code == 200
+    assert await db.projects.count_documents({"status": "deleting"}) == 0
+    assert celery_tasks.calls == []
+
+
+async def test_request_org_deletion_refuses_an_empty_org_id(db, celery_tasks):
+    from app.services.projects import request_org_deletion
+
+    await seed_orgs(db)
+
+    for empty in ("", None):
+        assert await request_org_deletion(db, empty) == 0
+    assert await db.projects.count_documents({"status": "deleting"}) == 0
+    assert celery_tasks.calls == []
