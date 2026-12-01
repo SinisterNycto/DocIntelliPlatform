@@ -9,6 +9,8 @@ const signIn = async () => ({ Component: (await import('./pages/SignIn')).defaul
 const projects = async () => ({ Component: (await import('./pages/Projects')).default })
 const workspace = async () => ({ Component: (await import('./pages/Workspace')).default })
 const sources = async () => ({ Component: (await import('./pages/Sources')).default })
+const tools = async () => ({ Component: (await import('./pages/ConnectTools')).default })
+const activity = async () => ({ Component: (await import('./pages/Activity')).default })
 
 export const routes: RouteObject[] = [
   {
@@ -25,6 +27,8 @@ export const routes: RouteObject[] = [
           { path: 'p/:projectId', lazy: workspace },
           { path: 'p/:projectId/t/:threadId', lazy: workspace },
           { path: 'p/:projectId/sources', lazy: sources },
+          { path: 'tools', lazy: tools },
+          { path: 'activity', lazy: activity },
         ],
       },
       { path: '*', Component: NotFound },

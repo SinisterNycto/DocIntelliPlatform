@@ -188,3 +188,30 @@ export function useChunk(chunkId: string | null) {
             ),
   })
 }
+
+/** The caller's own access tokens in the active workspace. Never holds a token itself. */
+export function useTokens() {
+  const api = useApi()
+  return useQuery({
+    queryKey: ['tokens'],
+    queryFn: ({ signal }) => unwrap(api.GET('/api/tokens', { signal })),
+  })
+}
+
+const entries = (data: InfiniteData<Schema['AuditPage']>) => data.pages.flatMap((p) => p.items)
+
+/** `data` is the activity entries, newest first; `fetchNextPage` loads older ones. Asks for
+ * nothing until `enabled`, so a member who may not read it never sends the request. */
+export function useAudit(enabled: boolean) {
+  const api = useApi()
+  return useInfiniteQuery({
+    queryKey: ['audit'],
+    queryFn: enabled
+      ? ({ pageParam, signal }: { pageParam: Cursor; signal: AbortSignal }) =>
+          unwrap(api.GET('/api/audit', { params: { query: { cursor: pageParam } }, signal }))
+      : skipToken,
+    initialPageParam: undefined as Cursor,
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+    select: entries,
+  })
+}

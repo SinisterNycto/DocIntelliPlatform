@@ -26,6 +26,8 @@ const sse = run.events
   .join('')
 
 const NOW = '2026-11-29T06:43:00Z'
+// What the faked API hands out once; the test checks it is shown once and not kept.
+const SECRET_TOKEN = 'dik_Ab12Cd34_e2eSecretNotARealTokenAAAAAAAAAAAAAAAAAAAA'
 const PAGE_URL = cited.citations[0].url!
 
 const project: Schema['ProjectOut'] = {
@@ -112,6 +114,28 @@ function fakeApi() {
   // What the API says about the active workspace and its one project.
   const workspace = { org_id: null as string | null, can_manage: true }
   const sent: Record<string, unknown> = {}
+  // Access tokens made so far, and what the activity list says.
+  const tokens: Schema['TokenOut'][] = []
+  const audit: Schema['AuditEntryOut'][] = [
+    {
+      id: 'a1',
+      user_id: 'e2e-stub-token-user',
+      action: 'source.delete',
+      target_id: 's0',
+      project_id: null,
+      label: 'docs.example.com',
+      at: NOW,
+    },
+    {
+      id: 'a2',
+      user_id: 'user_who_left',
+      action: 'project.create',
+      target_id: 'p0',
+      project_id: null,
+      label: 'Old handbook',
+      at: NOW,
+    },
+  ]
   const json = (route: Route, body: unknown, status = 200) =>
     route.fulfill({ status, json: body, headers: { 'access-control-allow-origin': '*' } })
   const projectPath = `/api/projects/${project.id}`
@@ -127,6 +151,26 @@ function fakeApi() {
       sent.project = route.request().postDataJSON()
       return json(route, project, 201)
     },
+    'GET /api/tokens': (route) => json(route, tokens),
+    'POST /api/tokens': (route) => {
+      const body = route.request().postDataJSON() as Schema['TokenCreate']
+      sent.token = body
+      const made: Schema['TokenOut'] = {
+        id: 't1',
+        name: body.name,
+        prefix: 'dik_Ab12Cd34',
+        created_at: NOW,
+        expires_at: '2027-03-01T06:43:00Z',
+        last_used_at: null,
+      }
+      tokens.unshift(made)
+      return json(route, { ...made, token: SECRET_TOKEN }, 201)
+    },
+    'DELETE /api/tokens/t1': (route) => {
+      tokens.length = 0
+      return route.fulfill({ status: 204, headers: { 'access-control-allow-origin': '*' } })
+    },
+    'GET /api/audit': (route) => json(route, page(audit)),
     [`GET ${projectPath}`]: (route) => json(route, { ...project, ...workspace }),
     [`GET ${projectPath}/sources`]: (route) =>
       json(route, state.added ? [source(state.synced)] : []),
@@ -302,4 +346,65 @@ test('a member of an organization reads, and is offered nothing to change', asyn
     .getByRole('button', { name: 'Personal account' })
     .click()
   await expect(page).toHaveURL('/app')
+})
+
+test('connect a tool: the token is shown once, and the change shows up in Activity', async ({
+  page,
+  network,
+}) => {
+  await page.goto('/app')
+  const rail = page.getByRole('navigation', { name: 'Workspace' })
+  await rail.getByRole('link', { name: 'Connect tools' }).click()
+  await expect(page).toHaveURL('/app/tools')
+  await expect(
+    page.getByText('Anything a connected tool reads is sent to that tool and the model it uses.'),
+  ).toBeVisible()
+  await expect(page.getByText('No tokens yet')).toBeVisible()
+
+  await page.getByLabel('Name').fill('Work laptop')
+  await page.getByLabel('Expires').selectOption({ label: '1 year' })
+  await page.getByRole('button', { name: 'Create token' }).click()
+  expect(network.sent.token).toEqual({ name: 'Work laptop', expires_in_days: 365 })
+  const panel = page.getByRole('region', { name: 'Your new token' })
+  await expect(panel).toContainText(SECRET_TOKEN)
+  await expect(panel).toContainText(`${API_URL}/mcp --header "Authorization: Bearer`)
+  await expect(page.getByRole('list', { name: 'Your tokens' })).toContainText('Work laptop')
+  // The token is on the page and nowhere else.
+  const stored = await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))
+  expect(stored).not.toContain(SECRET_TOKEN)
+  expect(page.url()).not.toContain(SECRET_TOKEN)
+
+  // Away and back: it cannot be shown again.
+  await rail.getByRole('link', { name: 'Activity' }).click()
+  const log = page.getByRole('list', { name: 'Activity' })
+  await expect(log).toContainText('Test user deleted the source docs.example.com')
+  await expect(log).toContainText('Former member created the project Old handbook')
+  await page
+    .getByRole('navigation', { name: 'Workspace' })
+    .getByRole('link', { name: 'Connect tools' })
+    .click()
+  await expect(page.getByRole('list', { name: 'Your tokens' })).toContainText('Work laptop')
+  await expect(page.getByRole('region', { name: 'Your new token' })).toHaveCount(0)
+  await expect(page.getByText(SECRET_TOKEN)).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Revoke Work laptop' }).click()
+  await page.getByRole('dialog', { name: 'Revoke Work laptop?' }).getByRole('button', { name: 'Revoke token' }).click()
+  await expect(page.getByText('No tokens yet')).toBeVisible()
+})
+
+test('a member of an organization can connect a tool but does not see Activity', async ({
+  page,
+  network,
+}) => {
+  network.asMember()
+  await page.addInitScript("window.localStorage.setItem('stub.workspace', 'member')")
+  await page.goto('/app/tools')
+  const rail = page.getByRole('navigation', { name: 'Workspace' })
+  await expect(rail.getByRole('link', { name: 'Connect tools' })).toBeVisible()
+  await expect(rail.getByRole('link', { name: 'Projects' })).toBeVisible()
+  await expect(rail.getByRole('link', { name: 'Activity' })).toHaveCount(0)
+
+  await page.goto('/app/activity')
+  await expect(page.getByText('Only admins can see activity')).toBeVisible()
+  expect(network.apiCalls).not.toContain('GET /api/audit')
 })

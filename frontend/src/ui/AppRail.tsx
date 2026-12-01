@@ -1,14 +1,15 @@
 // The blue side rail of every signed-in screen: the product, the project, where to go, what the
 // page adds (the chat's conversations) and the account.
-import { ChevronDown, FileText, Globe, MessageSquare, X } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
+import { ChevronDown, FileText, Globe, History, MessageSquare, Plug, X } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
-import { useProjects } from '@/api/queries'
+import { useProjects, useWorkspace } from '@/api/queries'
 import { AccountButton, WorkspaceSwitcher } from '@/auth/provider'
 import { cn } from './cn'
 
 export type RailPlace = {
-  current: 'projects' | 'chat' | 'sources'
+  current: 'projects' | 'chat' | 'sources' | 'tools' | 'activity'
   /** The chosen project; without one there is no switcher, Chat or Sources. */
   project?: { id: string; name: string | undefined }
   /** The open conversation, on the chat screen. */
@@ -68,6 +69,34 @@ function ProjectSwitcher({
   )
 }
 
+function RailLink({
+  to,
+  label,
+  Icon,
+  current,
+}: {
+  to: string
+  label: string
+  Icon: LucideIcon
+  current: 'page' | 'true' | undefined
+}) {
+  return (
+    <li>
+      <Link
+        to={to}
+        aria-current={current}
+        className={cn(
+          'flex items-center gap-2.5 rounded-[9px] px-2.5 py-2 transition-colors duration-150 pointer-coarse:min-h-11',
+          current ? 'bg-white font-bold text-navy' : 'hover:bg-white/14',
+        )}
+      >
+        <Icon aria-hidden="true" className="size-[1.125rem] shrink-0" />
+        {label}
+      </Link>
+    </li>
+  )
+}
+
 export function AppRail({
   current,
   project,
@@ -76,6 +105,8 @@ export function AppRail({
   className,
   onClose,
 }: AppRailProps) {
+  const workspace = useWorkspace()
+  const canSeeActivity = workspace.data?.can_manage === true
   return (
     <nav
       aria-label="Workspace"
@@ -118,25 +149,34 @@ export function AppRail({
       <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 py-1 [@media(max-height:30rem)]:flex-none [@media(max-height:30rem)]:overflow-visible">
         <ul className="space-y-1">
           {LINKS.filter(({ key }) => project || key === 'projects').map(
-            ({ key, label, Icon, path }) => {
-              const here = key === current
-              return (
-                <li key={key}>
-                  <Link
-                    to={path(project?.id ?? '')}
-                    // In a conversation, "Chat" is where we are but not this very page.
-                    aria-current={here ? (key === 'chat' && threadId ? 'true' : 'page') : undefined}
-                    className={cn(
-                      'flex items-center gap-2.5 rounded-[9px] px-2.5 py-2 transition-colors duration-150 pointer-coarse:min-h-11',
-                      here ? 'bg-white font-bold text-navy' : 'hover:bg-white/14',
-                    )}
-                  >
-                    <Icon aria-hidden="true" className="size-[1.125rem] shrink-0" />
-                    {label}
-                  </Link>
-                </li>
-              )
-            },
+            ({ key, label, Icon, path }) => (
+              <RailLink
+                key={key}
+                to={path(project?.id ?? '')}
+                label={label}
+                Icon={Icon}
+                // In a conversation, "Chat" is where we are but not this very page.
+                current={
+                  key === current ? (key === 'chat' && threadId ? 'true' : 'page') : undefined
+                }
+              />
+            ),
+          )}
+          {/* Not about one project: connecting other tools, and what has been changed. */}
+          <RailLink
+            to="/app/tools"
+            label="Connect tools"
+            Icon={Plug}
+            current={current === 'tools' ? 'page' : undefined}
+          />
+          {/* Only what the API says: nobody is offered it before it has answered. */}
+          {canSeeActivity && (
+            <RailLink
+              to="/app/activity"
+              label="Activity"
+              Icon={History}
+              current={current === 'activity' ? 'page' : undefined}
+            />
           )}
         </ul>
         {children}
