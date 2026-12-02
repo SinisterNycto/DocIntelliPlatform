@@ -141,8 +141,20 @@ describe('Connect tools page', () => {
     const list = await screen.findByRole('list', { name: 'Your tokens' })
     expect(within(list).getByText('My laptop')).toBeInTheDocument()
     expect(list).not.toHaveTextContent(SECRET)
-    // The form is empty again.
-    expect(screen.getByRole('textbox', { name: 'Name' })).toHaveValue('')
+  })
+
+  it('hides the form while a new token is on screen, so a second token cannot replace it unseen', async () => {
+    const { user } = setup()
+    await create(user)
+    expect(await screen.findByText(SECRET)).toBeInTheDocument()
+    expect(screen.queryByRole('textbox', { name: 'Name' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Create token' })).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Done' }))
+
+    // The form is back, and empty.
+    expect(await screen.findByRole('textbox', { name: 'Name' })).toHaveValue('')
+    expect(screen.getByRole('button', { name: 'Create token' })).toBeInTheDocument()
   })
 
   it('copies the token and the command', async () => {

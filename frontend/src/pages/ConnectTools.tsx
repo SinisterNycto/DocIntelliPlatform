@@ -307,8 +307,12 @@ export default function ConnectTools() {
           <Notice tone="info" silent title="Anything a connected tool reads is sent to that tool and the model it uses.">
             A tool can only read. It cannot change or delete anything.
           </Notice>
-          {created && <NewToken created={created} onDone={() => setCreated(null)} />}
-          <CreateToken onCreated={setCreated} />
+          {/* One token at a time: the form comes back when "Done" lets go of this one. */}
+          {created ? (
+            <NewToken created={created} onDone={() => setCreated(null)} />
+          ) : (
+            <CreateToken onCreated={setCreated} />
+          )}
           <TokenList onRevoked={(token) => setCreated((now) => (now?.id === token.id ? null : now))} />
         </div>
       </main>
