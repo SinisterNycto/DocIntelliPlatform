@@ -161,3 +161,30 @@ async def test_request_org_deletion_refuses_an_empty_org_id(db, celery_tasks):
         assert await request_org_deletion(db, empty) == 0
     assert await db.projects.count_documents({"status": "deleting"}) == 0
     assert celery_tasks.calls == []
+
+
+@pytest.mark.parametrize(
+    "data", [{}, {"id": ""}, {"id": "  "}, {"id": {"$ne": ""}}, {"id": ["a"]}, {"id": 5}]
+)
+async def test_user_deleted_with_an_id_that_is_not_a_string_deletes_nothing(
+    client, db, celery_tasks, data
+):
+    await seed(db)
+    body = json.dumps({"type": "user.deleted", "data": data})
+
+    response = await client.post("/api/webhooks/clerk", content=body, headers=signed_headers(body))
+
+    assert response.status_code == 200
+    assert await db.projects.count_documents({"status": "deleting"}) == 0
+    assert celery_tasks.calls == []
+
+
+async def test_request_user_deletion_refuses_an_id_that_is_not_a_string(db, celery_tasks):
+    from app.services.projects import request_user_deletion
+
+    await seed(db)
+
+    for bad in ("", "  ", None, {"$ne": ""}, ["user_a"], 5):
+        assert await request_user_deletion(db, bad) == 0
+    assert await db.projects.count_documents({"status": "deleting"}) == 0
+    assert celery_tasks.calls == []

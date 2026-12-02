@@ -42,11 +42,13 @@ async def _delete_conversations(db: AsyncDatabase, thread_filter: dict) -> int:
     return len(thread_ids)
 
 
-async def request_user_deletion(db: AsyncDatabase, user_id: str) -> int:
+async def request_user_deletion(db: AsyncDatabase, user_id: str | None) -> int:
     """Delete every personal project a user owns and their conversations (threads, messages,
     traces) in organization projects. Organization projects, sources and documents they added stay
-    with the organization. Returns how many projects were scheduled."""
-    if not user_id:
+    with the organization. Returns how many projects were scheduled. An id that is not a
+    non-empty string deletes nothing: it would reach the database filters as an operator."""
+    if not isinstance(user_id, str) or not user_id.strip():
+        logger.warning("Refusing to delete a user without a valid id")
         return 0
     project_ids = [
         str(p["_id"])
