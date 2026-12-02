@@ -50,7 +50,9 @@ def _start_telemetry(**_):
     """Each pool process makes its own exporter threads, after the fork (a no-op unless
     OTEL_ENABLED). Processes are recycled every few tasks, so the flush on exit matters."""
     from app import telemetry
+    from app.core.logs import quiet_http_loggers
 
+    quiet_http_loggers()
     telemetry.configure("docintelli-worker")
 
 

@@ -23,6 +23,7 @@ from app.container import get_services
 from app.core.config import Settings
 from app.core.config import settings as default_settings
 from app.core.database import get_db, init_db
+from app.core.logs import quiet_http_loggers
 from app.core.middleware import (
     RequestContextMiddleware,
     TelemetryMiddleware,
@@ -53,6 +54,7 @@ async def _close_directory(app: FastAPI) -> None:
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or default_settings
+    quiet_http_loggers()
     public_docs = settings.ENV != "production"
     mcp: list[McpEndpoint] = []  # filled below, once the app exists (it needs the app's overrides)
 
