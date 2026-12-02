@@ -16,7 +16,12 @@ const clerk = vi.hoisted(() => ({
     orgId: null as string | null,
     getToken: async () => 'clerk-token',
   },
-  user: { id: 'user_a', fullName: 'Ada Lovelace' },
+  user: { id: 'user_a', fullName: 'Ada Lovelace' } as {
+    id: string
+    fullName: string | null
+    username?: string | null
+    primaryEmailAddress?: { emailAddress: string } | null
+  },
   members: [] as {
     publicUserData: { userId: string; firstName: string | null; lastName: string | null; identifier: string }
   }[],
@@ -56,6 +61,7 @@ vi.mock('@clerk/clerk-react', async () => {
 })
 
 beforeEach(() => {
+  clerk.user = { id: 'user_a', fullName: 'Ada Lovelace' }
   clerk.auth = { ...clerk.auth, isLoaded: true, isSignedIn: false, userId: 'user_a', orgId: null }
   clerk.members = []
   clerk.switcher.length = 0
@@ -219,6 +225,18 @@ describe('with a publishable key', () => {
     clerk.auth = { ...clerk.auth, isSignedIn: true, orgId: null }
     const { result } = renderHookWithClient(() => useMemberNames())
     expect(result.current('user_a')).toBe('Ada Lovelace')
+    expect(result.current('user_gone')).toBe('Former member')
+  })
+
+  it.each([
+    ['their username', { fullName: null, username: 'ada', primaryEmailAddress: { emailAddress: 'ada@x.test' } }, 'ada'],
+    ['their email address', { fullName: null, username: null, primaryEmailAddress: { emailAddress: 'ada@x.test' } }, 'ada@x.test'],
+    ['"You"', { fullName: null, username: null, primaryEmailAddress: null }, 'You'],
+  ])('names the person by %s when their profile has no full name', (_, profile, expected) => {
+    clerk.user = { id: 'user_a', ...profile }
+    clerk.auth = { ...clerk.auth, isSignedIn: true, orgId: null }
+    const { result } = renderHookWithClient(() => useMemberNames())
+    expect(result.current('user_a')).toBe(expected)
     expect(result.current('user_gone')).toBe('Former member')
   })
 

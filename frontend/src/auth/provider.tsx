@@ -139,7 +139,13 @@ export function useMemberNames(): (userId: string) => string {
   const people = memberships?.data
   const names = useMemo(() => {
     const byId = new Map<string, string>()
-    if (user?.fullName) byId.set(user.id, user.fullName)
+    // An account made with an email address only has no full name.
+    if (user) {
+      byId.set(
+        user.id,
+        user.fullName || user.username || user.primaryEmailAddress?.emailAddress || 'You',
+      )
+    }
     for (const { publicUserData } of people ?? []) {
       if (!publicUserData?.userId) continue
       const { userId, firstName, lastName, identifier } = publicUserData
