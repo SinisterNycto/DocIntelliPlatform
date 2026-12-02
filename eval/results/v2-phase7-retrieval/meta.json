@@ -1,0 +1,11 @@
+{
+  "label": "v2-phase7-retrieval",
+  "git_sha": "a7c274bfa740246330e8d8ca6d3fdc6c6e57a92d",
+  "started_at": "2026-12-02T08:46:45+00:00",
+  "api_url": "http://localhost:8001",
+  "top_k": 10,
+  "dataset_sha256": "ec887084e3e567261ceeedfb1f05b4cf63f635af1d4a11ce0b53b393c0d18a5a",
+  "retrieval_only": true,
+  "generator_model": "gemma-4-26b-a4b-it",
+  "items": 75
+}
