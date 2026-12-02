@@ -148,6 +148,9 @@ ENDPOINTS = {
     "clear_feedback": lambda c, f: c.delete(f"/api/messages/{f['mid']}/feedback"),
     "list_feedback": lambda c, f: c.get(f"/api/projects/{f['pid']}/feedback"),
     "get_chunk": lambda c, f: c.get(f"/api/chunks/{f['cid']}"),
+    "search_project": lambda c, f: c.post(
+        f"/api/projects/{f['pid']}/search", json={"query": "secret"}
+    ),
 }
 
 
