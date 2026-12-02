@@ -253,6 +253,154 @@ async def test_a_chat_turn_has_http_retrieval_stage_and_llm_spans(
     assert metrics["docintelli.answer.duration"][0].attributes == {"outcome": "complete"}
 
 
+# --- retrieval stages --------------------------------------------------------------------------
+
+
+async def _hybrid_retrieval(db, services, monkeypatch, reranker, lexical_ids=None):
+    from tests.test_retrieval import P, _RankedLexical, _RankedVectors, _six_chunks
+
+    monkeypatch.setattr(settings, "RETRIEVAL_MODE", "hybrid")
+    ids = await _six_chunks(db, services)
+    services.vectors = _RankedVectors(ids)
+    services.lexical = lambda _db: _RankedLexical(lexical_ids or [ids[5]])
+    services.reranker = reranker
+    return P
+
+
+def stage_spans(otel):
+    return {s.attributes["stage"]: s for s in named(otel, "retrieval.stage")}
+
+
+async def test_a_hybrid_search_with_a_reranker_has_a_span_for_every_stage(
+    otel, db, services, monkeypatch
+):
+    from app.rag.retrieval import retrieve
+    from tests.fakes.reranker import IdentityReranker
+
+    project = await _hybrid_retrieval(db, services, monkeypatch, IdentityReranker())
+
+    await retrieve(db, services, project, "anything", top_k=3)
+
+    stages = stage_spans(otel)
+    assert set(stages) == {"embed", "dense", "lexical", "fuse", "fetch", "rerank"}
+    [retrieval] = named(otel, "retrieval")
+    for span in stages.values():
+        assert parent_of(otel, span) is retrieval
+        assert span.attributes["outcome"] == "ok"
+        assert span.attributes["duration_ms"] >= 0
+        assert span.status.status_code.name != "ERROR"
+    # the sides of a hybrid search overlap; the later stages follow in order
+    assert stages["lexical"].start_time == stages["embed"].start_time
+    assert stages["fuse"].start_time <= stages["fetch"].start_time <= stages["rerank"].start_time
+
+
+async def test_a_reranker_that_times_out_still_has_its_span_marked_as_a_timeout(
+    otel, db, services, monkeypatch
+):
+    import asyncio
+
+    from app.rag import retrieval as retrieval_module
+
+    monkeypatch.setattr(retrieval_module, "RERANK_TIMEOUT_S", 0.05)
+
+    class Hanging:
+        id = "fake/hanging"
+
+        def rerank(self, query, texts):
+            time.sleep(0.3)
+            return [0.0] * len(texts)
+
+    project = await _hybrid_retrieval(db, services, monkeypatch, Hanging())
+
+    hits = await retrieval_module.retrieve(db, services, project, "anything", top_k=3)
+
+    assert hits  # answered in the retrieval order
+    rerank = stage_spans(otel)["rerank"]
+    assert rerank.attributes["outcome"] == "timeout"
+    assert rerank.status.status_code.name == "ERROR"
+    assert rerank.attributes["duration_ms"] >= 50
+    [retrieval] = named(otel, "retrieval")
+    assert retrieval.attributes["outcome"] == "ok"  # the search itself still worked
+    await asyncio.sleep(0.3)
+
+
+async def test_a_reranker_that_fails_has_its_span_marked_as_an_error(
+    otel, db, services, monkeypatch
+):
+    from app.rag.retrieval import retrieve
+
+    class Broken:
+        id = "fake/broken"
+
+        def rerank(self, query, texts):
+            raise RuntimeError(f"model failed {CANARY}")
+
+    project = await _hybrid_retrieval(db, services, monkeypatch, Broken())
+
+    await retrieve(db, services, project, "anything", top_k=3)
+
+    rerank = stage_spans(otel)["rerank"]
+    assert rerank.attributes["outcome"] == "error"
+    assert rerank.status.status_code.name == "ERROR"
+    assert CANARY not in json.dumps(otel.dump())
+
+
+async def test_a_cancelled_rerank_still_has_its_span(otel, db, services, monkeypatch):
+    import asyncio
+
+    from app.rag.retrieval import retrieve
+
+    class Slow:
+        id = "fake/slow"
+
+        def rerank(self, query, texts):
+            time.sleep(0.3)
+            return [0.0] * len(texts)
+
+    project = await _hybrid_retrieval(db, services, monkeypatch, Slow())
+    task = asyncio.create_task(retrieve(db, services, project, "anything", top_k=3))
+    await asyncio.sleep(0.15)  # the fakes answer at once, so the rerank is under way
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    rerank = stage_spans(otel)["rerank"]
+    assert rerank.attributes["outcome"] == "cancelled"
+    [retrieval] = named(otel, "retrieval")
+    assert retrieval.attributes["outcome"] == "error"
+    await asyncio.sleep(0.3)
+
+
+async def test_a_search_that_times_out_keeps_the_spans_of_the_stages_it_reached(
+    otel, db, services, monkeypatch
+):
+    import asyncio
+
+    from app.rag import retrieval as retrieval_module
+    from tests.test_retrieval import _RankedVectors
+
+    class SlowVectors(_RankedVectors):
+        def query(self, namespace, vector, top_k, filter=None):
+            time.sleep(0.3)
+            return super().query(namespace, vector, top_k, filter)
+
+    project = await _hybrid_retrieval(db, services, monkeypatch, None)
+    services.vectors = SlowVectors(services.vectors.ids)
+    monkeypatch.setattr(retrieval_module, "SEARCH_TIMEOUT_S", 0.1)
+
+    with pytest.raises(TimeoutError):
+        await retrieval_module.retrieve(db, services, project, "anything", top_k=3)
+
+    stages = stage_spans(otel)
+    assert stages["embed"].attributes["outcome"] == "ok"
+    assert stages["dense"].attributes["outcome"] == "timeout"
+    assert stages["dense"].status.status_code.name == "ERROR"
+    assert stages["lexical"].attributes["outcome"] == "ok"
+    [retrieval] = named(otel, "retrieval")
+    assert retrieval.attributes["outcome"] == "error"
+    await asyncio.sleep(0.3)
+
+
 async def test_a_failed_generation_ends_the_llm_span_with_its_error_code(
     otel, client, login, db, services
 ):

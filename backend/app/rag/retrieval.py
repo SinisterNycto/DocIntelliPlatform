@@ -7,7 +7,8 @@ the document's `active_version`. That makes re-ingestion and deletion invisible 
 import asyncio
 import logging
 import time
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from typing import TypedDict
 
@@ -70,10 +71,38 @@ class RetrievalTrace:
     timings: dict[str, float] = field(default_factory=dict)
     candidates: list[TraceCandidate] = field(default_factory=list)
     mode: str = "dense"
+    # Stages that did not finish normally: `timeout`, `cancelled` or `error` (a stage not listed
+    # here ran fine). Only the stage spans of telemetry read it; it is not stored.
+    stage_errors: dict[str, str] = field(default_factory=dict)
 
 
 def _ms(start: float) -> float:
     return (time.perf_counter() - start) * 1000
+
+
+@contextmanager
+def _stage(trace: RetrievalTrace | None, name: str) -> Iterator[None]:
+    """Time a stage into `trace.timings` even when it is cut short, and say how it ended."""
+    start = time.perf_counter()
+    try:
+        yield
+    except asyncio.CancelledError:  # also what a timeout does to the stage it interrupts
+        _stage_failed(trace, name, "cancelled")
+        raise
+    except TimeoutError:
+        _stage_failed(trace, name, "timeout")
+        raise
+    except Exception:
+        _stage_failed(trace, name, "error")
+        raise
+    finally:
+        if trace is not None:
+            trace.timings[name] = _ms(start)
+
+
+def _stage_failed(trace: RetrievalTrace | None, name: str, how: str) -> None:
+    if trace is not None:
+        trace.stage_errors[name] = how
 
 
 def rerank_text(chunk: RetrievedChunk) -> str:
@@ -136,16 +165,23 @@ async def retrieve(
             chunks = await _retrieve(db, services, project_id, query, top_k, own)
             span.set(count=len(chunks))
             return chunks
-        except BaseException:
+        except BaseException as exc:
             outcome = "error"
+            if isinstance(exc, TimeoutError):  # a search timeout cancels the stage it cut off
+                for stage, how in own.stage_errors.items():
+                    if how == "cancelled":
+                        own.stage_errors[stage] = "timeout"
             raise
         finally:
             for stage, offset, duration in _stage_layout(own.timings):
+                how = own.stage_errors.get(stage)
                 telemetry.emit(
                     "retrieval.stage",
                     started_ns + int(offset * 1_000_000),
                     duration,
+                    failed=how is not None,
                     stage=stage,
+                    outcome=how or "ok",
                 )
             elapsed = _ms(started)
             span.set(duration_ms=round(elapsed, 3), outcome=outcome)
@@ -171,13 +207,10 @@ async def _retrieve(
         candidates = max(settings.RETRIEVAL_CANDIDATES, candidates)
 
     async def dense_search():
-        start = time.perf_counter()
-        vector = await asyncio.to_thread(services.embedder.embed_query, query)
-        timings["embed"] = _ms(start)
-        start = time.perf_counter()
-        matches = await asyncio.to_thread(services.vectors.query, project_id, vector, candidates)
-        timings["dense"] = _ms(start)
-        return matches
+        with _stage(trace, "embed"):
+            vector = await asyncio.to_thread(services.embedder.embed_query, query)
+        with _stage(trace, "dense"):
+            return await asyncio.to_thread(services.vectors.query, project_id, vector, candidates)
 
     async def lexical_search() -> list[str]:
         """Lexical hits are a bonus: if mongot fails, answer from the dense side alone."""
@@ -190,6 +223,7 @@ async def _retrieve(
             logger.warning(
                 "lexical search failed, using dense results only: %s", type(exc).__name__
             )
+            _stage_failed(trace, "lexical", "timeout" if isinstance(exc, TimeoutError) else "error")
             return []
         finally:
             timings["lexical"] = _ms(start)
@@ -281,8 +315,14 @@ async def _rerank(
             ),
             timeout=RERANK_TIMEOUT_S,
         )
+    except asyncio.CancelledError:
+        _stage_failed(trace, "rerank", "cancelled")
+        if trace is not None:
+            trace.timings["rerank"] = _ms(start)
+        raise
     except Exception as exc:
         logger.warning("reranking failed, keeping retrieval order: %s", type(exc).__name__)
+        _stage_failed(trace, "rerank", "timeout" if isinstance(exc, TimeoutError) else "error")
         if trace is not None:
             trace.timings["rerank"] = _ms(start)
             _trace_order(trace, list(range(len(candidates))), top_k, None)

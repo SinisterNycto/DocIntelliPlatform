@@ -237,14 +237,18 @@ def start(name: str, **attributes: Any) -> SpanHandle:
     return _begin(name, SpanKind.INTERNAL, attributes) or _NOOP
 
 
-def emit(name: str, start_ns: int, elapsed_ms: float, **attributes: Any) -> None:
+def emit(
+    name: str, start_ns: int, elapsed_ms: float, *, failed: bool = False, **attributes: Any
+) -> None:
     """A span for work already done, under the current span (stage timings measured elsewhere).
-    Its `duration_ms` attribute is `elapsed_ms`."""
+    Its `duration_ms` attribute is `elapsed_ms`; `failed` gives it the status ERROR."""
     handle = _begin(
         name, SpanKind.INTERNAL, {**attributes, "duration_ms": round(elapsed_ms, 3)}, start_ns
     )
     if handle is None:
         return
+    if failed:
+        handle.fail()
     try:
         handle._ended = True
         handle._span.end(end_time=start_ns + max(int(elapsed_ms * 1_000_000), 0))
