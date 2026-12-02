@@ -226,5 +226,15 @@ A scratch project on the eval stack, created and deleted through the API.
 
 Read these with care: the judge is Gemma 4 (`gemma-4-26b-a4b-it`) and was not hand-checked; the stream run covers one corpus with 30 questions; the smoke test is a single run against two live sites that will change.
 
+## Phase 7 check
+
+Phase 7 added workspaces, access tokens, the MCP server, telemetry and the audit log, and changed no retrieval setting. One retrieval-only run on the phase 5 eval projects (`EVAL_STATE_FILE=.state-p5.json`) checks that nothing got worse.
+
+| label | n | R@1 | R@3 | R@5 | R@10 | MRR | handbook / httpx / rfc9110 R@5 | errors |
+|---|---:|---:|---:|---:|---:|---:|---|---:|
+| `v2-phase7-retrieval` | 75 | 0.867 | 0.953 | 0.967 | 0.967 | 0.951 | 1.00 / 1.00 / 0.90 | 0 |
+
+Same as `v2-phase4-retrieval`: recall@5 0.967 and MRR 0.951. Search latency p50 0.74 s, p95 1.10 s. The pinned fetcher was also run against the public httpx sitemap (5 pages) and the `encode/httpx` repository (5 files) with no errors; that exercised discovery only, not the worker ingest.
+
 ## Tests
 `cd eval && ../backend/.venv/bin/pytest -q` checks the harness against a fake API, and checks that every evidence quote appears verbatim in its corpus snapshot, that every unanswerable question's key terms are absent from its corpus, and that the handbook PDFs match their Markdown sources. CI runs these on every push.

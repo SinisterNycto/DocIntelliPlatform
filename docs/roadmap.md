@@ -103,7 +103,7 @@ After phase 5, so the UI is built against stable contracts.
 - Typed API client generated from OpenAPI; empty, loading and error states; accessibility; mobile layout
 - Vitest component tests + one Playwright smoke test
 
-### Phase 7 — Enterprise depth
+### Phase 7 — Enterprise depth *(complete 2026-12-02: plan `docs/superpowers/plans/2026-12-01-phase-7-enterprise.md`, spike `docs/spikes/2026-12-01-phase-7.md`; per-document access control stayed out of scope)*
 - Clerk Organizations: org-owned projects, admin/member roles
 - MCP server (`/mcp`) exposing project search and document fetch, authenticated with hashed, scoped, revocable personal API tokens
 - OpenTelemetry traces and metrics; audit log of admin actions
