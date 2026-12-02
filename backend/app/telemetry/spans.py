@@ -1,12 +1,16 @@
 """Hand-written spans and metrics: the only place that sets a span or metric attribute.
 
 Nothing here records free text. A span name must be one of `SPAN_NAMES` and a metric one of
-`METRICS`; an attribute key must be in `ALLOWED` and its value must have the right type and a
-plain identifier-like shape (no spaces, queries or URLs). Anything else is dropped silently, so a
-call site that passes user data by mistake leaks nothing. Exceptions are never recorded: a failing
-span gets the status ERROR with no description, and only the exception's class name as
-`error.code`. All of it is a no-op until `app.telemetry.setup.configure` has installed a tracer
-and a meter, and no failure inside this module reaches the caller.
+`METRICS`; an attribute key must be in `ALLOWED` and its value must have the right type and the
+shape of that key: an ObjectId for the two ids, a short plain word (letters, digits, `_`, `-`) for
+`stage`, `tool`, `outcome` and `error.code`, a model id for `model`, a route template for
+`http.route`. URLs, file names and free text fit none of these. Anything else is dropped
+silently, so a call site that passes a URL, a file name or user text by mistake leaks nothing
+(a second line of defence: call sites pass constants, settings, ids and fixed codes).
+Exceptions are never recorded: a failing span gets the status ERROR with no description, and
+only the exception's class name as `error.code`. All of it is a no-op until
+`app.telemetry.setup.configure` has installed a tracer and a meter, and no failure inside this
+module reaches the caller.
 """
 
 import logging
@@ -70,8 +74,25 @@ _ALIASES = {
     "error_code": "error.code",
     "http_route": "http.route",
 }
-_IDENT = re.compile(r"^[A-Za-z0-9._:/-]{1,80}$")  # model ids look like `org/name:tag`
+_WORD = re.compile(r"^[A-Za-z0-9_-]{1,64}$")  # stage, tool, outcome, error code: no `.`, `:`, `/`
+_OBJECT_ID = re.compile(r"^[0-9a-f]{24}$")  # project and document ids
 _ROUTE = re.compile(r"^[A-Za-z0-9._:/{}-]{1,200}$")  # a route template, braces included
+# A model id: `llama3.1:8b`, `gemini-2.5-flash`, `models/x`, `org/name:tag`. At most one `/`.
+_MODEL = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}(?:/[A-Za-z0-9][A-Za-z0-9._:-]{0,79})?$")
+_FILE_LIKE = re.compile(r"\.[A-Za-z]{1,5}$")  # ends in `.pdf`, `.md`, ...: a file name, not a model
+_VALUE_PATTERNS = {
+    "http.route": _ROUTE,
+    "project.id": _OBJECT_ID,
+    "document.id": _OBJECT_ID,
+}
+
+
+def _valid_string(key: str, value: str) -> bool:
+    if key == "model":
+        return len(value) <= 80 and bool(_MODEL.match(value)) and not _FILE_LIKE.search(value)
+    return bool((_VALUE_PATTERNS.get(key) or _WORD).match(value))
+
+
 _NUMBER_KEYS = frozenset({"count", "duration_ms", "http.response.status_code"})
 
 
@@ -85,7 +106,7 @@ def _clean(attributes: dict[str, Any]) -> dict[str, str | int | float]:
         if key in _NUMBER_KEYS:
             if isinstance(value, int | float):
                 clean[key] = value
-        elif isinstance(value, str) and (_ROUTE if key == "http.route" else _IDENT).match(value):
+        elif isinstance(value, str) and _valid_string(key, value):
             clean[key] = value
     return clean
 

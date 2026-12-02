@@ -96,6 +96,71 @@ def test_only_allowed_attributes_of_the_right_shape_are_kept(otel):
     }
 
 
+LEAKY_VALUES = [
+    "https://evil.example.com/a/b",
+    "http://169.254.169.254/x",
+    "report.pdf",
+    "a/b/c.md",
+    "has spaces",
+]
+
+
+@pytest.mark.parametrize("key", ["stage", "tool", "outcome", "error.code", "model"])
+@pytest.mark.parametrize("value", LEAKY_VALUES)
+def test_urls_and_file_names_are_dropped_for_every_string_key(otel, key, value):
+    with spans.span("mcp.tool", **{key: value}):
+        pass
+    assert dict(otel.all_spans()[0].attributes) == {}
+
+
+@pytest.mark.parametrize("key", ["project.id", "document.id"])
+@pytest.mark.parametrize("value", [*LEAKY_VALUES, "abc", "G" * 24, "A" * 24, "a" * 25])
+def test_ids_must_be_object_ids(otel, key, value):
+    with spans.span("mcp.tool", **{key: value}):
+        pass
+    assert dict(otel.all_spans()[0].attributes) == {}
+
+
+def test_values_the_call_sites_really_emit_are_kept(otel):
+    oid = "0123456789abcdef01234567"
+    with spans.span(
+        "mcp.tool",
+        stage="embed",
+        tool="search_project",
+        outcome="ok",
+        error_code="ValueError",
+        project_id=oid,
+        document_id=oid,
+    ):
+        pass
+    attributes = dict(otel.all_spans()[0].attributes)
+    assert attributes == {
+        "stage": "embed",
+        "tool": "search_project",
+        "outcome": "ok",
+        "error.code": "ValueError",
+        "project.id": oid,
+        "document.id": oid,
+    }
+
+
+@pytest.mark.parametrize(
+    "model",
+    [
+        "llama3.1:8b",
+        "qwen2.5:7b-instruct",
+        "gemma-4-26b-a4b-it",
+        "gemini-2.5-flash",
+        "models/gemini-2.5-flash",
+        "meta-llama/Llama-3.1-8B-Instruct",
+    ],
+)
+def test_real_model_ids_are_kept(otel, model):
+    with spans.span("llm", model=model):
+        pass
+    assert dict(otel.all_spans()[0].attributes) == {"model": model}
+
+
 def test_an_unknown_span_name_is_replaced_and_unknown_metrics_are_dropped(otel):
     with spans.span(f"GET /users/{CANARY}"):
         pass
