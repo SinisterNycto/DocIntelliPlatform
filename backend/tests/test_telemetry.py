@@ -498,8 +498,38 @@ def test_a_failed_fetch_counts_as_failed_with_the_pipeline_code(otel, worker, sy
     [task] = named(otel, "ingest.task")
     assert task.attributes["outcome"] == "failed"
     assert task.attributes["error.code"] == "not_found"
+    assert task.status.status_code.name == "ERROR"  # handled, but it did fail
     [point] = otel.metrics()["docintelli.ingest.documents"]
     assert dict(point.attributes) == {"outcome": "failed"}
+
+
+def test_a_successful_ingest_span_is_not_an_error(otel, worker, sync_db):
+    ingestion.ingest_document.apply(args=(_new_doc(sync_db), 1))
+
+    [task] = named(otel, "ingest.task")
+    assert task.status.status_code.name != "ERROR"
+
+
+def test_an_ingest_that_is_retried_is_not_an_error_until_it_gives_up(
+    otel, worker, sync_db, services, monkeypatch
+):
+    def embed(texts):
+        raise TransientError(f"embedder busy {CANARY}")
+
+    monkeypatch.setattr(services.embedder, "embed_documents", embed)
+
+    ingestion.ingest_document.apply(args=(_new_doc(sync_db), 1))
+
+    tasks = sorted(named(otel, "ingest.task"), key=lambda s: s.start_time)
+    assert len(tasks) == 1 + ingestion.ingest_document.max_retries
+    *retried, last = tasks
+    assert {t.attributes["outcome"] for t in retried} == {"retry"}
+    assert all(t.status.status_code.name != "ERROR" for t in retried)
+    assert last.attributes["outcome"] == "failed"
+    assert last.status.status_code.name == "ERROR"
+    assert [dict(p.attributes) for p in otel.metrics()["docintelli.ingest.documents"]] == [
+        {"outcome": "failed"}
+    ]
 
 
 def test_a_source_sync_has_a_span(otel, worker, sync_db):
@@ -509,6 +539,42 @@ def test_a_source_sync_has_a_span(otel, worker, sync_db):
 
     [span] = named(otel, "source.sync")
     assert span.attributes["outcome"] == "ok"
+    assert span.status.status_code.name != "ERROR"
+
+
+def test_a_sync_that_is_retried_is_not_an_error_until_it_gives_up(
+    otel, worker, sync_db, monkeypatch
+):
+    def discover(config, services, max_items, source_id):
+        raise TransientError(f"robots said {CANARY}")
+
+    monkeypatch.setitem(sync.DISCOVERERS, "fake", discover)
+    source_id = add_source(sync_db, type="fake", status="queued", run_id="r1")
+
+    sources.sync_source.apply(args=(source_id, "r1"))
+
+    runs = sorted(named(otel, "source.sync"), key=lambda s: s.start_time)
+    assert len(runs) == 1 + sources.sync_source.max_retries
+    *retried, last = runs
+    assert {r.attributes["outcome"] for r in retried} == {"retry"}
+    assert all(r.status.status_code.name != "ERROR" for r in retried)
+    assert last.attributes["outcome"] == "failed"
+    assert last.attributes["error.code"] == "transient"
+    assert last.status.status_code.name == "ERROR"
+
+
+def test_a_sync_that_crashes_is_an_error(otel, worker, sync_db, monkeypatch):
+    def run_sync(*args, **kwargs):
+        raise RuntimeError(f"bug {CANARY}")
+
+    monkeypatch.setattr(sources, "run_sync", run_sync)
+    source_id = add_source(sync_db, type="fake", status="queued", run_id="r1")
+
+    sources.sync_source.apply(args=(source_id, "r1"))
+
+    [span] = named(otel, "source.sync")
+    assert span.attributes["outcome"] == "failed"
+    assert span.status.status_code.name == "ERROR"
 
 
 # --- MCP --------------------------------------------------------------------------------------
@@ -546,6 +612,30 @@ async def test_an_mcp_call_has_a_span_and_a_count_by_tool_and_outcome(otel, db, 
     assert rejected.status.status_code.name != "ERROR"  # an anticipated refusal is not a crash
     assert named(otel, "retrieval")  # the search ran inside the call
     assert all(parent_of(otel, s).name == "http.request" for s in named(otel, "mcp.tool"))
+
+
+async def test_a_cancelled_mcp_call_is_counted_as_cancelled_not_ok(otel):
+    import asyncio
+
+    from app.mcp_server.tools import _traced
+
+    started = asyncio.Event()
+
+    @_traced("search_project")
+    async def slow():
+        started.set()
+        await asyncio.sleep(30)
+
+    task = asyncio.create_task(slow())
+    await started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    [span] = named(otel, "mcp.tool")
+    assert span.attributes["outcome"] == "cancelled"
+    [point] = otel.metrics()["docintelli.mcp.calls"]
+    assert dict(point.attributes) == {"tool": "search_project", "outcome": "cancelled"}
 
 
 # --- the exporter can never hurt the app ------------------------------------------------------

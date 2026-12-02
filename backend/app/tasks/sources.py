@@ -3,6 +3,8 @@
 import logging
 from datetime import UTC, datetime
 
+from celery.exceptions import Retry
+
 from app import telemetry
 from app.core.config import settings
 from app.ingest.deletion import delete_document_data
@@ -19,7 +21,8 @@ SYNC_RETRIES = 3
 @celery_app.task(bind=True, max_retries=SYNC_RETRIES)
 def sync_source(self, source_id: str, run_id: str) -> None:
     """Run one claimed sync. A transient failure retries with backoff, then the run fails."""
-    with telemetry.span("source.sync") as span:
+    # A retry is the task working as designed, not a failure of the span.
+    with telemetry.span("source.sync", expected=(Retry,)) as span:
         db = ingestion.get_sync_db()
         now = datetime.now(UTC)
         try:
@@ -38,7 +41,8 @@ def sync_source(self, source_id: str, run_id: str) -> None:
                 mark_failed(
                     db, source_id, run_id, "transient", "a service kept failing; try again", now
                 )
-                span.set(outcome="failed", error_code="transient")
+                span.set(outcome="failed")
+                span.fail("transient")
                 return
             span.set(outcome="retry")
             raise self.retry(exc=exc, countdown=min(300, 10 * 2**self.request.retries)) from exc

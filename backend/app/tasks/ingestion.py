@@ -5,6 +5,7 @@ from functools import cache
 
 import pymongo
 from bson import ObjectId
+from celery.exceptions import Retry
 
 from app import container, telemetry
 from app.core.config import settings
@@ -38,9 +39,16 @@ def ingest_document(self, document_id: str, version: int) -> str:
     A run that kills the worker is redelivered (acks_late); `begin_run` counts those, and after
     INGEST_MAX_ATTEMPTS the document fails instead of crashing the worker forever.
     """
-    with telemetry.span("ingest.task", document_id=document_id) as span:
-        outcome = _run(self, document_id, version)
+    # A retry is the task working as designed, not a failure of the span.
+    with telemetry.span("ingest.task", expected=(Retry,), document_id=document_id) as span:
+        try:
+            outcome = _run(self, document_id, version)
+        except Retry:
+            span.set(outcome="retry")
+            raise
         span.set(outcome=outcome)
+        if outcome == "failed":  # handled (the document is marked failed), but it did fail
+            span.fail()
         telemetry.record("ingest.documents", 1, outcome=outcome)
         return outcome
 

@@ -6,6 +6,7 @@ Failures anticipated here are raised as `ToolError` with a fixed message. Anythi
 crash: the SDK logs it and the client sees only "Error executing tool <name>".
 """
 
+import asyncio
 import functools
 from collections.abc import Callable
 from typing import Annotated, Any
@@ -60,7 +61,8 @@ class DocumentPage(BaseModel):
 def _traced(tool: str):
     """Wrap a tool in an `mcp.tool` span and a call count, by the tool's own fixed name (never one
     the client sent). A `ToolError` is an anticipated refusal (`rejected`), anything else a crash
-    (`error`, which also fails the span; the exception is never recorded)."""
+    (`error`, which also fails the span; the exception is never recorded). A call cancelled
+    by the client is `cancelled`."""
 
     def decorate(fn):
         @functools.wraps(fn)
@@ -71,6 +73,9 @@ def _traced(tool: str):
                     return await fn(*args, **kwargs)
                 except ToolError as exc:
                     outcome, refusal = "rejected", exc
+                except asyncio.CancelledError:  # the client went away: not a success
+                    outcome = "cancelled"
+                    raise
                 except Exception:
                     outcome = "error"
                     raise

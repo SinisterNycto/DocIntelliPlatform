@@ -205,9 +205,12 @@ def _begin(name: str, kind: SpanKind, attributes: dict[str, Any], start_time: in
 
 
 @contextmanager
-def span(name: str, **attributes: Any) -> Iterator[SpanHandle]:
+def span(
+    name: str, *, expected: tuple[type[Exception], ...] = (), **attributes: Any
+) -> Iterator[SpanHandle]:
     """A span that is current inside the block. An exception marks it failed (ERROR, no
-    description; `error.code` is the exception's class name) and propagates unchanged."""
+    description; `error.code` is the exception's class name) and propagates unchanged. An
+    exception of an `expected` type (a task's retry signal) propagates without marking it."""
     kind = SpanKind.SERVER if name == "http.request" else SpanKind.INTERNAL
     handle = _begin(name, kind, attributes)
     if handle is None:
@@ -221,7 +224,8 @@ def span(name: str, **attributes: Any) -> Iterator[SpanHandle]:
     try:
         yield handle
     except Exception as exc:
-        handle.fail(type(exc).__name__)
+        if not isinstance(exc, expected):
+            handle.fail(type(exc).__name__)
         raise
     finally:
         try:
