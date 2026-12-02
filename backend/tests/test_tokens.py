@@ -33,6 +33,17 @@ async def audit_rows(db):
 # --- creating -------------------------------------------------------------------------------
 
 
+async def test_create_response_is_not_cacheable(client, login):
+    login("user_a")
+
+    response = await post(client)
+
+    assert response.status_code == 201
+    assert response.headers["cache-control"] == "no-store"
+    # Listing carries no secret and keeps the default.
+    assert "cache-control" not in (await client.get("/api/tokens")).headers
+
+
 async def test_create_returns_the_token_once_in_the_documented_format(client, db, login):
     login("user_a")
 

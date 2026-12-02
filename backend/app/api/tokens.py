@@ -34,7 +34,12 @@ async def list_tokens(who: Principal = Depends(get_principal), db=Depends(get_db
 
 
 @router.post("", status_code=201, response_model=TokenCreated, responses=errors(400, 401, 403))
-async def create(body: TokenCreate, who: Principal = Depends(get_principal), db=Depends(get_db)):
+async def create(
+    body: TokenCreate,
+    response: Response,
+    who: Principal = Depends(get_principal),
+    db=Depends(get_db),
+):
     """Create a token for MCP clients. The response is the only time it is shown."""
     if who.org_id is not None and not settings.CLERK_SECRET_KEY:
         raise HTTPException(
@@ -45,6 +50,7 @@ async def create(body: TokenCreate, who: Principal = Depends(get_principal), db=
     except TokenLimitReached:
         raise HTTPException(status_code=403, detail="token limit reached") from None
     await audit.record(db, who, "token.create", str(row["_id"]), row["name"])
+    response.headers["Cache-Control"] = "no-store"  # the plaintext token is in this response
     return TokenCreated(token=token, **TokenOut.from_mongo(row).model_dump())
 
 
