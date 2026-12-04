@@ -1,7 +1,8 @@
-import { defineConfig } from 'vite'
+import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import path from 'path'
+import { assertApiUrl } from './build/apiUrl.ts'
 
 const src = path.resolve(import.meta.dirname, './src')
 
@@ -13,11 +14,14 @@ const authStub = {
 }
 
 // https://vite.dev/config/
-export default defineConfig(({ mode }) => ({
-  plugins: [react(), tailwindcss()],
-  build: { outDir: mode === 'e2e' ? 'dist-e2e' : 'dist' },
-  resolve: {
-    // The first match wins, so the stub goes before the "@" prefix.
-    alias: [...(mode === 'e2e' ? [authStub] : []), { find: '@', replacement: src }],
-  },
-}))
+export default defineConfig(({ mode }) => {
+  assertApiUrl(mode, loadEnv(mode, process.cwd(), 'VITE_'))
+  return {
+    plugins: [react(), tailwindcss()],
+    build: { outDir: mode === 'e2e' ? 'dist-e2e' : 'dist' },
+    resolve: {
+      // The first match wins, so the stub goes before the "@" prefix.
+      alias: [...(mode === 'e2e' ? [authStub] : []), { find: '@', replacement: src }],
+    },
+  }
+})

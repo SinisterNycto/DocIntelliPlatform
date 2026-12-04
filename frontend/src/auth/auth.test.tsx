@@ -60,6 +60,22 @@ vi.mock('@clerk/clerk-react', async () => {
   }
 })
 
+const isHealth = (request: Request) => new URL(request.url).pathname === '/api/health'
+
+/**
+ * The health check says the backend is up; every other request gets `answers` in turn, then
+ * never answers. Returns how many requests other than the health check were made.
+ */
+function stubFetch(...answers: Response[]) {
+  const fetch = vi.fn<(request: Request) => Promise<Response>>((request) => {
+    if (isHealth(request)) return Promise.resolve(Response.json({ status: 'ok' }))
+    const next = answers.shift()
+    return next ? Promise.resolve(next) : new Promise(() => {})
+  })
+  vi.stubGlobal('fetch', fetch)
+  return () => fetch.mock.calls.filter(([request]) => !isHealth(request)).length
+}
+
 beforeEach(() => {
   clerk.user = { id: 'user_a', fullName: 'Ada Lovelace' }
   clerk.auth = { ...clerk.auth, isLoaded: true, isSignedIn: false, userId: 'user_a', orgId: null }
@@ -82,7 +98,10 @@ describe('without a publishable key', () => {
 })
 
 describe('with a publishable key', () => {
-  beforeEach(() => vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_fake'))
+  beforeEach(() => {
+    vi.stubEnv('VITE_CLERK_PUBLISHABLE_KEY', 'pk_test_fake')
+    stubFetch()
+  })
 
   it('sends a signed-out visitor to sign in and remembers where they were going', async () => {
     const { router } = renderRoute('/app/p/p1/sources')
@@ -126,11 +145,7 @@ describe('with a publishable key', () => {
   it("drops the cached data when the signed-in user changes", async () => {
     clerk.auth = { ...clerk.auth, isSignedIn: true }
     // The second user's request never answers, so anything shown would be from the cache.
-    const fetch = vi
-      .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(Response.json([{ id: 'p1', name: "A's project" }]))
-      .mockReturnValue(new Promise(() => {}))
-    vi.stubGlobal('fetch', fetch)
+    const requests = stubFetch(Response.json([{ id: 'p1', name: "A's project" }]))
     function Probe() {
       return <p>{useProjects().data?.[0].name ?? 'no data'}</p>
     }
@@ -149,7 +164,7 @@ describe('with a publishable key', () => {
 
     expect(screen.queryByText("A's project")).not.toBeInTheDocument()
     expect(screen.getByText('no data')).toBeInTheDocument()
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(requests()).toBe(2))
   })
 
   it('keys data on the person in the personal workspace and on the person and organization in one', () => {
@@ -168,11 +183,7 @@ describe('with a publishable key', () => {
 
   it('drops the cached data and lands on Projects when the workspace changes', async () => {
     clerk.auth = { ...clerk.auth, isSignedIn: true }
-    const fetch = vi
-      .fn<(request: Request) => Promise<Response>>()
-      .mockResolvedValueOnce(Response.json([{ id: 'p1', name: 'Personal project' }]))
-      .mockReturnValue(new Promise(() => {}))
-    vi.stubGlobal('fetch', fetch)
+    stubFetch(Response.json([{ id: 'p1', name: 'Personal project' }]))
     function Probe() {
       return <p>{useProjects().data?.[0].name ?? 'no data'}</p>
     }

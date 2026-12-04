@@ -18,19 +18,30 @@ function Probe() {
   return <p>{data ? 'loaded' : 'waiting'}</p>
 }
 
+const isHealth = (request: Request) => new URL(request.url).pathname === '/api/health'
+
+/** `answer` is for every request but the health check, which says the backend is up. */
+function stubFetch(answer: () => Promise<Response>) {
+  const fetch = vi.fn<(request: Request) => Promise<Response>>(async (request) =>
+    isHealth(request) ? Response.json({ status: 'ok' }) : answer(),
+  )
+  vi.stubGlobal('fetch', fetch)
+  /** The requests other than the health check. */
+  return () => fetch.mock.calls.map(([request]) => request).filter((r) => !isHealth(r))
+}
+
 function renderLayout(status: number) {
-  const fetch = vi.fn<(request: Request) => Promise<Response>>(async () =>
+  const requests = stubFetch(async () =>
     status === 200
       ? Response.json([])
       : Response.json({ detail: 'invalid or expired token' }, { status }),
   )
-  vi.stubGlobal('fetch', fetch)
   const router = createMemoryRouter(
     [{ path: '/app', Component: AuthLayout, children: [{ index: true, Component: Probe }] }],
     { initialEntries: ['/app'] },
   )
   render(<RouterProvider router={router} />)
-  return fetch
+  return requests
 }
 
 describe('AuthLayout', () => {
@@ -43,15 +54,31 @@ describe('AuthLayout', () => {
   })
 
   it('says nothing when queries succeed, using the stub token', async () => {
-    const fetch = renderLayout(200)
+    const requests = renderLayout(200)
     expect(await screen.findByText('loaded')).toBeInTheDocument()
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
-    expect(fetch.mock.calls[0][0].headers.get('Authorization')).toBe('Bearer e2e-stub-token')
+    expect(requests()[0].headers.get('Authorization')).toBe('Bearer e2e-stub-token')
+  })
+
+  it('shows no page while the backend is asleep', async () => {
+    const asleep = vi.fn<(request: Request) => Promise<Response>>(async (request) =>
+      isHealth(request) ? new Response(null, { status: 503 }) : Response.json([]),
+    )
+    vi.stubGlobal('fetch', asleep)
+    const router = createMemoryRouter(
+      [{ path: '/app', Component: AuthLayout, children: [{ index: true, Component: Probe }] }],
+      { initialEntries: ['/app'] },
+    )
+    render(<RouterProvider router={router} />)
+    expect(
+      await screen.findByText('Waking up the live demo, this can take a minute.'),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/loaded|waiting/)).not.toBeInTheDocument()
+    expect(asleep.mock.calls.every(([request]) => isHealth(request))).toBe(true)
   })
 
   it('clears what was loaded and goes to Projects when the stub workspace is switched', async () => {
-    const fetch = vi.fn<(request: Request) => Promise<Response>>(async () => Response.json([]))
-    vi.stubGlobal('fetch', fetch)
+    const requests = stubFetch(async () => Response.json([]))
     function Switcher() {
       return (
         <>
@@ -79,6 +106,6 @@ describe('AuthLayout', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/app'))
     expect(window.localStorage.getItem('stub.workspace')).toBe('member')
     // Read again, not taken from what the other workspace left in the cache.
-    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(requests()).toHaveLength(2))
   })
 })

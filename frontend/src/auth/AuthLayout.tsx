@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query'
 import { useEffect, useState } from 'react'
 import { Link, Outlet, useNavigate } from 'react-router-dom'
 import { createQueryClient } from '@/api/queries'
+import { BackendGate } from '@/auth/BackendGate'
 import { AuthProvider, RequireSignIn, useWorkspaceKey } from '@/auth/provider'
 import { Notice } from '@/ui/Notice'
 
@@ -50,10 +51,16 @@ function SignedInUser() {
 
 /** The route element above every /app page. */
 export default function AuthLayout() {
+  // The backend is checked once per visit, not again for each workspace: its own client.
+  const [health] = useState(() => createQueryClient())
   return (
     <AuthProvider>
       <RequireSignIn>
-        <SignedInUser />
+        <QueryClientProvider client={health}>
+          <BackendGate>
+            <SignedInUser />
+          </BackendGate>
+        </QueryClientProvider>
       </RequireSignIn>
     </AuthProvider>
   )

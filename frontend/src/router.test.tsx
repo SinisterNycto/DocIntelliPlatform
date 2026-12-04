@@ -16,8 +16,16 @@ const pageHeading = (name: string) => screen.findByRole('heading', { level: 1, n
 
 describe('router', () => {
   // Pages ask the API for their data; here it never answers, so nothing leaves the machine.
+  // Only the health check does, so the signed-in pages are shown.
   beforeEach(() => {
-    vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(() => {})))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((request: Request) =>
+        new URL(request.url).pathname === '/api/health'
+          ? Promise.resolve(Response.json({ status: 'ok' }))
+          : new Promise<Response>(() => {}),
+      ),
+    )
   })
 
   it('shows "Page not found" with a link home for an unknown path', async () => {

@@ -236,7 +236,16 @@ const test = base.extend<{ network: Network }>({
         const call = `${request.method()} ${pathname}`
         if (isApi) apiCalls.push(call)
         if (origin === baseURL && !isApi) return route.continue()
-        if (origin === API_URL && Object.hasOwn(api.endpoints, call)) {
+        // The one public endpoint: the app checks the backend is awake, without a token.
+        if (origin === API_URL && call === 'GET /api/health') {
+          if (!request.headers().authorization) {
+            return route.fulfill({
+              json: { status: 'ok' },
+              headers: { 'access-control-allow-origin': '*' },
+            })
+          }
+          unexpected.push(`${call} with a token`)
+        } else if (origin === API_URL && Object.hasOwn(api.endpoints, call)) {
           const token = request.headers().authorization
           if (token === 'Bearer e2e-stub-token') return api.endpoints[call](route)
           unexpected.push(`${call} without the signed-in token`)

@@ -8,8 +8,8 @@ import {
   type InfiniteData,
 } from '@tanstack/react-query'
 import { isWorking } from '@/features/sources/status'
-import { useApi, type Schema } from './client'
-import { ApiError, unwrap } from './errors'
+import { createApi, useApi, type Schema } from './client'
+import { ApiError, toApiError, unwrap } from './errors'
 
 /** `onSession(true)` when a query gets 401, `onSession(false)` when one succeeds. */
 export function createQueryClient(onSession: (ended: boolean) => void = () => {}) {
@@ -27,6 +27,29 @@ export function createQueryClient(onSession: (ended: boolean) => void = () => {}
           failures < 1 && !(error instanceof ApiError && error.status < 500),
       },
     },
+  })
+}
+
+// What a host answers while the backend is asleep or starting (a free host spins it down).
+const ASLEEP = new Set([502, 503, 504])
+
+/**
+ * Whether the backend is up: resolves with the status of `GET /api/health`, which is public, so
+ * no token is sent. A network failure or an asleep status rejects; any other answer, even a 401
+ * or 404, means something is there. No retries of its own: BackendGate decides when to ask again.
+ */
+export function useHealth(pollMs: number | false = false) {
+  return useQuery({
+    queryKey: ['health'],
+    queryFn: async ({ signal }) => {
+      const { response, error } = await createApi(async () => null).GET('/api/health', { signal })
+      if (ASLEEP.has(response.status)) throw toApiError(response, error)
+      return response.status
+    },
+    retry: false,
+    // Once it answered, it is not asked again.
+    staleTime: Infinity,
+    refetchInterval: (query) => (query.state.data === undefined ? pollMs : false),
   })
 }
 
