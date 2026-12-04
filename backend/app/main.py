@@ -27,6 +27,7 @@ from app.core.config import settings as default_settings
 from app.core.database import get_db, init_db
 from app.core.logs import quiet_http_loggers
 from app.core.middleware import (
+    CORS_EXPOSE_HEADERS,
     RequestContextMiddleware,
     TelemetryMiddleware,
     unhandled_exception_handler,
@@ -104,6 +105,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if public_docs else None,
     )
 
+    app.state.cors_origins = settings.cors_origins  # the 500 handler answers CORS itself
     # Auth is a bearer token, not a cookie, so credentials stay off.
     app.add_middleware(
         CORSMiddleware,
@@ -111,7 +113,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
-        expose_headers=["Retry-After", "X-Request-ID"],  # for the browser client to read
+        expose_headers=CORS_EXPOSE_HEADERS,  # for the browser client to read
     )
     app.add_middleware(RequestContextMiddleware)
     app.add_middleware(TelemetryMiddleware)  # last added = outermost: it times everything

@@ -19,6 +19,8 @@ SECURITY_HEADERS = {
     "X-Frame-Options": "DENY",
     "Referrer-Policy": "no-referrer",
 }
+# Response headers the browser client may read; CORSMiddleware and the 500 handler share them.
+CORS_EXPOSE_HEADERS = ["Retry-After", "X-Request-ID"]
 _VALID_INCOMING_ID = re.compile(r"^[A-Za-z0-9-]{16,64}$")
 
 
@@ -127,9 +129,16 @@ async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONR
     """Log the real error with its request ID; give the client nothing internal."""
     request_id = getattr(request.state, "request_id", None) or uuid.uuid4().hex
     logger.exception("Unhandled error (request_id=%s)", request_id, exc_info=exc)
-    # This runs outside RequestContextMiddleware, so set its headers here too.
+    # This runs outside RequestContextMiddleware and CORSMiddleware (in Starlette's
+    # ServerErrorMiddleware), so set their headers here too, or the browser can't read the 500.
+    headers = {**SECURITY_HEADERS, "X-Request-ID": request_id}
+    origin = request.headers.get("origin")
+    if origin and origin in getattr(request.app.state, "cors_origins", ()):
+        headers["Access-Control-Allow-Origin"] = origin
+        headers["Vary"] = "Origin"
+        headers["Access-Control-Expose-Headers"] = ", ".join(CORS_EXPOSE_HEADERS)
     return JSONResponse(
         status_code=500,
         content={"detail": "internal server error", "request_id": request_id},
-        headers={**SECURITY_HEADERS, "X-Request-ID": request_id},
+        headers=headers,
     )
