@@ -283,19 +283,19 @@ async def test_token_without_org_claim_is_personal(client, use_jwks, key_a):
     response = await principal_for(client, use_jwks, key_a)
 
     assert response.status_code == 200
-    assert response.json() == {"org_id": None, "can_manage": True}
+    assert response.json() == {"org_id": None, "can_manage": True, "hosted_mode": False}
 
 
 async def test_org_claim_admin(client, use_jwks, key_a):
     response = await principal_for(client, use_jwks, key_a, o={"id": "org_1", "rol": "admin"})
 
-    assert response.json() == {"org_id": "org_1", "can_manage": True}
+    assert response.json() == {"org_id": "org_1", "can_manage": True, "hosted_mode": False}
 
 
 async def test_org_claim_member(client, use_jwks, key_a):
     response = await principal_for(client, use_jwks, key_a, o={"id": "org_1", "rol": "member"})
 
-    assert response.json() == {"org_id": "org_1", "can_manage": False}
+    assert response.json() == {"org_id": "org_1", "can_manage": False, "hosted_mode": False}
 
 
 async def test_get_principal_values(key_a):
@@ -348,4 +348,4 @@ async def test_eval_token_is_a_personal_workspace(client, use_jwks, eval_token):
 
     response = await client.get("/api/workspace", headers={"Authorization": f"Bearer {eval_token}"})
 
-    assert response.json() == {"org_id": None, "can_manage": True}
+    assert response.json() == {"org_id": None, "can_manage": True, "hosted_mode": False}

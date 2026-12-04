@@ -126,6 +126,14 @@ class Settings(BaseSettings):
     # sent. Endpoints come from OTEL_EXPORTER_OTLP_TRACES_ENDPOINT / ..._METRICS_ENDPOINT.
     OTEL_ENABLED: bool = False
 
+    # Hosted mode (the public demo): daily question caps per user and overall (UTC days), and
+    # tighter project and document limits. Off by default; self-hosted installs are unaffected.
+    HOSTED_MODE: bool = False
+    HOSTED_QUESTIONS_PER_USER_PER_DAY: int = 30
+    HOSTED_QUESTIONS_PER_DAY: int = 500
+    HOSTED_MAX_PROJECTS_PER_USER: int = 3
+    HOSTED_MAX_DOCUMENTS_PER_USER: int = 200
+
     # Dev-only static bearer token for the eval harness (eval/). Never valid in production.
     EVAL_AUTH_TOKEN: str = ""
     EVAL_USER_ID: str = "eval-user"

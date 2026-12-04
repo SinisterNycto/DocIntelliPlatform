@@ -104,13 +104,25 @@ async def test_project_quota_counts_per_workspace(client, db, login, monkeypatch
 
 async def test_workspace_for_the_three_kinds_of_caller(client, login):
     login("user_a")
-    assert (await client.get("/api/workspace")).json() == {"org_id": None, "can_manage": True}
+    assert (await client.get("/api/workspace")).json() == {
+        "org_id": None,
+        "can_manage": True,
+        "hosted_mode": False,
+    }
 
     login("user_a", "org_1", "admin")
-    assert (await client.get("/api/workspace")).json() == {"org_id": "org_1", "can_manage": True}
+    assert (await client.get("/api/workspace")).json() == {
+        "org_id": "org_1",
+        "can_manage": True,
+        "hosted_mode": False,
+    }
 
     login("user_a", "org_1", "member")
-    assert (await client.get("/api/workspace")).json() == {"org_id": "org_1", "can_manage": False}
+    assert (await client.get("/api/workspace")).json() == {
+        "org_id": "org_1",
+        "can_manage": False,
+        "hosted_mode": False,
+    }
 
 
 async def test_organization_projects_are_indexed_by_org(db):

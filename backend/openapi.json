@@ -2188,6 +2188,10 @@
             "title": "Can Manage",
             "type": "boolean"
           },
+          "hosted_mode": {
+            "title": "Hosted Mode",
+            "type": "boolean"
+          },
           "org_id": {
             "anyOf": [
               {
@@ -2202,7 +2206,8 @@
         },
         "required": [
           "org_id",
-          "can_manage"
+          "can_manage",
+          "hosted_mode"
         ],
         "title": "WorkspaceOut",
         "type": "object"
@@ -4869,7 +4874,7 @@
     },
     "/api/workspace": {
       "get": {
-        "description": "The active workspace: the organization's ID, or null for the personal one, and whether the\ncaller may create projects and change sources and documents in it.",
+        "description": "The active workspace: the organization's ID (null for the personal one), whether the caller\nmay create projects and change sources and documents in it, and whether this server is the\nhosted demo.",
         "operationId": "get_workspace",
         "responses": {
           "200": {

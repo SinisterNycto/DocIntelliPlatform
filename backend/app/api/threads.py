@@ -28,6 +28,7 @@ from app.api.schemas import MessageCreate, ThreadCreate, ThreadUpdate
 from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.hosted import hosted_question_cap
 from app.core.ratelimit import rate_limit
 from app.core.workspace import Principal
 from app.services.chat import (
@@ -204,7 +205,7 @@ SEND_MESSAGE_EVENTS = (
         **json_errors(401, 404, 409, 429),
         200: {"description": SEND_MESSAGE_EVENTS},
     },
-    dependencies=[Depends(rate_limit("chat", limit=20, window_s=60))],
+    dependencies=[Depends(rate_limit("chat", limit=20, window_s=60)), Depends(hosted_question_cap)],
 )
 async def send_message(
     body: MessageCreate,
