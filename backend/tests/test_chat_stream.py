@@ -615,6 +615,7 @@ def test_openapi_has_sse_event_schemas(app):
         "retrieval_timeout",
         "llm_timeout",
         "llm_error",
+        "llm_busy",
         "internal",
     ]
     operation = schema["paths"]["/api/threads/{thread_id}/messages"]["post"]

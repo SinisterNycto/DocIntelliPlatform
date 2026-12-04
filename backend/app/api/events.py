@@ -59,7 +59,7 @@ class ErrorEvent(BaseModel):
     """Last event of a failed answer. Text streamed so far is kept as an `error` message;
     `message_id` is null when no message could be stored."""
 
-    code: Literal["retrieval_timeout", "llm_timeout", "llm_error", "internal"]
+    code: Literal["retrieval_timeout", "llm_timeout", "llm_error", "llm_busy", "internal"]
     message: str
     message_id: str | None = None
 

@@ -8,7 +8,12 @@ from langchain_core.language_models.fake_chat_models import GenericFakeChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage
 from langchain_core.outputs import ChatGenerationChunk
 
-from app.adapters.llm import GeminiProvider, OpenAICompatibleProvider, build_llm
+from app.adapters.llm import (
+    GeminiProvider,
+    OpenAICompatibleProvider,
+    build_llm,
+    is_provider_busy,
+)
 from app.ports import ChatMessage, TransientError
 
 MESSAGES = [
@@ -188,6 +193,51 @@ async def test_openai_overload_is_transient(status):
 
     with pytest.raises(TransientError):
         await _openai(handler).complete(MESSAGES)
+
+
+class _StatusError(Exception):
+    def __init__(self, status_code=None, code=None):
+        super().__init__("provider error")
+        self.status_code = status_code
+        self.code = code
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [_StatusError(status_code=429), _StatusError(status_code=503), _StatusError(code=429)],
+    ids=["429", "503", "code-429"],
+)
+def test_rate_limit_and_unavailable_are_busy(exc):
+    assert is_provider_busy(exc)
+
+
+def test_busy_cause_is_found_through_wrappers():
+    try:
+        try:
+            raise _StatusError(status_code=503)
+        except _StatusError as cause:
+            raise TransientError("wrapped") from cause
+    except TransientError as wrapped:
+        assert is_provider_busy(wrapped)
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [_StatusError(status_code=500), _StatusError(status_code=400), RuntimeError("boom")],
+    ids=["500", "400", "plain"],
+)
+def test_other_failures_are_not_busy(exc):
+    assert not is_provider_busy(exc)
+
+
+async def test_openai_unavailable_stream_is_busy():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(503, json={"error": {"message": "busy"}})
+
+    with pytest.raises(TransientError) as raised:
+        async for _ in _openai(handler).stream(MESSAGES):
+            pass
+    assert is_provider_busy(raised.value)
 
 
 async def test_openai_connection_error_is_transient():

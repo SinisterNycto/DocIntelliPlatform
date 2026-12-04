@@ -15,12 +15,14 @@ class ScriptedLLM:
         delay_s: float = 0.0,
         raise_after: int | None = None,
         hang_after: int | None = None,
+        error: Exception | None = None,
     ):
         self._replies = replies
         self.delay_s = delay_s
         # `stream` raises (or never yields again) once this many pieces have been sent.
         self.raise_after = raise_after
         self.hang_after = hang_after
+        self.error = error or RuntimeError("scripted failure")  # what `raise_after` raises
         self.calls: list[list[ChatMessage]] = []
 
     async def complete(
@@ -46,7 +48,7 @@ class ScriptedLLM:
             usage["out"] = len(reply) // 4
         for sent, start in enumerate(range(0, len(reply), 4)):
             if self.raise_after is not None and sent >= self.raise_after:
-                raise RuntimeError("scripted failure")
+                raise self.error
             if self.hang_after is not None and sent >= self.hang_after:
                 await asyncio.Event().wait()
             yield reply[start : start + 4]

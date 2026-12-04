@@ -39,6 +39,16 @@ def _is_transient(exc: BaseException | None) -> bool:
     return False
 
 
+def is_provider_busy(exc: BaseException | None) -> bool:
+    """A rate limit or exhausted quota (429) or an overloaded provider (503), also when wrapped."""
+    while exc is not None:
+        status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
+        if isinstance(status, int) and status in (429, 503):
+            return True
+        exc = exc.__cause__
+    return False
+
+
 def _text(content) -> str:
     """Message content as text (some models return a list of content parts)."""
     if isinstance(content, str):

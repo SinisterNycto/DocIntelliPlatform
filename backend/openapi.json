@@ -455,6 +455,7 @@
               "retrieval_timeout",
               "llm_timeout",
               "llm_error",
+              "llm_busy",
               "internal"
             ],
             "title": "Code",

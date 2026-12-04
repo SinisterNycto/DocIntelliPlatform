@@ -23,6 +23,7 @@ from pydantic import BaseModel
 from pymongo.asynchronous.database import AsyncDatabase
 
 from app import telemetry
+from app.adapters.llm import is_provider_busy
 from app.api.events import (
     CitationsEvent,
     DoneEvent,
@@ -51,6 +52,7 @@ logger = logging.getLogger(__name__)
 REPLY_IN_PROGRESS = "a reply is already being written in this thread"
 INTERNAL_ERROR = "Something went wrong while writing the answer. Please try again."
 EMPTY_ANSWER = "The AI model returned no answer."
+LLM_BUSY = "The language model is busy right now. Try again in a minute."
 LOCK_MARGIN_S = 60
 TITLE_MAX_CHARS = 80
 
@@ -378,7 +380,10 @@ async def stream_turn(
                 break
             except Exception as exc:
                 logger.error("LLM call failed: %s", type(exc).__name__)
-                failure = ("llm_error", LLM_FAILED)
+                if is_provider_busy(exc):
+                    failure = ("llm_busy", LLM_BUSY)
+                else:
+                    failure = ("llm_error", LLM_FAILED)
                 break
             if not piece:
                 continue  # e.g. a usage-only final chunk

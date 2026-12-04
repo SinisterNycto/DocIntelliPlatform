@@ -7,10 +7,13 @@ import pytest
 from bson import ObjectId
 from pymongo.asynchronous.collection import AsyncCollection
 
+from app.core.config import settings
 from app.ingest.deletion import delete_project_data
+from app.rag.answer import LLM_FAILED
 from app.services import chat
-from app.services.chat import INTERNAL_ERROR, stream_turn
+from app.services.chat import INTERNAL_ERROR, LLM_BUSY, stream_turn
 from app.services.projects import request_project_deletion
+from tests.fakes.llm import ScriptedLLM
 from tests.test_chat_stream import (
     CHUNK,
     QUESTION,
@@ -117,3 +120,59 @@ async def test_answer_that_cannot_be_stored_gets_no_done(
     assert events[-1][1] == {"code": "internal", "message": INTERNAL_ERROR, "message_id": None}
     assert await assistant_message(db, tid) is None
     assert (await db.threads.find_one({"_id": ObjectId(tid)}))["replying_until"] is None
+
+
+class _ProviderError(Exception):
+    def __init__(self, status_code):
+        super().__init__(f"provider answered {status_code}")
+        self.status_code = status_code
+
+
+@pytest.mark.parametrize(
+    ("error", "code", "message"),
+    [
+        (_ProviderError(503), "llm_busy", LLM_BUSY),
+        (_ProviderError(429), "llm_busy", LLM_BUSY),
+        (RuntimeError("boom"), "llm_error", LLM_FAILED),
+    ],
+    ids=["unavailable", "rate-limited", "generic"],
+)
+async def test_busy_provider_gets_its_own_error(client, db, login, services, error, code, message):
+    login("user_a")
+    _, tid = await make_thread(db, services)
+    script(services, "Use cluster.fork() [1].", raise_after=0, error=error)
+
+    events = await send_ok(client, tid)
+
+    assert names(events) == ["retrieval", "error"]
+    stored = await assistant_message(db, tid)
+    assert events[-1][1] == {"code": code, "message": message, "message_id": str(stored["_id"])}
+    assert stored["status"] == "error"
+    assert stored["error"]["code"] == code and stored["error"]["message"] == message
+    assert (await db.threads.find_one({"_id": ObjectId(tid)}))["replying_until"] is None
+
+
+async def test_busy_provider_during_condensation_still_answers(
+    client, db, login, services, monkeypatch
+):
+    """A follow-up's condensation call failing busy falls back to the raw question."""
+    monkeypatch.setattr(settings, "CONDENSE_STRATEGY", "llm")
+    login("user_a")
+    _, tid = await make_thread(db, services)
+    script(services, "First answer [1].")
+    await send_ok(client, tid)
+    calls = 0
+
+    def reply(messages):
+        nonlocal calls
+        calls += 1
+        if calls == 1:  # the condensation call
+            raise _ProviderError(503)
+        return "Second answer [1]."
+
+    services.llm = ScriptedLLM(reply)
+
+    events = await send_ok(client, tid, "and what about workers?")
+
+    assert names(events)[-1] == "done"
+    assert calls == 2
