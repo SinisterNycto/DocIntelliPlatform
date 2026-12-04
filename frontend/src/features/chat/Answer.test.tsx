@@ -119,6 +119,20 @@ describe('Answer', () => {
     expect(onRetry).toHaveBeenCalledOnce()
   })
 
+  it('shows the busy model message as the server sent it', () => {
+    show({
+      state: 'error',
+      content: '',
+      citations: [],
+      error: { message: 'The language model is busy right now. Try again in a minute.' },
+      onRetry: () => {},
+    })
+    expect(
+      screen.getByText('The language model is busy right now. Try again in a minute.'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Ask again' })).toBeInTheDocument()
+  })
+
   it('says an interrupted answer stopped, with no button when it cannot be asked again', () => {
     show({ state: 'incomplete', content: 'A 204', citations: [] })
     expect(screen.getByText('Stopped before finishing')).toBeInTheDocument()

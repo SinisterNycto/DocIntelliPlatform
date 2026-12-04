@@ -46,6 +46,10 @@ export async function unwrap<T>(
   return data as T
 }
 
+/** The hosted demo's daily question limit: a 429 with this detail, unlike the per-minute limiter's. */
+export const HOSTED_LIMIT_MESSAGE =
+  "Today's question limit for the hosted demo is reached. Try again tomorrow, or run DocIntelli yourself."
+
 const titles: Record<number, string> = {
   400: 'Check what you entered',
   403: 'Not allowed',
@@ -65,6 +69,9 @@ export function describeError(error: unknown): { title: string; detail: string }
 
   const { status, message, requestId, retryAfterS } = error
   if (status === 401) return { title: 'Your session ended', detail: 'Sign in again to continue.' }
+  if (status === 429 && message === HOSTED_LIMIT_MESSAGE) {
+    return { title: 'Daily limit reached', detail: message }
+  }
   if (status === 429) {
     const wait = retryAfterS === null ? 'a moment' : `${retryAfterS} second${retryAfterS === 1 ? '' : 's'}`
     return { title: 'Too many requests', detail: `Wait ${wait}, then try again.` }

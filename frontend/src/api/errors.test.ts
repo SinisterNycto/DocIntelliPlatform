@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ApiError, describeError, toApiError, unwrap } from './errors'
+import { ApiError, describeError, HOSTED_LIMIT_MESSAGE, toApiError, unwrap } from './errors'
 
 const tooMany = () =>
   toApiError(new Response(null, { status: 429, headers: { 'Retry-After': '30' } }), {
@@ -45,6 +45,17 @@ describe('describeError', () => {
 
   it('names the wait on 429', () => {
     expect(describeError(tooMany()).detail).toContain('30 seconds')
+  })
+
+  it('keeps "too many requests" for the per-minute limit', () => {
+    expect(describeError(tooMany()).title).toBe('Too many requests')
+  })
+
+  it('says the hosted daily limit is reached, in the server words', () => {
+    const e = toApiError(new Response(null, { status: 429, headers: { 'Retry-After': '3600' } }), {
+      detail: HOSTED_LIMIT_MESSAGE,
+    })
+    expect(describeError(e)).toEqual({ title: 'Daily limit reached', detail: HOSTED_LIMIT_MESSAGE })
   })
 
   it('says the session ended on 401', () => {

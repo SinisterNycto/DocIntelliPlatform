@@ -64,6 +64,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/health": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Health
+         * @description No auth and no database call, so it is cheap to poll.
+         */
+        get: operations["get_health"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/messages/{message_id}/feedback": {
         parameters: {
             query?: never;
@@ -413,8 +433,9 @@ export interface paths {
         };
         /**
          * Get Workspace
-         * @description The active workspace: the organization's ID, or null for the personal one, and whether the
-         *     caller may create projects and change sources and documents in it.
+         * @description The active workspace: the organization's ID (null for the personal one), whether the caller
+         *     may create projects and change sources and documents in it, and whether this server is the
+         *     hosted demo.
          */
         get: operations["get_workspace"];
         put?: never;
@@ -633,7 +654,7 @@ export interface components {
              * Code
              * @enum {string}
              */
-            code: "retrieval_timeout" | "llm_timeout" | "llm_error" | "internal";
+            code: "retrieval_timeout" | "llm_timeout" | "llm_error" | "llm_busy" | "internal";
             /** Message */
             message: string;
             /**
@@ -770,6 +791,14 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HealthOut */
+        HealthOut: {
+            /**
+             * Status
+             * @constant
+             */
+            status: "ok";
         };
         /** MessageCreate */
         MessageCreate: {
@@ -1309,6 +1338,8 @@ export interface components {
         WorkspaceOut: {
             /** Can Manage */
             can_manage: boolean;
+            /** Hosted Mode */
+            hosted_mode: boolean;
             /** Org Id */
             org_id: string | null;
         };
@@ -1532,6 +1563,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_health: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HealthOut"];
                 };
             };
         };
