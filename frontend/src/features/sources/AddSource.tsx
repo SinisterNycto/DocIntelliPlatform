@@ -3,9 +3,11 @@ import { FileText, GitBranch, Globe } from 'lucide-react'
 import { useId, useState, type FormEvent, type RefObject } from 'react'
 import { useApi, type Schema } from '@/api/client'
 import { unwrap } from '@/api/errors'
+import { useWorkspace } from '@/api/queries'
 import { Announcement, errorMessage, type Message } from '@/ui/Announcement'
 import { Button } from '@/ui/Button'
 import { Field } from '@/ui/Field'
+import { Notice } from '@/ui/Notice'
 import { SCHEDULE_OPTIONS, type Schedule } from './schedule'
 import { UPLOAD_ACCEPT, uploadProblem } from './upload'
 
@@ -18,6 +20,9 @@ const KINDS = [
   ['git', 'Git repository', GitBranch],
   ['upload', 'Upload a file', FileText],
 ] as const
+
+const HOSTED_NOTICE =
+  "On this hosted demo, your documents are stored on the demo server and passages are sent to Google's Gemini to write answers. Run DocIntelli yourself to keep them private."
 
 const DEFAULT_SCHEDULE: Record<SourceType, Schedule> = {
   url: 'off',
@@ -114,6 +119,8 @@ export type AddSourceProps = {
 export function AddSource({ projectId, formRef }: AddSourceProps) {
   const api = useApi()
   const client = useQueryClient()
+  // Unknown while loading: nothing is said until the server answers.
+  const hosted = useWorkspace().data?.hosted_mode === true
   const titleId = useId()
   const scheduleId = useId()
   const [kind, setKind] = useState<Kind>('url')
@@ -218,6 +225,9 @@ export function AddSource({ projectId, formRef }: AddSourceProps) {
       <h2 id={titleId} className="text-base font-extrabold">
         Add a source
       </h2>
+
+      {/* Static, so not a live region: it is read with the form, not announced on arrival. */}
+      {hosted && <Notice tone="info" silent title={HOSTED_NOTICE} />}
 
       <fieldset disabled={add.isPending}>
         <legend className="sr-only">Type</legend>
