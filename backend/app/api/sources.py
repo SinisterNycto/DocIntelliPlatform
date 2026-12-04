@@ -24,6 +24,7 @@ from app.api.schemas import SourceCreate, SourceUpdate
 from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.hosted import require_documents_left
 from app.core.net import UnsafeURLError, assert_public_http_url
 from app.core.ratelimit import rate_limit
 from app.core.workspace import Principal
@@ -114,6 +115,12 @@ async def create_source(
     ensure_index_matches(project, services)  # never mix two embedders' vectors in one project
     project_id = str(project["_id"])
     config = clamp_caps(body.model_dump(mode="json", exclude={"schedule"}))
+    if settings.HOSTED_MODE:
+        # A URL source adds one document; the others may add up to their cap.
+        left = await require_documents_left(db, who.user_id)
+        for field in ("max_pages", "max_files"):
+            if config.get(field) is not None:
+                config[field] = min(config[field], left)
     if urlsplit(config["url"]).username is not None or urlsplit(config["url"]).password is not None:
         raise HTTPException(status_code=400, detail="url must not contain credentials")
     if config["type"] == "git":

@@ -12,6 +12,7 @@ from app.api.schemas import ProjectCreate, SearchRequest
 from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.hosted import check_project_allowance
 from app.core.models import ProjectModel, ProjectOut
 from app.core.ratelimit import rate_limit
 from app.core.workspace import Principal
@@ -44,6 +45,8 @@ async def create_project(
     active = {**who.project_filter(), "status": {"$ne": "deleting"}}
     if await db.projects.count_documents(active) >= settings.MAX_PROJECTS_PER_USER:
         raise HTTPException(status_code=403, detail="project limit reached")
+    if settings.HOSTED_MODE:
+        await check_project_allowance(db, who.user_id)
     new_project = ProjectModel(
         user_id=who.user_id,
         org_id=who.org_id,

@@ -26,6 +26,7 @@ from app.container import Services, get_services
 from app.core.config import settings
 from app.core.database import get_db
 from app.core.files import sanitize_filename, upload_ext_for
+from app.core.hosted import require_documents_left
 from app.core.workspace import Principal
 from app.ingest.pipeline import upload_path
 from app.ingest.state import DocumentBusy, upsert_document
@@ -40,10 +41,12 @@ _PDF_MAGIC = b"%PDF-"
 _CHUNK_BYTES = 1024 * 1024
 
 
-async def _check_document_quota(db, project_id: str, uri: str) -> None:
+async def _check_document_quota(db, project_id: str, uri: str, user_id: str) -> None:
     """Re-ingesting a known source doesn't count; only new documents do."""
     if await db.documents.find_one({"project_id": project_id, "uri": uri}, {"_id": 1}):
         return
+    if settings.HOSTED_MODE:
+        await require_documents_left(db, user_id)
     if (
         await db.documents.count_documents({"project_id": project_id})
         >= settings.MAX_DOCUMENTS_PER_PROJECT
@@ -121,7 +124,7 @@ async def upload_file(
         )
     display_name = sanitize_filename(file.filename or "")
     uri = f"upload:{display_name}"
-    await _check_document_quota(db, project_id, uri)
+    await _check_document_quota(db, project_id, uri, who.user_id)
 
     upload_dir = anyio.Path(settings.UPLOAD_DIR)
     await upload_dir.mkdir(parents=True, exist_ok=True)

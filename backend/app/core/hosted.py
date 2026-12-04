@@ -1,9 +1,13 @@
-"""Hosted mode: daily question caps for the public demo.
+"""Hosted mode: daily question caps and per-person project and document limits for the public demo.
 
 Each user may ask HOSTED_QUESTIONS_PER_USER_PER_DAY questions per UTC day, and everyone together
 HOSTED_QUESTIONS_PER_DAY. The user's counter is checked first, so a user over their own cap never
 uses up the overall count. Counters expire an hour after the UTC day ends. Like the per-minute
-limiter, a Redis outage lets questions through (logged). Off unless HOSTED_MODE is set.
+limiter, a Redis outage lets questions through (logged).
+
+A person may also create HOSTED_MAX_PROJECTS_PER_USER projects and hold
+HOSTED_MAX_DOCUMENTS_PER_USER documents, counted over the projects they created in every workspace.
+All of it is off unless HOSTED_MODE is set.
 """
 
 import logging
@@ -66,3 +70,38 @@ async def hosted_question_cap(
     """Dependency counting a question against the daily caps; does nothing unless HOSTED_MODE."""
     if settings.HOSTED_MODE:
         await count_question(redis, user_id, datetime.now(UTC))
+
+
+async def _own_project_ids(db, user_id: str) -> list[str]:
+    cursor = db.projects.find({"user_id": user_id, "status": {"$ne": "deleting"}}, {"_id": 1})
+    return [str(row["_id"]) async for row in cursor]
+
+
+async def check_project_allowance(db, user_id: str) -> None:
+    """403 once the user has created HOSTED_MAX_PROJECTS_PER_USER projects, in any workspace."""
+    limit = settings.HOSTED_MAX_PROJECTS_PER_USER
+    if len(await _own_project_ids(db, user_id)) >= limit:
+        raise HTTPException(
+            status_code=403, detail=f"the hosted demo allows {limit} projects per person"
+        )
+
+
+async def documents_left(db, user_id: str) -> int:
+    """How many more documents the user may add: HOSTED_MAX_DOCUMENTS_PER_USER minus the documents
+    in the projects they created (any workspace), not counting anything being deleted."""
+    project_ids = await _own_project_ids(db, user_id)
+    used = await db.documents.count_documents(
+        {"project_id": {"$in": project_ids}, "status": {"$ne": "deleting"}}
+    )
+    return max(0, settings.HOSTED_MAX_DOCUMENTS_PER_USER - used)
+
+
+async def require_documents_left(db, user_id: str) -> int:
+    """The documents left for the user; 400 when there are none."""
+    left = await documents_left(db, user_id)
+    if left == 0:
+        limit = settings.HOSTED_MAX_DOCUMENTS_PER_USER
+        raise HTTPException(
+            status_code=400, detail=f"the hosted demo allows {limit} documents per person"
+        )
+    return left

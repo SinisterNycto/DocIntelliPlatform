@@ -1,15 +1,17 @@
-"""Hosted mode: daily question caps per user and overall (UTC days), and the workspace flag."""
+"""Hosted mode: daily question caps per user and overall (UTC days), the workspace flag, and the
+per-person project and document limits."""
 
 import logging
 from contextlib import suppress
 from datetime import UTC, datetime
 
 import pytest
+from bson import ObjectId
 from fastapi import HTTPException
 from redis.asyncio import Redis
 
 from app.core.config import settings
-from app.core.hosted import HOSTED_LIMIT_MESSAGE, count_question
+from app.core.hosted import HOSTED_LIMIT_MESSAGE, count_question, documents_left
 from app.core.ratelimit import get_redis
 from tests.test_chat_stream import make_thread, send
 
@@ -153,3 +155,212 @@ async def test_workspace_reports_hosted_mode(client, login, monkeypatch):
 
     monkeypatch.setattr(settings, "HOSTED_MODE", True)
     assert (await client.get("/api/workspace")).json()["hosted_mode"] is True
+
+
+# --- per-person project and document limits ---
+
+PROJECT_LIMIT = "the hosted demo allows 3 projects per person"
+DOCUMENT_LIMIT = "the hosted demo allows 200 documents per person"
+PDF = b"%PDF-1.4\n% test document\n"
+SITE = "https://93.184.216.34/docs/"  # an IP literal is "public" without a DNS lookup
+SITEMAP = "https://93.184.216.34/sitemap.xml"
+REPO = "https://github.com/acme/docs"
+
+
+@pytest.fixture
+def hosted(monkeypatch):
+    monkeypatch.setattr(settings, "HOSTED_MODE", True)
+
+
+@pytest.fixture
+def upload_dir(tmp_path, monkeypatch):
+    target = tmp_path / "uploads"
+    monkeypatch.setattr(settings, "UPLOAD_DIR", str(target))
+    return target
+
+
+async def add_project(db, user_id="user_a", org_id=None, status=None) -> str:
+    row = {"_id": ObjectId(), "user_id": user_id, "name": "p"}
+    if org_id is not None:
+        row["org_id"] = org_id
+    if status is not None:
+        row["status"] = status
+    await db.projects.insert_one(row)
+    return str(row["_id"])
+
+
+async def add_documents(db, project_id: str, n: int, status="ready") -> None:
+    if n:
+        await db.documents.insert_many(
+            {"project_id": project_id, "uri": f"upload:{ObjectId()}.pdf", "status": status}
+            for _ in range(n)
+        )
+
+
+async def test_fourth_project_is_refused_counting_organization_projects(client, db, login, hosted):
+    await add_project(db, org_id="org_1")  # created by user_a in an organization
+    await add_project(db, status="deleting")  # not counted
+    await add_project(db, user_id="user_b")  # someone else's
+    login("user_a")
+    for n in range(2):
+        assert (await client.post("/api/projects", json={"name": f"p{n}"})).status_code == 201
+
+    response = await client.post("/api/projects", json={"name": "p3"})
+
+    assert response.status_code == 403
+    assert response.json() == {"detail": PROJECT_LIMIT}
+    login("user_a", "org_2", "admin")  # any workspace
+    assert (await client.post("/api/projects", json={"name": "o"})).status_code == 403
+
+
+async def test_project_limit_number_comes_from_the_setting(client, login, hosted, monkeypatch):
+    monkeypatch.setattr(settings, "HOSTED_MAX_PROJECTS_PER_USER", 1)
+    login("user_a")
+    assert (await client.post("/api/projects", json={"name": "p0"})).status_code == 201
+
+    response = await client.post("/api/projects", json={"name": "p1"})
+
+    assert response.json() == {"detail": "the hosted demo allows 1 projects per person"}
+
+
+async def test_documents_left_counts_the_callers_projects_in_every_workspace(db):
+    personal = await add_project(db)
+    shared = await add_project(db, org_id="org_1")
+    gone = await add_project(db, status="deleting")
+    other = await add_project(db, user_id="user_b", org_id="org_1")
+    await add_documents(db, personal, 5)
+    await add_documents(db, shared, 7)
+    await add_documents(db, shared, 3, status="deleting")  # on their way out
+    await add_documents(db, gone, 11)
+    await add_documents(db, other, 13)
+
+    assert await documents_left(db, "user_a") == 200 - 12
+    assert await documents_left(db, "user_c") == 200
+
+
+async def test_documents_left_is_never_negative(db, monkeypatch):
+    monkeypatch.setattr(settings, "HOSTED_MAX_DOCUMENTS_PER_USER", 2)
+    await add_documents(db, await add_project(db), 3)
+
+    assert await documents_left(db, "user_a") == 0
+
+
+async def test_upload_with_no_documents_left_is_400(
+    client, db, login, hosted, upload_dir, celery_tasks
+):
+    project_id = await add_project(db)
+    await add_documents(db, await add_project(db, org_id="org_1"), 200)
+    login("user_a")
+
+    response = await client.post(
+        f"/api/projects/{project_id}/uploads", files={"file": ("a.pdf", PDF, "application/pdf")}
+    )
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": DOCUMENT_LIMIT}
+    assert celery_tasks.calls == []
+    assert await db.documents.count_documents({"project_id": project_id}) == 0
+
+
+async def test_reupload_of_a_known_document_with_no_documents_left_is_allowed(
+    client, db, login, hosted, upload_dir, celery_tasks
+):
+    project_id = await add_project(db)
+    login("user_a")
+    upload = {"file": ("a.pdf", PDF, "application/pdf")}
+    first = await client.post(f"/api/projects/{project_id}/uploads", files=upload)
+    await add_documents(db, project_id, 199)
+
+    again = await client.post(f"/api/projects/{project_id}/uploads", files=upload)
+
+    assert first.status_code == 202 and again.status_code == 202
+    assert again.json()["version"] == 2
+
+
+async def create_source(client, project_id, **body):
+    return await client.post(f"/api/projects/{project_id}/sources", json=body)
+
+
+@pytest.mark.parametrize(
+    ("body", "field"),
+    [
+        ({"type": "git", "url": REPO, "max_files": 200}, "max_files"),
+        ({"type": "sitemap", "url": SITEMAP, "max_pages": 200}, "max_pages"),
+    ],
+)
+async def test_source_caps_are_cut_to_the_documents_left(
+    client, db, login, hosted, celery_tasks, body, field
+):
+    project_id = await add_project(db)
+    await add_documents(db, project_id, 170)
+    login("user_a")
+
+    response = await create_source(client, project_id, **body)
+
+    assert response.status_code == 202
+    assert response.json()["config"][field] == 30
+    stored = await db.sources.find_one({"_id": ObjectId(response.json()["id"])})
+    assert stored["config"][field] == 30
+
+
+async def test_source_cap_below_the_documents_left_is_kept(client, db, login, hosted):
+    project_id = await add_project(db)
+    login("user_a")
+
+    response = await create_source(client, project_id, type="git", url=REPO, max_files=20)
+
+    assert response.json()["config"]["max_files"] == 20
+
+
+async def test_single_url_source_needs_one_document_left(client, db, login, hosted, celery_tasks):
+    project_id = await add_project(db)
+    await add_documents(db, project_id, 199)
+    login("user_a")
+
+    response = await create_source(client, project_id, type="url", url=SITE)
+
+    assert response.status_code == 202
+    assert [call[0] for call in celery_tasks.calls] == ["sync_source"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"type": "url", "url": SITE},
+        {"type": "sitemap", "url": SITEMAP},
+        {"type": "git", "url": REPO},
+    ],
+)
+async def test_any_source_with_no_documents_left_is_400(
+    client, db, login, hosted, celery_tasks, body
+):
+    project_id = await add_project(db)
+    await add_documents(db, project_id, 200)
+    login("user_a")
+
+    response = await create_source(client, project_id, **body)
+
+    assert response.status_code == 400
+    assert response.json() == {"detail": DOCUMENT_LIMIT}
+    assert not any(call[0] == "sync_source" for call in celery_tasks.calls)
+    assert await db.sources.count_documents({}) == 0
+
+
+async def test_no_project_or_document_limits_without_hosted_mode(
+    client, db, login, upload_dir, celery_tasks
+):
+    project_id = await add_project(db)
+    for _ in range(2):
+        await add_project(db)
+    await add_documents(db, await add_project(db, org_id="org_1"), 200)
+    login("user_a")
+
+    project = await client.post("/api/projects", json={"name": "p"})
+    upload = await client.post(
+        f"/api/projects/{project_id}/uploads", files={"file": ("a.pdf", PDF, "application/pdf")}
+    )
+    source = await create_source(client, project_id, type="git", url=REPO, max_files=200)
+
+    assert project.status_code == 201
+    assert upload.status_code == 202
+    assert source.status_code == 202 and source.json()["config"]["max_files"] == 200
