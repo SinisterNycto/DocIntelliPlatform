@@ -8,3 +8,14 @@ class IdentityReranker:
 
     def rerank(self, query: str, texts: Sequence[str]) -> list[float]:
         return [float(len(texts) - n) for n in range(len(texts))]
+
+
+class RecordingReranker(IdentityReranker):
+    """Counts its `rerank` calls."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def rerank(self, query: str, texts: Sequence[str]) -> list[float]:
+        self.calls += 1
+        return super().rerank(query, texts)

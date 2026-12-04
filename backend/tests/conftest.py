@@ -20,6 +20,7 @@ _TEST_ENV = {
     "CORS_ORIGINS": "",
     "HF_HUB_OFFLINE": "1",
     "TRANSFORMERS_OFFLINE": "1",
+    "WARM_UP_MODELS": "false",  # never load real models in tests
 }
 os.environ.update(_TEST_ENV)
 

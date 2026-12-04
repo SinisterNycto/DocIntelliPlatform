@@ -47,6 +47,9 @@ class Settings(BaseSettings):
     EMBEDDER_MODEL: str = "sentence-transformers/all-MiniLM-L6-v2"
     # Device for in-process models: empty = automatic (cuda, mps or cpu); the eval lab uses cpu.
     MODELS_DEVICE: str = ""
+    # Load the in-process models at start-up (the API's embedder and reranker, the worker's
+    # embedder), so the first request doesn't wait for them and a healthy API has them loaded.
+    WARM_UP_MODELS: bool = True
     # Chunking (phase 4, eval/results/lab/step1-chunking.json): token budget per chunk (capped by
     # the embedder's limit), overlap between packed chunks, and whether the heading path is
     # prepended to the text that gets embedded. The sweep found no consistent benefit from

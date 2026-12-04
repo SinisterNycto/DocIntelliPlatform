@@ -85,3 +85,10 @@ def get_services() -> Services:
         throttle=RedisHostThrottle(settings.REDIS_URL),
         directory=ClerkDirectory(settings.CLERK_SECRET_KEY),
     )
+
+
+def warm_up(services: Services) -> None:
+    """Load the in-process models now (a first call loads them) rather than on the first request."""
+    services.embedder.embed_query("warm up")
+    if services.reranker is not None:
+        services.reranker.rerank("warm up", ["warm up"])

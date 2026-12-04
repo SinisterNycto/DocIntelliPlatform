@@ -56,6 +56,16 @@ def _start_telemetry(**_):
     telemetry.configure("docintelli-worker")
 
 
+@worker_process_init.connect
+def _warm_up_models(**_):
+    """Load the embedder in each pool process before its first task (the worker never reranks)."""
+    if not settings.WARM_UP_MODELS:
+        return
+    from app import container
+
+    container.get_services().embedder.embed_query("warm up")
+
+
 @worker_process_shutdown.connect
 def _stop_telemetry(**_):
     from app import telemetry

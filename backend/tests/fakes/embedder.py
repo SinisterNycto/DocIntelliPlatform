@@ -15,6 +15,7 @@ class HashEmbedder:
     def __init__(self, dim: int = 16):
         self.dim = dim
         self.embedded: list[str] = []  # every text passed to embed_documents, for assertions
+        self.queries: list[str] = []  # every text passed to embed_query
 
     def _embed(self, text: str) -> list[float]:
         vector = [0.0] * self.dim
@@ -32,6 +33,7 @@ class HashEmbedder:
         return [self._embed(text) for text in texts]
 
     def embed_query(self, text: str) -> list[float]:
+        self.queries.append(text)
         return self._embed(text)
 
     def count_tokens(self, text: str) -> int:

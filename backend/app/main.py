@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from contextlib import AsyncExitStack, asynccontextmanager
 
 from fastapi import FastAPI
@@ -8,6 +9,7 @@ from app.api import (
     audit,
     chunks,
     documents,
+    health,
     messages,
     projects,
     sources,
@@ -19,7 +21,7 @@ from app.api import (
 from app.api.events import EVENT_MODELS
 from app.api.openapi import install_openapi, operation_id
 from app.api.responses import ErrorResponse
-from app.container import get_services
+from app.container import get_services, warm_up
 from app.core.config import Settings
 from app.core.config import settings as default_settings
 from app.core.database import get_db, init_db
@@ -34,6 +36,8 @@ from app.core.ratelimit import get_redis
 from app.mcp_server.server import McpEndpoint, build_mcp
 from app.telemetry import configure, shutdown
 from app.telemetry.setup import is_configured as telemetry_is_configured
+
+logger = logging.getLogger(__name__)
 
 
 def _resolver(app: FastAPI, dependency):
@@ -50,6 +54,16 @@ async def _close_directory(app: FastAPI) -> None:
     aclose = getattr(directory, "aclose", None)
     if aclose is not None:
         await aclose()
+
+
+def mcp_hosts_warning(settings: Settings) -> str | None:
+    """Text to log when production MCP would refuse every request (no allowed Host headers)."""
+    if settings.ENV == "production" and settings.MCP_ENABLED and not settings.MCP_ALLOWED_HOSTS:
+        return (
+            "MCP_ALLOWED_HOSTS is empty, so the MCP server at /mcp refuses every request in "
+            "production: set it to the API's public host name"
+        )
+    return None
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -70,6 +84,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             db = _resolver(app, get_db)()
             await init_db(db)
             await migrate_v1_messages(db)
+            if warning := mcp_hosts_warning(settings):
+                logger.warning(warning)
+            # Before the server accepts connections, so a healthy API has its models loaded.
+            if settings.WARM_UP_MODELS:
+                await asyncio.to_thread(warm_up, _resolver(app, get_services)())
             for endpoint in mcp:
                 await stack.enter_async_context(endpoint.manager.run())
             yield
@@ -98,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(TelemetryMiddleware)  # last added = outermost: it times everything
     app.add_exception_handler(Exception, unhandled_exception_handler)
 
+    app.include_router(health.router, prefix="/api/health", tags=["health"])
     app.include_router(audit.router, prefix="/api/audit", tags=["audit"])
     app.include_router(workspace.router, prefix="/api/workspace", tags=["workspace"])
     app.include_router(projects.router, prefix="/api/projects", tags=["projects"])
