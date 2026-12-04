@@ -60,7 +60,7 @@ export function SampleDocsButton({ onError, onStart }: SampleDocsButtonProps) {
   }
 
   return (
-    <Button type="button" variant="secondary" busy={add.isPending} onClick={start}>
+    <Button type="button" busy={add.isPending} onClick={start}>
       Try it with sample docs
     </Button>
   )

@@ -70,7 +70,10 @@ function ProjectSources({ projectId }: { projectId: string }) {
             )
           }
         />
-        <Announcement message={notice} />
+        {/* As wide as the cards under it. */}
+        <div className="max-w-[65.5rem]">
+          <Announcement message={notice} />
+        </div>
 
         <div className="mt-6 flex max-w-[65.5rem] flex-col gap-5">
           {missing ? (

@@ -241,7 +241,10 @@ export default function Projects() {
             )
           }
         />
-        <Announcement message={message} />
+        {/* As wide as the cards under it. */}
+        <div className="max-w-[65.5rem]">
+          <Announcement message={message} />
+        </div>
 
         <div className="@container mt-6 max-w-[65.5rem]">
           {projects.isPending ? (
@@ -279,11 +282,13 @@ export default function Projects() {
               title="No projects yet"
               action={
                 canCreate && (
-                  <div className="flex flex-wrap justify-center gap-3">
-                    <Button type="button" variant="secondary" onClick={startNew}>
+                  // One action leads: the sample shows the product in a minute. Starting
+                  // from nothing stays beside it, quieter, as "New project" does above.
+                  <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1">
+                    <SampleDocsButton onStart={() => setMessage(null)} onError={setMessage} />
+                    <Button type="button" variant="quiet" onClick={startNew}>
                       Create a project
                     </Button>
-                    <SampleDocsButton onStart={() => setMessage(null)} onError={setMessage} />
                   </div>
                 )
               }

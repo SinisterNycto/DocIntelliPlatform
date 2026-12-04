@@ -227,7 +227,14 @@ export function AddSource({ projectId, formRef }: AddSourceProps) {
       </h2>
 
       {/* Static, so not a live region: it is read with the form, not announced on arrival. */}
-      {hosted && <Notice tone="info" silent title={HOSTED_NOTICE} />}
+      {hosted && (
+        <Notice
+          tone="info"
+          silent
+          // Two sentences to read, not a heading: set as body text, not bold.
+          title={<span className="font-normal">{HOSTED_NOTICE}</span>}
+        />
+      )}
 
       <fieldset disabled={add.isPending}>
         <legend className="sr-only">Type</legend>

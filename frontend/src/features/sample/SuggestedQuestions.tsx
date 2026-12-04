@@ -1,3 +1,4 @@
+import { ArrowUp } from 'lucide-react'
 import { Button } from '@/ui/Button'
 
 export type SuggestedQuestionsProps = {
@@ -9,7 +10,8 @@ export type SuggestedQuestionsProps = {
 /** First questions to try, each asked with one press. */
 export function SuggestedQuestions({ questions, onAsk }: SuggestedQuestionsProps) {
   return (
-    <ul aria-label="Suggested questions" className="flex flex-wrap justify-center gap-2">
+    // One question per row, read like questions and not like a cloud of buttons.
+    <ul aria-label="Suggested questions" className="mx-auto flex max-w-md flex-col gap-2">
       {questions.map((question) => (
         <li key={question}>
           <Button
@@ -17,9 +19,14 @@ export function SuggestedQuestions({ questions, onAsk }: SuggestedQuestionsProps
             variant="secondary"
             onClick={() => onAsk(question)}
             // A long question wraps on a narrow screen instead of running out of the box.
-            className="whitespace-normal"
+            className="group w-full rounded-xl text-left whitespace-normal enabled:hover:border-blue enabled:hover:bg-chip [&>span]:w-full [&>span]:justify-between"
           >
             {question}
+            {/* The composer's send arrow: pressing it asks this question. */}
+            <ArrowUp
+              aria-hidden="true"
+              className="size-4 shrink-0 text-muted transition-colors duration-150 group-hover:text-blue"
+            />
           </Button>
         </li>
       ))}
