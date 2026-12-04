@@ -6,6 +6,7 @@ import { useApi, type Schema } from '@/api/client'
 import { unwrap } from '@/api/errors'
 import { useProjects, useWorkspace } from '@/api/queries'
 import { WorkspaceSwitcher } from '@/auth/provider'
+import { SampleDocsButton } from '@/features/sample/SampleDocsButton'
 import { Announcement, errorMessage, type Message } from '@/ui/Announcement'
 import { AppShell } from '@/ui/AppShell'
 import { Button } from '@/ui/Button'
@@ -278,9 +279,12 @@ export default function Projects() {
               title="No projects yet"
               action={
                 canCreate && (
-                  <Button type="button" variant="secondary" onClick={startNew}>
-                    Create a project
-                  </Button>
+                  <div className="flex flex-wrap justify-center gap-3">
+                    <Button type="button" variant="secondary" onClick={startNew}>
+                      Create a project
+                    </Button>
+                    <SampleDocsButton onStart={() => setMessage(null)} onError={setMessage} />
+                  </div>
                 )
               }
             >

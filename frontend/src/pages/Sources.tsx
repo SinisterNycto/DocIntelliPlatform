@@ -1,11 +1,13 @@
 import { MessageSquare } from 'lucide-react'
-import { useRef } from 'react'
-import { Link, useParams } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { ApiError } from '@/api/errors'
 import { useDocuments, useProject, useSources } from '@/api/queries'
+import type { SampleState } from '@/features/sample/sample'
 import { AddSource } from '@/features/sources/AddSource'
 import { DocumentTable } from '@/features/sources/DocumentTable'
 import { SourceTable } from '@/features/sources/SourceTable'
+import { Announcement, type Message } from '@/ui/Announcement'
 import { AppShell } from '@/ui/AppShell'
 import { buttonShape } from '@/ui/Button'
 import { cn } from '@/ui/cn'
@@ -27,6 +29,19 @@ function ProjectSources({ projectId }: { projectId: string }) {
   const isMember = project.data !== undefined && !project.data.can_manage
   const missing = project.error instanceof ApiError && project.error.status === 404
   useTitle(project.data ? `Sources · ${project.data.name}` : 'Sources')
+
+  // What the page that sent the reader here could not do (the sample docs' source).
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [notice, setNotice] = useState<Message | null>(null)
+  useEffect(() => {
+    const given = (location.state as SampleState | null)?.notice
+    if (!given) return
+    // Set after the first render, so the live region announces it.
+    setNotice(given)
+    // Once: reloading the page or coming back to it does not bring it back.
+    void navigate(location.pathname, { replace: true, state: null })
+  }, [location.state, location.pathname, navigate])
 
   const toForm = () =>
     formRef.current
@@ -55,6 +70,7 @@ function ProjectSources({ projectId }: { projectId: string }) {
             )
           }
         />
+        <Announcement message={notice} />
 
         <div className="mt-6 flex max-w-[65.5rem] flex-col gap-5">
           {missing ? (

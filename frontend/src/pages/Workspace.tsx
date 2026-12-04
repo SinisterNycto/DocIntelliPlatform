@@ -14,6 +14,8 @@ import { Feedback } from '@/features/chat/Feedback'
 import { ThreadList } from '@/features/chat/ThreadList'
 import { useSendMessage } from '@/features/chat/useSendMessage'
 import { useStickToBottom } from '@/features/chat/useStickToBottom'
+import { isSampleSource, SAMPLE_QUESTIONS } from '@/features/sample/sample'
+import { SuggestedQuestions } from '@/features/sample/SuggestedQuestions'
 import { Announcement, errorMessage } from '@/ui/Announcement'
 import { AppShell } from '@/ui/AppShell'
 import { MissingProject } from '@/ui/MissingProject'
@@ -87,16 +89,22 @@ function NothingYet({
   documents,
   canManage,
   isMember,
+  onAsk,
 }: {
   projectId: string
   documents: Schema['DocumentOut'][]
   canManage: boolean
   /** Known not to be allowed (the project has answered), as opposed to not known yet. */
   isMember: boolean
+  /** Given for the sample docs: their first questions are offered. */
+  onAsk?: (question: string) => void
 }) {
   if (documents.some(answers)) {
     return (
-      <EmptyState title="Ask about these documents">
+      <EmptyState
+        title="Ask about these documents"
+        action={onAsk && <SuggestedQuestions questions={SAMPLE_QUESTIONS} onAsk={onAsk} />}
+      >
         Every answer cites the passages it used, or says the documents don't contain it.
       </EmptyState>
     )
@@ -132,9 +140,9 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   const project = useProject(projectId)
   const threads = useThreads(projectId)
   const messages = useMessages(threadId)
-  // Both are read here, so each poll interval sees changes in either list: the sources are not
-  // drawn, but a running sync is what keeps the documents being read again.
-  useSources(projectId)
+  // Both are read here, so each poll interval sees changes in either list. A running sync is
+  // what keeps the documents being read again; the sources also say if this is the sample.
+  const sources = useSources(projectId)
   const documents = useDocuments(projectId)
   const { send, error, turns, keys, conversation } = useSendMessage(threadId)
   const [selected, setSelected] = useState<Selection | null>(null)
@@ -218,6 +226,13 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
   // A member only once the project has answered: the copy for one must not flash for an admin.
   const isMember = project.data !== undefined && !project.data.can_manage
   const noneReady = documents.data && !documents.data.some(answers)
+  // The sample's first questions, until its first conversation.
+  const suggest = sources.data?.some(isSampleSource) === true && threads.data?.length === 0
+  const ask = (question: string) => {
+    // The suggestion goes away with the new turn.
+    questionBox.current?.focus()
+    void submit(question)
+  }
 
   const answer = (exchange: Exchange) => {
     if (exchange.state === 'unanswered') {
@@ -352,6 +367,7 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
                     documents={documents.data}
                     canManage={canManage}
                     isMember={isMember}
+                    onAsk={suggest ? ask : undefined}
                   />
                 )
               ) : (
