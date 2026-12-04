@@ -23,6 +23,7 @@ from pymongo.database import Database
 from app.container import Services
 from app.core.config import settings
 from app.core.files import CONTENT_TYPE_BY_EXT
+from app.core.hosted import documents_left_sync
 from app.ingest import state
 from app.ingest.extract import extract, text_hash
 from app.ingest.pipeline import upload_path
@@ -307,7 +308,9 @@ def run_sync(
     if source is None:
         return stats  # a stale or redelivered task
     project_id = source["project_id"]
-    project = db.projects.find_one({"_id": ObjectId(project_id)}, {"status": 1, "embedder_id": 1})
+    project = db.projects.find_one(
+        {"_id": ObjectId(project_id)}, {"status": 1, "embedder_id": 1, "user_id": 1}
+    )
     if project is None or project.get("status") == "deleting":
         return stats  # the project's deletion removes the source
     indexed_with = project.get("embedder_id")
@@ -355,8 +358,13 @@ def run_sync(
             {"project_id": project_id, "uri": item.uri},
             {"status": 1, "content_hash": 1, "source_id": 1},
         )
-        if existing is None and total >= settings.MAX_DOCUMENTS_PER_PROJECT:
-            stats.skipped_quota += 1  # new documents stop at the quota; known ones keep syncing
+        if existing is None and (
+            total >= settings.MAX_DOCUMENTS_PER_PROJECT
+            or (settings.HOSTED_MODE and documents_left_sync(db, project["user_id"]) == 0)
+        ):
+            # New documents stop at the project's quota, and on the hosted demo at its creator's
+            # allowance (counted afresh: other syncs may be adding too); known ones keep syncing.
+            stats.skipped_quota += 1
             continue
         if _unchanged(item, existing, source_id):
             stats.unchanged += 1

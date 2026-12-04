@@ -255,6 +255,56 @@ def test_quota_skips_new_but_resyncs_existing(sync_db, services, tmp_path, disco
     assert source(sync_db, source_id)["sync"]["status"] == "idle"
 
 
+def test_hosted_allowance_is_a_ceiling_across_sources_and_projects(
+    sync_db, services, tmp_path, discovered, monkeypatch
+):
+    monkeypatch.setattr(settings, "HOSTED_MODE", True)
+    monkeypatch.setattr(settings, "HOSTED_MAX_DOCUMENTS_PER_USER", 3)
+    elsewhere = ObjectId()  # the same person's project in an organization
+    sync_db.projects.insert_one({"_id": elsewhere, "user_id": "u", "org_id": "o", "name": "q"})
+    add_doc(sync_db, None, "upload:a.md", project_id=str(elsewhere))
+    first, second = make_source(sync_db), make_source(sync_db)  # both created at 1 used
+
+    discovered.result = Discovery(items("a", "b"), [])
+    one, _ = sync_once(sync_db, services, first, tmp_path)
+    discovered.result = Discovery(items("c", "d"), [])
+    two, enqueue = sync_once(sync_db, services, second, tmp_path)
+
+    assert sync_db.documents.count_documents({}) == 3
+    assert (one.queued, one.skipped_quota) == (2, 0)
+    assert (two.queued, two.skipped_quota) == (0, 2) and enqueue.calls == []
+    assert source(sync_db, second)["sync"]["status"] == "idle"
+    assert source(sync_db, second)["sync"]["error"] is None
+
+
+def test_hosted_allowance_still_resyncs_known_documents(
+    sync_db, services, tmp_path, discovered, monkeypatch
+):
+    monkeypatch.setattr(settings, "HOSTED_MODE", True)
+    monkeypatch.setattr(settings, "HOSTED_MAX_DOCUMENTS_PER_USER", 1)
+    source_id = make_source(sync_db)
+    known = add_doc(sync_db, source_id, "https://docs.example.com/a")
+    discovered.result = Discovery(items("a", "b"), [])
+
+    stats, _ = sync_once(sync_db, services, source_id, tmp_path)
+
+    assert (stats.queued, stats.skipped_quota) == (1, 1)
+    assert sync_db.documents.find_one({"_id": ObjectId(known)})["version"] == 2
+    assert set(docs_of(sync_db, source_id)) == {"https://docs.example.com/a"}
+
+
+def test_no_hosted_allowance_without_hosted_mode(
+    sync_db, services, tmp_path, discovered, monkeypatch
+):
+    monkeypatch.setattr(settings, "HOSTED_MAX_DOCUMENTS_PER_USER", 1)
+    source_id = make_source(sync_db)
+    discovered.result = Discovery(items("a", "b"), [])
+
+    stats, _ = sync_once(sync_db, services, source_id, tmp_path)
+
+    assert (stats.queued, stats.skipped_quota) == (2, 0)
+
+
 def test_quota_counts_documents_of_other_sources_and_uploads(
     sync_db, services, tmp_path, discovered, monkeypatch
 ):

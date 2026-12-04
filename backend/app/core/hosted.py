@@ -7,7 +7,8 @@ limiter, a Redis outage lets questions through (logged).
 
 A person may also create HOSTED_MAX_PROJECTS_PER_USER projects and hold
 HOSTED_MAX_DOCUMENTS_PER_USER documents, counted over the projects they created in every workspace.
-All of it is off unless HOSTED_MODE is set.
+Uploads and new sources are checked by the API; source syncs stop adding new documents once the
+project creator's allowance is used. All of it is off unless HOSTED_MODE is set.
 """
 
 import logging
@@ -15,6 +16,7 @@ import math
 from datetime import UTC, datetime, time, timedelta
 
 from fastapi import Depends, HTTPException
+from pymongo.database import Database
 from redis.asyncio import Redis
 from redis.exceptions import RedisError
 
@@ -72,9 +74,21 @@ async def hosted_question_cap(
         await count_question(redis, user_id, datetime.now(UTC))
 
 
+def _own_projects(user_id: str) -> dict:
+    """The projects a person created, in any workspace, that aren't being deleted."""
+    return {"user_id": user_id, "status": {"$ne": "deleting"}}
+
+
+def _live_documents(project_ids: list[str]) -> dict:
+    return {"project_id": {"$in": project_ids}, "status": {"$ne": "deleting"}}
+
+
+def _left(used: int) -> int:
+    return max(0, settings.HOSTED_MAX_DOCUMENTS_PER_USER - used)
+
+
 async def _own_project_ids(db, user_id: str) -> list[str]:
-    cursor = db.projects.find({"user_id": user_id, "status": {"$ne": "deleting"}}, {"_id": 1})
-    return [str(row["_id"]) async for row in cursor]
+    return [str(row["_id"]) async for row in db.projects.find(_own_projects(user_id), {"_id": 1})]
 
 
 async def check_project_allowance(db, user_id: str) -> None:
@@ -90,10 +104,13 @@ async def documents_left(db, user_id: str) -> int:
     """How many more documents the user may add: HOSTED_MAX_DOCUMENTS_PER_USER minus the documents
     in the projects they created (any workspace), not counting anything being deleted."""
     project_ids = await _own_project_ids(db, user_id)
-    used = await db.documents.count_documents(
-        {"project_id": {"$in": project_ids}, "status": {"$ne": "deleting"}}
-    )
-    return max(0, settings.HOSTED_MAX_DOCUMENTS_PER_USER - used)
+    return _left(await db.documents.count_documents(_live_documents(project_ids)))
+
+
+def documents_left_sync(db: Database, user_id: str) -> int:
+    """`documents_left` for the sync driver (the source sync worker)."""
+    project_ids = [str(row["_id"]) for row in db.projects.find(_own_projects(user_id), {"_id": 1})]
+    return _left(db.documents.count_documents(_live_documents(project_ids)))
 
 
 async def require_documents_left(db, user_id: str) -> int:
