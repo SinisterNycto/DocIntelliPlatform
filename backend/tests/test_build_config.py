@@ -315,8 +315,8 @@ def test_caddy_serves_the_site_address_and_caps_bodies():
     lines = caddy_lines()
 
     assert "{$SITE_ADDRESS} {" in lines
-    assert "max_size {$MAX_UPLOAD_MB}MB" in lines
-    assert lines[lines.index("max_size {$MAX_UPLOAD_MB}MB") - 1] == "request_body {"
+    assert "max_size {$MAX_UPLOAD_MB}MiB" in lines
+    assert lines[lines.index("max_size {$MAX_UPLOAD_MB}MiB") - 1] == "request_body {"
 
 
 def test_caddy_streams_server_sent_events():
