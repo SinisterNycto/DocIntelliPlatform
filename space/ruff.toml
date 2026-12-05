@@ -1,0 +1,6 @@
+extend = "../backend/ruff.toml"
+
+[lint.per-file-ignores]
+# The Space's only writable disk is local and temporary by design (see SPACE_DEFAULTS).
+"app.py" = ["S108"]
+"tests/**" = ["S101", "S104", "S108", "S603"]
