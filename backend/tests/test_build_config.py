@@ -144,3 +144,28 @@ def test_empty_or_failed_export_keeps_the_earlier_file(tmp_path, docker, ok):
     assert (result.returncode == 0) is ok, result.stdout + result.stderr
     assert "nothing was written" in result.stdout + result.stderr
     assert candidate(tmp_path).read_text() == '{"id": 1}\n'
+
+
+def licence_gate_args() -> list[str]:
+    """The arguments of the pip-licenses call in the licence gate script."""
+    script = (BACKEND_DIR / "scripts" / "check_licenses.sh").read_text().replace("\\\n", " ")
+    calls = [line.split() for line in script.splitlines() if line.startswith("pip-licenses")]
+    assert len(calls) == 1
+    return calls[0]
+
+
+def test_licence_gate_exempts_only_scipy():
+    args = licence_gate_args()
+    ignored = []
+    for i, arg in enumerate(args):
+        if arg.startswith(("--ignore-packages", "-i")):
+            ignored += arg.split("=", 1)[1:]
+            # The option takes several values: everything up to the next option or redirect.
+            for value in args[i + 1 :]:
+                if value.startswith(("-", ">")):
+                    break
+                ignored.append(value)
+
+    assert ignored == ["scipy"]
+    assert '--fail-on="GPL;Affero"' in args
+    assert "--partial-match" in args
