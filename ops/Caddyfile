@@ -1,0 +1,16 @@
+# The API's front door (docker-compose.prod.yml). Caddy gets and renews the TLS certificate for
+# SITE_ADDRESS on its own (Let's Encrypt; its internal CA for `localhost`), and redirects HTTP.
+{$SITE_ADDRESS} {
+	# The API refuses larger uploads itself; this stops them before they reach it.
+	request_body {
+		max_size {$MAX_UPLOAD_MB}MB
+	}
+
+	# No `encode`: compression would hold streamed answers until a buffer fills.
+	reverse_proxy api:8000 {
+		# Pass server-sent events (streamed answers) on at once.
+		flush_interval -1
+	}
+
+	header -Server
+}

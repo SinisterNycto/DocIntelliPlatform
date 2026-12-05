@@ -1,0 +1,134 @@
+# Production stack for one Docker host (docs/deploy.md): `make prod-up` after copying
+# .env.prod.example to .env.prod and filling it in. Caddy is the only service with published
+# ports: it gets a TLS certificate for SITE_ADDRESS and proxies everything to the API. The frontend
+# is hosted elsewhere (Vercel) and calls this API.
+#
+# .env.prod is read twice: by `--env-file` for the ${...} values below (the Makefile passes it),
+# and as the api, worker and beat environment (env_file, named by its PROD_ENV_FILE line), so each
+# setting is written once.
+# The bundled MongoDB (with mongot, for full-text search) runs under the `bundled-db` profile;
+# with MongoDB Atlas instead, point MONGODB_URI at it and drop the profile (COMPOSE_PROFILES).
+name: docintelli-prod
+
+x-logging: &logging
+  # Keep container logs from filling a small VM's disk.
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
+x-backend: &backend
+  build:
+    context: ./backend
+    dockerfile: Dockerfile
+  image: docintelli-backend:prod
+  env_file:
+    - ${PROD_ENV_FILE:-.env.prod}
+  environment:
+    REDIS_URL: redis://redis:6379/0
+    MONGOT_ENABLED: ${MONGOT_ENABLED:-true}
+    # Dense + BM25 hybrid retrieval (eval/results/lab/step3-hybrid.json); needs mongot.
+    RETRIEVAL_MODE: ${RETRIEVAL_MODE:-hybrid}
+    UPLOAD_DIR: /data/uploads
+  logging: *logging
+  restart: unless-stopped
+
+services:
+  caddy:
+    # Apache-2.0. Certificates and Caddy's state live in the caddy_data volume.
+    image: caddy:2.11.9-alpine
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:?set SITE_ADDRESS in .env.prod}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-25}
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    # Not on the API's health: while the API loads its models, Caddy answers 502 and the
+    # frontend shows its "waking up" state.
+    depends_on:
+      - api
+    logging: *logging
+    restart: unless-stopped
+
+  api:
+    <<: *backend
+    # One process: each loads the embedder and the reranker, and memory is the scarce resource.
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000
+    volumes:
+      - uploads:/data/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8000/api/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      # Start-up loads the models and waits for mongot.
+      start_period: 180s
+    depends_on:
+      mongodb:
+        condition: service_healthy
+        required: false
+      redis:
+        condition: service_started
+
+  worker:
+    <<: *backend
+    # Each parse can peak at 2-3 GB (docling on a large PDF): one process by default on a small
+    # VM; processes are recycled so the models' memory is returned.
+    command: >-
+      celery -A app.tasks worker -Q ingest,maintenance --loglevel=info
+      --concurrency=${WORKER_CONCURRENCY:-1} --max-tasks-per-child=10
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      mongodb:
+        condition: service_healthy
+        required: false
+      redis:
+        condition: service_started
+
+  beat:
+    <<: *backend
+    # Schedules the reconciler and source re-syncs; the worker runs them.
+    command: celery -A app.tasks beat --loglevel=info --schedule /tmp/celerybeat-schedule
+    depends_on:
+      - redis
+
+  redis:
+    # Celery's broker and the rate limits and daily question caps; persisted so a restart
+    # doesn't reset the caps. Reachable only on the compose network.
+    image: redis:7-alpine
+    volumes:
+      - redis_data:/data
+    logging: *logging
+    restart: unless-stopped
+
+  mongodb:
+    # MongoDB with mongot, for $search full-text (docs/spikes/2026-11-22-phase-3.md §2).
+    # Reachable only on the compose network.
+    image: mongodb/mongodb-atlas-local:8.2
+    profiles: [bundled-db]
+    volumes:
+      - mongodb_data:/data/db
+      - mongodb_config:/data/configdb
+      - mongot_data:/data/mongot
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/runner", "healthcheck"]
+      interval: 5s
+      timeout: 30s
+      retries: 30
+      start_period: 10s
+    logging: *logging
+    restart: unless-stopped
+
+volumes:
+  caddy_data:
+  caddy_config:
+  uploads:
+  redis_data:
+  mongodb_data:
+  mongodb_config:
+  mongot_data:

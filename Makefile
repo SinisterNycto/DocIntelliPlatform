@@ -18,7 +18,21 @@ PY := $(VENV)/bin/python
 COMPOSE := BACKEND_PORT=8001 docker compose -p docintelli-eval -f docker-compose.yml -f docker-compose.eval.yml
 WITH_ENV := set -a; . ../backend/.env; set +a;
 
-.PHONY: observe observe-down openapi feedback-export lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
+.PHONY: prod-up prod-down prod-config observe observe-down openapi feedback-export lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
+
+# Production stack on one Docker host (docker-compose.prod.yml, docs/deploy.md): copy
+# .env.prod.example to .env.prod and fill it in first. prod-down keeps the data volumes.
+# prod-config only validates (the full config would print the secrets).
+PROD_COMPOSE := docker compose -f docker-compose.prod.yml --env-file .env.prod
+
+prod-up:
+	$(PROD_COMPOSE) up -d --build
+
+prod-down:
+	$(PROD_COMPOSE) down
+
+prod-config:
+	$(PROD_COMPOSE) config --quiet && echo "docker-compose.prod.yml with .env.prod is valid"
 
 # Traces and metrics (docs: README, "Observability"): the dev stack with telemetry on, plus Jaeger
 # (http://localhost:16686) and Prometheus (http://localhost:9090), both bound to this machine only.

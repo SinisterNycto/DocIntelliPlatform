@@ -30,3 +30,6 @@ eval/candidates/
 node_modules/
 dist/
 .DS_Store
+
+# Production settings (copied from .env.prod.example): real secrets
+.env.prod
