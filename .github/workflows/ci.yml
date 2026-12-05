@@ -68,8 +68,10 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build the backend image (linux/amd64, not pushed)
         run: docker build -t docintelli-backend:ci backend
-      - name: The app imports inside the image
-        run: docker run --rm docintelli-backend:ci python -c "import app.main"
+      - name: The API and the worker import inside the image
+        run: >-
+          docker run --rm docintelli-backend:ci python -c
+          "import app.main; import app.tasks; app.tasks.celery_app.loader.import_default_modules()"
 
   frontend:
     runs-on: ubuntu-latest

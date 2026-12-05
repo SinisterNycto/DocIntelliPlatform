@@ -21,6 +21,9 @@ celery_app.conf.update(
     task_acks_late=True,
     task_reject_on_worker_lost=True,
     worker_prefetch_multiplier=1,
+    # Each pool child loads torch and the embedder in worker_process_init (about 5 s); billiard
+    # kills a child that has not reported UP within this many seconds (default 4).
+    worker_proc_alive_timeout=120,
     task_time_limit=settings.INGEST_TIME_LIMIT_S,
     task_soft_time_limit=settings.INGEST_TIME_LIMIT_S - 60,
     # Redis redelivers an unacked task after visibility_timeout (default 1 h); it must outlast

@@ -6,7 +6,7 @@ testcontainers[mongodb,redis]
 ruff
 pip-audit
 pip-licenses
-uv  # regenerates requirements.lock
+uv==0.13.13  # regenerates requirements.lock; CI compares its output byte for byte, so keep this pin
 # eval/ only
 google-genai
 reportlab

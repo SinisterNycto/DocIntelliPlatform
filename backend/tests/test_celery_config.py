@@ -47,3 +47,9 @@ def test_source_tasks_route_to_their_queues():
     assert router.route({}, sources.sync_source.name)["queue"].name == "ingest"
     for task in (sources.sync_due_sources, sources.delete_source_documents):
         assert router.route({}, task.name)["queue"].name == "maintenance"
+
+
+def test_pool_children_get_time_to_load_models_at_start_up():
+    # Each child loads torch and the embedder in worker_process_init (about 5 s); billiard's
+    # default 4 s wait for the child's UP message would SIGKILL it mid-load.
+    assert celery_app.conf.worker_proc_alive_timeout == 120

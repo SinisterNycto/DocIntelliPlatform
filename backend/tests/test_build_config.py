@@ -56,6 +56,27 @@ def test_model_downloads_are_retried():
     assert all("for attempt in" in run for run in downloads)
 
 
+def test_hub_is_offline_once_the_models_are_baked_in():
+    instructions = dockerfile_instructions()
+    offline = instructions.index("ENV HF_HUB_OFFLINE=1")
+    downloads = [
+        i for i, line in enumerate(instructions) if line.startswith("RUN") and "download" in line
+    ]
+
+    assert downloads
+    assert offline > max(downloads)
+
+
+def test_ci_image_smoke_test_imports_the_api_and_the_worker():
+    workflow = yaml.safe_load((BACKEND_DIR.parent / ".github" / "workflows" / "ci.yml").read_text())
+    runs = [step.get("run", "") for job in workflow["jobs"].values() for step in job["steps"]]
+    smoke = [run for run in runs if run.startswith("docker run")]
+
+    assert len(smoke) == 1
+    assert "import app.main" in smoke[0]
+    assert "import app.tasks" in smoke[0]
+
+
 def test_image_installs_the_lock():
     installs = [line for line in dockerfile_lines() if "pip install" in line]
 

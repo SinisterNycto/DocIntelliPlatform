@@ -33,6 +33,9 @@ RUN for attempt in 1 2 3 4 5; do \
       [ "$attempt" = 5 ] && exit 1; sleep 5; \
     done \
     && chown -R app:app /opt/hf
+# Every model is baked in above, so start-up never contacts the Hub. An EMBEDDER_MODEL other than the
+# default is not in the image: run it with HF_HUB_OFFLINE=0 so it can be downloaded.
+ENV HF_HUB_OFFLINE=1
 # Upload volume mount point; a named volume inherits this ownership.
 RUN mkdir -p /data/uploads && chown app:app /data/uploads
 COPY --chown=app:app . .
