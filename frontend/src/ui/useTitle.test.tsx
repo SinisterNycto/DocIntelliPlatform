@@ -39,6 +39,7 @@ describe('document titles', () => {
     await waitFor(() => expect(document.title).toBe('Ask your docs, see the source · DocIntelli'))
     await router.navigate('/nope')
     await screen.findByRole('heading', { name: 'Page not found' })
-    expect(document.title).toBe('Page not found · DocIntelli')
+    // The title effect runs after the heading renders, so wait for it too.
+    await waitFor(() => expect(document.title).toBe('Page not found · DocIntelli'))
   })
 })
