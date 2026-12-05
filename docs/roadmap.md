@@ -117,7 +117,7 @@ After phase 5, so the UI is built against stable contracts.
 - A busy or out-of-quota LLM gets its own plain error
 - `GET /api/health`, models loaded at start-up, and a frontend that waits for a sleeping backend ("waking up", then "offline")
 - Production compose with Caddy (TLS, request-body limit) and MongoDB with search bundled, so Atlas M0 is needed only for the Hugging Face fallback; pinned base image, dependency lock, an x86 image build in CI next to the local ARM build
-- Deploy guide (`docs/deploy.md`) and the README rewrite: architecture diagram, eval table, demo GIF, "run it privately with one command"
+- Deploy guide (`docs/deploy.md`) and the README rewrite: architecture diagram, eval table, "run it privately with one command" (the demo GIF was dropped by the user)
 
 #### 8b — Deploy and merge (later, when a host exists)
 - Deploy, as described in `docs/deploy.md`:

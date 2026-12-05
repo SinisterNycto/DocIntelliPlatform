@@ -59,7 +59,7 @@ flowchart LR
 | Part | What it does |
 |---|---|
 | **API** (FastAPI) | Auth, workspaces and roles, rate limits, the query pipeline and its answer stream, access tokens, the audit log and the MCP server. The MiniLM embedder and the `ms-marco-MiniLM-L-6-v2` cross-encoder run in this process. |
-| **Worker** (Celery, with beat) | Fetching, parsing, chunking and embedding; deletes; scheduled source syncs every 15 minutes and an hourly reconciler. |
+| **Worker** (Celery, with beat) | Fetching, parsing, chunking and embedding; deletes; daily or weekly source syncs (beat checks every 15 minutes for sources that are due) and an hourly reconciler. |
 | **MongoDB** (with mongot) | System of record: projects, documents, chunk text, threads, messages, traces, tokens, audit log. BM25 full-text search for the lexical half of hybrid retrieval. |
 | **Pinecone** | Dense vector search, one namespace per project. Holds vectors and opaque IDs only. |
 | **Redis** | Celery broker and rate-limit counters. |
@@ -155,16 +155,25 @@ To host it for other people (the public demo setup, with daily question caps and
 
 ## Development
 
+Each block starts from the repository root. Local development installs `requirements.txt` and `requirements-dev.txt`; `requirements.lock` pins the Linux image and CI (its CPU-only torch builds have no macOS wheels), so it does not install on a Mac.
+
 ```sh
 # backend (Python 3.13; the tests start MongoDB and Redis with testcontainers, so Docker must be running)
-cd backend && python3.13 -m venv .venv && .venv/bin/pip install -r requirements.lock -r requirements-dev.txt
+cd backend
+python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt
 .venv/bin/pytest -q && .venv/bin/ruff check .
+```
 
+```sh
 # frontend
-cd frontend && npm ci && npm test && npm run lint
+cd frontend
+npm ci && npm test && npm run lint
+```
 
-# eval harness tests (against a fake API)
-cd eval && ../backend/.venv/bin/pytest -q
+```sh
+# eval harness tests (against a fake API; uses the backend's virtualenv)
+cd eval
+../backend/.venv/bin/pytest -q
 ```
 
 Pinecone, LLMs and the embedding models are faked in tests. Running the eval itself against a stack: [`eval/README.md`](eval/README.md).

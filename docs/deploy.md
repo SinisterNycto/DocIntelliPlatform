@@ -11,7 +11,7 @@ To run DocIntelli privately on your own machine instead, use the main `docker-co
 | Frontend | Vercel, at a `*.vercel.app` address | Static build of `frontend/` |
 | API, worker, beat, Redis, MongoDB with search, Caddy | One Docker host: an Oracle Always Free ARM VM (first choice) | `docker-compose.prod.yml`; Caddy gets the TLS certificate |
 | Vectors (opaque IDs only) | Pinecone serverless, free tier | Index `{PINECONE_INDEX_PREFIX}-{embedder}`, created on first upsert |
-| LLM | Gemma 4 (`gemma-4-26b-a4b-it`) on the free Gemini API | About 14.4K requests a day and 30 a minute; the daily caps are sized for it |
+| LLM | Gemma 4 (`gemma-4-26b-a4b-it`) on the free Gemini API | About 14.4K requests a day, 30 a minute and 16K tokens a minute; the daily caps are sized for it, and the token limit is the real ceiling (see the deploy notes) |
 | Sign-in | Clerk, a development instance | Its "Development mode" banner shows on the site; accepted |
 | Fallback backend host | A Hugging Face Space through v1's Gradio route | Described below, not built |
 
@@ -50,7 +50,7 @@ cp .env.prod.example .env.prod
 | `CLERK_SECRET_KEY` | Optional: needed only to create organization access tokens |
 | `MCP_ALLOWED_HOSTS` | Set it to `SITE_ADDRESS` (see the deploy notes) |
 
-The example already sets `ENV=production`, `HOSTED_MODE=true` with the default caps, `LLM_PROVIDER=gemini` with `LLM_MODEL=gemma-4-26b-a4b-it`, the bundled MongoDB (`COMPOSE_PROFILES=bundled-db`, `MONGODB_URI=mongodb://mongodb:27017/?directConnection=true`), `MONGOT_ENABLED=true`, `RETRIEVAL_MODE=hybrid` and `WORKER_CONCURRENCY=1`. `MAX_UPLOAD_MB` (25) is the largest upload in MiB: Caddy refuses bigger request bodies, and the API checks it too.
+The example already sets `ENV=production`, `HOSTED_MODE=true` with the default caps, `LLM_PROVIDER=gemini` with `LLM_MODEL=gemma-4-26b-a4b-it`, the bundled MongoDB (`COMPOSE_PROFILES=bundled-db`, `MONGODB_URI=mongodb://mongodb:27017/?directConnection=true`), `MONGOT_ENABLED=true`, `RETRIEVAL_MODE=hybrid` and `WORKER_CONCURRENCY=1`. `MAX_UPLOAD_MB` (25) is the largest PDF upload in MiB (Markdown and text files have their own 5 MiB cap, `MAX_TEXT_UPLOAD_MB`): Caddy refuses bigger request bodies, and the API checks it too. Caddy measures the whole request body, so a PDF right at the cap can still be refused there: the multipart framing adds a few hundred bytes.
 
 `ENV=production` refuses to start without the Clerk issuer, authorized parties, webhook secret and CORS origins. The API also loads its models before it answers (`WARM_UP_MODELS`, on by default), which needs `PINECONE_API_KEY` set: without it, start-up fails. Set `WARM_UP_MODELS=false` only for a stack with no Pinecone key, and expect the first question after a restart to be slow.
 
@@ -91,6 +91,7 @@ If no Oracle VM becomes available, the accepted fallback is a Hugging Face Space
   - `VITE_API_URL`: the backend's address, e.g. `https://<SITE_ADDRESS>`, without a trailing slash. A production build without it fails on purpose, instead of sending sign-in tokens to the page's own origin.
   - `VITE_CLERK_PUBLISHABLE_KEY`: the Clerk development instance's publishable key.
 - After the first deploy, put the `*.vercel.app` origin into `CLERK_AUTHORIZED_PARTIES` and `CORS_ORIGINS` on the backend and restart it.
+- An origin missing from `CORS_ORIGINS` (a Vercel preview URL, say) fails the health check on CORS, so the app shows "Waking up…" and then "offline" although the backend is up: check `CORS_ORIGINS` first.
 - The frontend asks the API whether it is the hosted site (`hosted_mode` on `GET /api/workspace`), so the same build works against a private backend too: the hosted notice shows only when the API says so.
 
 ## 4. Deploy notes
@@ -98,8 +99,9 @@ If no Oracle VM becomes available, the accepted fallback is a Hugging Face Space
 - **`MCP_ALLOWED_HOSTS`.** Left empty in production, the MCP server at `/mcp` refuses every request (421) and the API logs a warning at start-up. Set it to the public host name (`SITE_ADDRESS`, or the Space's host on the fallback).
 - **The fetcher ignores proxy and CA environment variables.** It is built with `trust_env=False`, so `HTTP_PROXY`/`HTTPS_PROXY`, `SSL_CERT_FILE` and `SSL_CERT_DIR` have no effect (reading them would let a proxy bypass the address pinning, D35). A host behind a TLS-inspecting proxy with a private CA cannot fetch HTTPS sources; there is no setting for an extra CA file yet (`security.md`, known gaps).
 - **Clerk stays a development instance.** Its "Development mode" banner shows on the hosted site; accepted.
+- **Gemini's free-tier throughput.** The ceiling is Gemma 4's 16K tokens a minute, not its 30 requests a minute: an answer sends the retrieved passages and the history, so the whole site manages roughly 5–7 answers a minute. Past that, visitors get "The language model is busy right now" at once (the chat path does not retry).
 - **Gemini's free tier.** Google's terms for the unpaid API let it use what it receives to improve its products. The hosted notice tells visitors that passages are sent to Gemini and points them to running DocIntelli themselves.
-- **Hugging Face Hub at start-up.** The models are baked into the image, but `HF_HUB_OFFLINE` is not set, so start-up still contacts the Hub (the log says it is sending unauthenticated requests). Setting `HF_HUB_OFFLINE=1` in `.env.prod` should remove that dependency; it has not been tested.
+- **Hugging Face Hub at start-up.** The models are baked into the image and the image sets `HF_HUB_OFFLINE=1`, so start-up never contacts the Hub. A different `EMBEDDER_MODEL` is not in the image: set `HF_HUB_OFFLINE=0` in `.env.prod` so it can be downloaded (and plan for a new project, since the embedder changes).
 - **HTTP/3.** Caddy advertises HTTP/3, but the compose file publishes only TCP 443, so browsers stay on HTTP/2. Harmless.
 
 ## 5. After deploying
