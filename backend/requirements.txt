@@ -1,3 +1,7 @@
+# The human-edited input. The image installs requirements.lock, generated from this file with the
+# command in the lock's header (uv, from requirements-dev.txt); it reuses the lock's pins, so add
+# --upgrade-package <name> (or --upgrade) to move a version. The linux amd64 and arm64 resolutions
+# match (check with --python-platform aarch64-manylinux_2_28 after a change).
 --extra-index-url https://download.pytorch.org/whl/cpu
 fastapi>=0.120
 uvicorn>=0.38

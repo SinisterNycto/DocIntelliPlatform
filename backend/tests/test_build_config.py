@@ -1,5 +1,6 @@
 """The image's build context and the `make feedback-export` guard rails."""
 
+import re
 import subprocess
 from datetime import date
 from pathlib import Path
@@ -17,6 +18,68 @@ def test_secrets_and_local_files_stay_out_of_the_image():
     for pattern in (".env", ".env.*", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache"):
         assert f"**/{pattern}" in rules
     assert rules.index("!.env.example") > rules.index("**/.env.*")
+    assert "data/" in rules
+
+
+def dockerfile_lines() -> list[str]:
+    return [line.strip() for line in (BACKEND_DIR / "Dockerfile").read_text().splitlines()]
+
+
+def test_base_image_names_a_patch_version():
+    base = next(line for line in dockerfile_lines() if line.startswith("FROM "))
+
+    assert re.fullmatch(r"FROM python:3\.13\.\d+-slim", base)
+
+
+def test_xet_downloads_are_off_before_any_model_download():
+    lines = dockerfile_lines()
+    xet = lines.index("ENV HF_HUB_DISABLE_XET=1")
+    downloads = [
+        i for i, line in enumerate(lines) if "download" in line and not line.startswith("#")
+    ]
+
+    assert downloads
+    assert xet < min(downloads)
+
+
+def dockerfile_instructions() -> list[str]:
+    """The Dockerfile's instructions, with backslash-continued lines joined."""
+    joined = (BACKEND_DIR / "Dockerfile").read_text().replace("\\\n", " ")
+    return [line.strip() for line in joined.splitlines() if line.strip()]
+
+
+def test_model_downloads_are_retried():
+    downloads = [i for i in dockerfile_instructions() if i.startswith("RUN") and "download" in i]
+
+    assert downloads
+    assert all("for attempt in" in run for run in downloads)
+
+
+def test_image_installs_the_lock():
+    installs = [line for line in dockerfile_lines() if "pip install" in line]
+
+    assert installs
+    assert all("-r requirements.lock" in line for line in installs)
+    assert "COPY requirements.lock ." in dockerfile_lines()
+
+
+def test_lock_pins_every_package():
+    lines = (BACKEND_DIR / "requirements.lock").read_text().splitlines()
+    requirements = [
+        line.split("#")[0].strip()
+        for line in lines
+        if line.strip() and not line.lstrip().startswith(("#", "--"))
+    ]
+
+    options = [line for line in lines if line.startswith("-")]
+
+    assert requirements
+    assert all(re.fullmatch(r"[A-Za-z0-9._-]+(\[[a-z0-9,_-]+\])?==\S+", r) for r in requirements)
+    # Only PyPI and the CPU-only torch index (D15); no other index, link or editable install.
+    assert options == [
+        "--index-url https://pypi.org/simple",
+        "--extra-index-url https://download.pytorch.org/whl/cpu",
+    ]
 
 
 def export(tmp_path, *args, docker="echo '{\"id\": 1}'"):

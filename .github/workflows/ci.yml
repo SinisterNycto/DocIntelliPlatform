@@ -24,15 +24,20 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: |
-            backend/requirements.txt
+            backend/requirements.lock
             backend/requirements-dev.txt
-      - name: Install dependencies
-        run: pip install -r requirements-dev.txt
+      - name: Install dependencies (the image's locked versions plus dev tools)
+        run: pip install -r requirements.lock -r requirements-dev.txt
+      - name: Lock matches requirements.txt
+        run: |
+          uv pip compile requirements.txt --python-version 3.13 --python-platform x86_64-manylinux_2_28 \
+            --index-strategy unsafe-best-match --emit-index-url -q -o requirements.lock
+          git diff --exit-code requirements.lock
       - name: Cache docling models
         uses: actions/cache@v4
         with:
           path: ~/docling-models
-          key: docling-models-${{ hashFiles('backend/requirements.txt') }}
+          key: docling-models-${{ hashFiles('backend/requirements.lock') }}
       - name: Download docling models (layout + tables) for -m docling tests
         run: docling-tools models download layout tableformer -o ~/docling-models
       - name: Lint
@@ -50,10 +55,21 @@ jobs:
       - name: Eval harness tests
         working-directory: eval
         run: pytest -q
-      - name: Dependency audit
-        run: pip-audit -r requirements.txt --progress-spinner off
+      - name: Dependency audit (the lock; +cpu dropped so torch is looked up on PyPI)
+        run: |
+          sed 's/+cpu//' requirements.lock > "$RUNNER_TEMP/audit.txt"
+          pip-audit -r "$RUNNER_TEMP/audit.txt" --no-deps --disable-pip --progress-spinner off
       - name: License check (no GPL/AGPL)
         run: scripts/check_licenses.sh
+
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the backend image (linux/amd64, not pushed)
+        run: docker build -t docintelli-backend:ci backend
+      - name: The app imports inside the image
+        run: docker run --rm docintelli-backend:ci python -c "import app.main"
 
   frontend:
     runs-on: ubuntu-latest
