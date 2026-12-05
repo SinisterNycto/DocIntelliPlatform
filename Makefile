@@ -18,7 +18,16 @@ PY := $(VENV)/bin/python
 COMPOSE := BACKEND_PORT=8001 docker compose -p docintelli-eval -f docker-compose.yml -f docker-compose.eval.yml
 WITH_ENV := set -a; . ../backend/.env; set +a;
 
-.PHONY: prod-up prod-down prod-config observe observe-down openapi feedback-export lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
+.PHONY: space-lock space-stage space-push prod-up prod-down prod-config observe observe-down openapi feedback-export lab eval eval-up eval-down eval-fetch eval-setup eval-run eval-judge eval-report eval-spotcheck eval-agreement eval-teardown privacy-check
+
+# Hugging Face Space (docs/deploy.md, section 2). space-lock re-resolves the Space's Python 3.12
+# lock, seeded from the image's lock so shared packages keep their pins (uv from requirements-dev).
+UV := backend/.venv/bin/uv
+SPACE_LOCK := $(UV) pip compile requirements.in --python-version 3.12 --python-platform x86_64-manylinux_2_28 --index-strategy unsafe-best-match --emit-index-url -q -o requirements.txt
+
+space-lock:
+	test -f space/requirements.txt || cp backend/requirements.lock space/requirements.txt
+	cd space && ../$(SPACE_LOCK)
 
 # Production stack on one Docker host (docker-compose.prod.yml, docs/deploy.md): copy
 # .env.prod.example to .env.prod and fill it in first. prod-down keeps the data volumes.

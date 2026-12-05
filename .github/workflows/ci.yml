@@ -33,6 +33,15 @@ jobs:
           uv pip compile requirements.txt --python-version 3.13 --python-platform x86_64-manylinux_2_28 \
             --index-strategy unsafe-best-match --emit-index-url -q -o requirements.lock
           git diff --exit-code requirements.lock
+      - name: The Hugging Face Space's lock (Python 3.12) matches too
+        working-directory: space
+        run: |
+          uv pip compile requirements.in --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
+            --index-strategy unsafe-best-match --emit-index-url -q -o requirements.txt
+          git diff --exit-code requirements.txt
+      - name: Space launcher tests and lint
+        working-directory: space
+        run: ruff check . && ruff format --check . && pytest -q tests
       - name: Cache docling models
         uses: actions/cache@v4
         with:
