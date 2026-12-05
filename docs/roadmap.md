@@ -109,13 +109,21 @@ After phase 5, so the UI is built against stable contracts.
 - OpenTelemetry traces and metrics; audit log of admin actions
 - Stretch: per-document access control enforced as a Pinecone metadata filter
 
-### Phase 8 — Ship
-- Deploy:
-  - API, worker, Redis and Caddy (TLS) on one small VPS
-  - MongoDB Atlas M0 (search included) for the demo
+### Phase 8 — Ship *(split by the user on 2026-12-05: 8a gets everything ready without the deploy and the merge; 8b does those later. Plan `docs/superpowers/plans/2026-12-05-phase-8-ship.md`, design `docs/superpowers/specs/2026-12-05-phase-8-ship-design.md`)*
+
+#### 8a — Ready to ship (no deploy, no merge)
+- The hosted site is the whole app (D36): `HOSTED_MODE` turns on daily question caps, per-person project and document limits, and a notice of where documents go; it is off by default, so the self-run setup is unchanged
+- A "Try it with sample docs" button (the HTTPX docs as a Git source in the visitor's own workspace) replaces the seeded read-only demo workspace
+- A busy or out-of-quota LLM gets its own plain error
+- `GET /api/health`, models loaded at start-up, and a frontend that waits for a sleeping backend ("waking up", then "offline")
+- Production compose with Caddy (TLS, request-body limit) and MongoDB with search bundled, so Atlas M0 is needed only for the Hugging Face fallback; pinned base image, dependency lock, an x86 image build in CI next to the local ARM build
+- Deploy guide (`docs/deploy.md`) and the README rewrite: architecture diagram, eval table, demo GIF, "run it privately with one command"
+
+#### 8b — Deploy and merge (later, when a host exists)
+- Deploy, as described in `docs/deploy.md`:
+  - API, worker, beat, Redis, MongoDB with search and Caddy on an Oracle Always Free ARM VM (waiting on capacity); a Hugging Face Space through v1's Gradio route is the accepted fallback
   - Pinecone serverless free tier
-  - Gemini as the demo LLM
-  - frontend on Vercel
-- Seeded read-only demo workspace so recruiters can try it in 30 seconds
-- README rewrite: architecture diagram, eval table, demo GIF, "run it privately with one command"
+  - Gemma 4 on the free Gemini API as the hosted LLM
+  - frontend on Vercel (`*.vercel.app`); Clerk stays a development instance
+- After the first push: confirm the x86 image build in CI; after the deploy: see a real Clerk `user.deleted` event arrive
 - Merge `revamp` into main; clean up the old "bypass" commit messages on main (needs a force push — your call then)

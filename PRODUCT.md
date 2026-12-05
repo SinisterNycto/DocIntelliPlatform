@@ -33,7 +33,7 @@ Document text stays on infrastructure the user controls (MongoDB holds text, Pin
 - Citations are **passage-level** (`[n]` maps to a chunk). Any sentence marked inside a passage is chosen by the frontend as the closest match and must be labelled that way.
 - No per-project counts and no single-document retry in the API.
 - React, TypeScript, Vite, Tailwind, React Query, Clerk. New dependencies must be MIT, BSD or Apache compatible.
-- Deployment (phase 8): static frontend on Vercel.
+- Deployment (phase 8, `docs/deploy.md`): static frontend on Vercel at a `*.vercel.app` address; the API stack on one free VM (Hugging Face Space as the fallback). Nothing paid; Clerk stays a development instance, so its "Development mode" banner shows. The hosted site is the whole app with `HOSTED_MODE` on: daily question caps, per-person project and document limits, and a notice where documents are added that they are stored on the demo server and sent to Gemini (D36).
 
 ## Brand Commitments
 
