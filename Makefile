@@ -29,6 +29,18 @@ space-lock:
 	test -f space/requirements.txt || cp backend/requirements.lock space/requirements.txt
 	cd space && ../$(SPACE_LOCK)
 
+# space-push stages a fresh temporary folder and uploads it to the Space; the upload replaces the
+# Space's files (`hf auth login` first). space-stage only stages and prints where.
+SPACE_REPO ?= swastiknegi/docintelli-v2
+
+space-stage:
+	out=$$(mktemp -d)/space && bash space/stage.sh $$out
+
+space-push:
+	out=$$(mktemp -d)/space && bash space/stage.sh $$out && \
+	backend/.venv/bin/hf upload $(SPACE_REPO) $$out . --repo-type space --delete "*" \
+	  --commit-message "deploy revamp $$(git rev-parse --short HEAD)"
+
 # Production stack on one Docker host (docker-compose.prod.yml, docs/deploy.md): copy
 # .env.prod.example to .env.prod and fill it in first. prod-down keeps the data volumes.
 # prod-config only validates (the full config would print the secrets).
