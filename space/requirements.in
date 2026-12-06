@@ -9,4 +9,5 @@
 -r base.txt
 torch==2.13.0
 gradio==6.33.0
-spaces
+# spaces: the Space builder installs spaces==0.52.1 itself, so the lock must match it.
+spaces==0.52.1
