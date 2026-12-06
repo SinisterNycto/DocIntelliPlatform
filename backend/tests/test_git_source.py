@@ -465,6 +465,51 @@ def test_chained_metadata_records_are_refused(length):
     assert refused(pax() * length + member()) == "archive_invalid"
 
 
+def test_reads_an_archive_when_tarfile_has_no_stream_option(monkeypatch):
+    """Python 3.12's `TarFile` has no `stream` keyword (the hosted Space runs 3.12); the reader
+    must still open a valid archive instead of calling it corrupt."""
+    original = tarfile.TarFile.__init__
+
+    def without_stream(
+        self,
+        name=None,
+        mode="r",
+        fileobj=None,
+        format=None,
+        tarinfo=None,
+        dereference=None,
+        ignore_zeros=None,
+        encoding=None,
+        errors="surrogateescape",
+        pax_headers=None,
+        debug=None,
+        errorlevel=None,
+        copybufsize=None,
+    ):
+        original(
+            self,
+            name,
+            mode,
+            fileobj,
+            format,
+            tarinfo,
+            dereference,
+            ignore_zeros,
+            encoding,
+            errors,
+            pax_headers,
+            debug,
+            errorlevel,
+            copybufsize,
+        )
+
+    monkeypatch.setattr(tarfile.TarFile, "__init__", without_stream)
+
+    files, _ = read_archive(make_tar([("docs/a.md", "# a")]), **kwargs())
+
+    assert paths(files) == ["docs/a.md"]
+
+
 def test_recursion_error_is_an_invalid_archive(monkeypatch):
     monkeypatch.setattr(git, "_MAX_METADATA_CHAIN", 10**6, raising=False)
 

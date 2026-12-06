@@ -10,6 +10,7 @@ refused. An archive that is not complete (gzip trailer, tar end marker) is refus
 would read as a smaller repository. The download goes through the SSRF-guarded fetcher.
 """
 
+import inspect
 import io
 import logging
 import re
@@ -259,6 +260,15 @@ def _check_complete(data: bytes, cap: int) -> None:
         raise SyncError("archive_invalid", _NOT_AN_ARCHIVE)
 
 
+def _stream_option() -> dict[str, bool]:
+    """`stream=True` stops `tarfile` keeping every member (and its metadata) in memory. Python
+    3.13 has the keyword; 3.12 (the hosted Space) rejects it, and the archive reads fine without
+    it: the metadata limits in `_BoundedTarInfo` and the member and size caps still apply."""
+    if "stream" in inspect.signature(tarfile.TarFile.__init__).parameters:
+        return {"stream": True}
+    return {}
+
+
 def read_archive(
     data: bytes,
     *,
@@ -292,7 +302,7 @@ def read_archive(
                 mode="r|gz",
                 tarinfo=_BoundedTarInfo,
                 errors="surrogateescape",
-                stream=True,  # don't keep every member (and its metadata) in memory
+                **_stream_option(),
             )
         except TypeError as exc:  # how `tarfile` fails on a truncated gzip header
             raise tarfile.ReadError("truncated gzip header") from exc
