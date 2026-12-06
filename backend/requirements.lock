@@ -114,7 +114,7 @@ faker==40.63.0
     # via polyfactory
 fastapi==0.165.0
     # via -r requirements.txt
-filelock==4.2.12
+filelock==4.3.3
     # via
     #   huggingface-hub
     #   torch
