@@ -15,7 +15,7 @@ from app.core.hosted import HOSTED_LIMIT_MESSAGE, count_question, documents_left
 from app.core.ratelimit import get_redis
 from tests.test_chat_stream import make_thread, send
 
-NOW = datetime(2026, 12, 5, 10, 0, tzinfo=UTC)
+NOW = datetime(2099, 12, 5, 10, 0, tzinfo=UTC)
 
 
 @pytest.fixture
@@ -64,7 +64,7 @@ async def test_user_over_cap_does_not_use_global(redis, caps):
     await count_question(redis, "u2", NOW)
     await count_question(redis, "u3", NOW)
 
-    assert int(await redis.get("hosted:q:2026-12-05:all")) == 3
+    assert int(await redis.get("hosted:q:2099-12-05:all")) == 3
 
 
 async def test_global_cap(redis, caps):
@@ -84,27 +84,27 @@ async def test_keys_expire_an_hour_after_the_next_utc_midnight(redis, caps):
     caps(per_user=10, overall=10)
     await count_question(redis, "u1", NOW)
 
-    expected = int(datetime(2026, 12, 6, 1, 0, tzinfo=UTC).timestamp())
-    assert await redis.expiretime("hosted:q:2026-12-05:u:u1") == expected
-    assert await redis.expiretime("hosted:q:2026-12-05:all") == expected
+    expected = int(datetime(2099, 12, 6, 1, 0, tzinfo=UTC).timestamp())
+    assert await redis.expiretime("hosted:q:2099-12-05:u:u1") == expected
+    assert await redis.expiretime("hosted:q:2099-12-05:all") == expected
 
 
 async def test_new_utc_day_resets(redis, caps):
     caps(per_user=1, overall=100)
-    late = datetime(2026, 12, 5, 23, 59, 30, tzinfo=UTC)
+    late = datetime(2099, 12, 5, 23, 59, 30, tzinfo=UTC)
     await count_question(redis, "u1", late)
 
     with pytest.raises(HTTPException) as e:
         await count_question(redis, "u1", late)
     assert int(e.value.headers["Retry-After"]) == 30
 
-    next_day = datetime(2026, 12, 6, 0, 0, 1, tzinfo=UTC)
+    next_day = datetime(2099, 12, 6, 0, 0, 1, tzinfo=UTC)
     await count_question(redis, "u1", next_day)
 
 
 async def test_retry_after_is_at_least_one_second(redis, caps):
     caps(per_user=0, overall=100)
-    just_before = datetime(2026, 12, 5, 23, 59, 59, 900000, tzinfo=UTC)
+    just_before = datetime(2099, 12, 5, 23, 59, 59, 900000, tzinfo=UTC)
 
     with pytest.raises(HTTPException) as e:
         await count_question(redis, "u1", just_before)
