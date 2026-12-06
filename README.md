@@ -4,7 +4,7 @@ A privacy-first documentation assistant. You add documentation (web pages, a who
 
 Document text stays on infrastructure you run: MongoDB holds the text, Pinecone holds only vectors and opaque IDs, and the language model runs locally (Ollama) by default. Retrieval and answer quality are measured by a committed eval suite, so every change from v1 to v2 has before and after numbers.
 
-**Live site:** coming soon (frontend on Vercel). Until then, run it yourself: [Run it privately with one command](#run-it-privately-with-one-command).
+**Live site:** [docintelli-v2.vercel.app](https://docintelli-v2.vercel.app). It is a hosted demo with daily limits that answers with Gemini, so documents you add there are stored on the demo server. To keep them private, [run it yourself](#run-it-privately-with-one-command).
 
 ## What it does
 
