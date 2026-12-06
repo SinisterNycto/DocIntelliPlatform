@@ -576,15 +576,16 @@ tokenizers==0.23.3
     #   transformers
 tomlkit==0.14.0
     # via gradio
-torch==2.15.0+cpu
+torch==2.13.0+cpu
     # via
+    #   -r requirements.in
     #   accelerate
     #   docling-ibm-models
     #   docling-slim
     #   safetensors
     #   sentence-transformers
     #   torchvision
-torchvision==0.29.2+cpu
+torchvision==0.28.0+cpu
     # via
     #   docling-ibm-models
     #   docling-slim

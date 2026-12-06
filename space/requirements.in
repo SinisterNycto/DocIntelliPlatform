@@ -1,8 +1,11 @@
 # Input for space/requirements.txt, the Hugging Face Space's lock (`make space-lock`).
 # ZeroGPU Spaces run Python 3.12 (not 3.13, which the image uses), so the Space has its own lock.
-# It is seeded from backend/requirements.lock, so every package the two share keeps the image's pin.
+# It is seeded from backend/requirements.lock, so every package the two share keeps the image's pin,
+# except torch: ZeroGPU accepts only torch 2.13.0, 2.12.1, 2.11.0, 2.10.0, 2.9.1 or 2.8.0 (the
+# Space's build error names them), so the Space pins 2.13.0 and the image keeps 2.15.0.
 # gradio: the newest release that resolves with the backend's pins on Python 3.12 (ZeroGPU needs
 # Gradio 4+); it must equal sdk_version in space/README.md.
 -r ../backend/requirements.txt
+torch==2.13.0
 gradio==6.33.0
 spaces
