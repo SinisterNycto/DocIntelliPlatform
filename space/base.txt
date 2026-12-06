@@ -1,0 +1,28 @@
+# The human-edited input. The image installs requirements.lock, generated from this file with the
+# command in the lock's header (uv, from requirements-dev.txt); it reuses the lock's pins, so add
+# --upgrade-package <name> (or --upgrade) to move a version. The linux amd64 and arm64 resolutions
+# match (check with --python-platform aarch64-manylinux_2_28 after a change).
+fastapi>=0.120
+uvicorn>=0.38
+pydantic>=2.8.0
+pydantic-settings>=2.7
+pymongo>=4.13
+langchain-core>=1.0,<2
+langchain-text-splitters>=1.0,<2
+langchain-google-genai>=3.0,<5
+langchain-openai>=1.0,<2
+pinecone>=10.3,<11
+celery>=5.7,<6
+redis>=6.4,<9  # kombu's redis transport needs >=6.4
+trafilatura>=2.0,<3
+docling>=2.150,<3
+python-multipart>=0.0.20
+httpx>=0.28
+sentence-transformers>=5.0
+langchain-huggingface>=1.0,<2
+pyjwt
+cryptography
+svix
+mcp>=2.3,<3
+opentelemetry-sdk>=1.45,<2
+opentelemetry-exporter-otlp-proto-http>=1.45,<2
