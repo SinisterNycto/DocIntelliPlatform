@@ -105,15 +105,21 @@ This is the route in use today, until an Oracle VM exists. Free Hugging Face acc
 
 **Clerk webhook.** In the Clerk dashboard, add an endpoint at `https://swastiknegi-docintelli-v2.hf.space/api/webhooks/clerk` for the `user.deleted` and `organization.deleted` events and put its signing secret in the Space's `CLERK_WEBHOOK_SECRET`. Clerk is a development instance, so its "Development mode" banner shows; accepted.
 
-**Not yet checked on the live site** (they need a real sign-in; do these before calling the deploy verified):
+**Checked on the live site (2026-12-07), with a real sign-in:**
 
 - signing in at https://docintelli-v2.vercel.app;
-- the "Try it with sample docs" button and its ingestion;
-- asking a question and getting an answer with citations;
-- the daily-limit message (429);
-- the waking and offline screens after the Space sleeps;
-- the `/mcp` endpoint with an access token;
-- the Clerk `user.deleted` webhook (the secret is saved on the Space; nothing has been delivered).
+- "Try it with sample docs": all 23 documents reach ready, in about 1.5 minutes on the Space's shared CPU;
+- a question gets a streamed answer with citations, and a citation opens its passage (the first try can answer "The language model is busy right now", the Gemini free-tier limit; asking again works);
+- the daily-limit message: the 429 carries "Today's question limit for the hosted demo is reached…" with a `Retry-After`, and the app shows "Daily limit reached". The cap counts before the model is called, so it was reached with empty-body requests that cost no Gemini quota;
+- `/mcp` with a real access token: `initialize`, `tools/list` (`list_projects`, `search_project`, `get_document`), `list_projects` and a `search_project` query all answered, and the token was refused (401) once revoked; without a token, or with a made-up one, `/mcp` answers 401;
+- the Clerk webhook: Clerk's "Send example" for `user.deleted` was delivered and answered 200 ("Scheduled deletion of 0 projects", since the example user owns none); an unsigned POST is refused with 400.
+
+**Still not checked live:** the waking and offline screens after the Space really sleeps (covered by unit tests only), and the deletion of a real user's projects through the webhook.
+
+**Two problems found on the first live run, both fixed:**
+
+- **Python 3.12.** The Space runs Python 3.12, but the backend's tests, CI and image use 3.13, so a 3.12-only break passes CI. Git sources failed with "the repository archive is not a valid tar.gz" because `tarfile` has no `stream` option on 3.12; the reader now passes it only where it exists (`backend/app/sources/git.py`, with a test that simulates the older `tarfile`). Any new code that needs a 3.13-only feature will fail the same way on the Space.
+- **Pinecone's free plan allows 5 serverless indexes per project.** With all 5 used, creating the app's own index failed with 403 on every document ("unexpected error while ingesting"). The Space creates `{PINECONE_INDEX_PREFIX}-{embedder}` on its first upsert, and the API key's own project decides which indexes count, so check the project that key belongs to (a second Pinecone account hid this once). Delete an unused index, or point `PINECONE_INDEX_PREFIX` at one that already matches, before the first sync.
 
 ## 3. Frontend on Vercel
 
@@ -142,5 +148,5 @@ This is the route in use today, until an Oracle VM exists. Free Hugging Face acc
 2. Sign in on the `*.vercel.app` site; on an empty Projects page, "Try it with sample docs" creates "HTTPX docs (sample)" and shows its ingestion; ask one of the suggested questions and open a citation.
 3. The hosted notice shows where a source is added.
 4. An MCP client with an access token reaches `https://<SITE_ADDRESS>/mcp` (a 421 means `MCP_ALLOWED_HOSTS` is wrong).
-5. Delete a throwaway Clerk user and check its projects are gone: the `user.deleted` and `organization.deleted` handlers have only been tested with signed fixtures so far.
+5. In the Clerk dashboard, send an example `user.deleted` event to the webhook endpoint and check it is delivered with 200 (the signing secret matches). Deleting a real throwaway user and checking its projects are gone has not been done live.
 6. After the first push, check that the `image` job in CI built the backend on x86.
