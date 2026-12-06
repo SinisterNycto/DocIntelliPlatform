@@ -36,10 +36,8 @@ jobs:
       - name: The Hugging Face Space's lock (Python 3.12) matches too
         working-directory: space
         run: |
-          grep -v 'extra-index-url' ../backend/requirements.txt > base.txt
-          uv pip compile requirements.in --python-version 3.12 --python-platform x86_64-manylinux_2_28 \
-            --index-strategy unsafe-best-match --emit-index-url -q -o requirements.txt
-          git diff --exit-code requirements.txt base.txt
+          bash lock.sh
+          git diff --exit-code base.txt requirements.txt overrides.txt
       - name: Space launcher tests and lint
         working-directory: space
         run: ruff check . && ruff format --check . && pytest -q tests

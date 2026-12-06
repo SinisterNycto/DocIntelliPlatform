@@ -22,6 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 BACKEND = ROOT / "backend"
 API_PORT = 7860
+OVERRIDES_FILE = ROOT / "overrides.txt"
+OVERRIDES_DIR = "/tmp/docintelli/overrides"
 
 SPACE_DEFAULTS = {
     # A free Space has no /data; local disk is writable but lost on restart. Uploads are only
@@ -37,6 +39,30 @@ SPACE_DEFAULTS = {
 def space_env(environ: Mapping[str, str]) -> dict[str, str]:
     """The environment for the children: the Space defaults, overridden by anything already set."""
     return {**SPACE_DEFAULTS, **environ}
+
+
+def child_env(env: Mapping[str, str], overrides_dir: str) -> dict[str, str]:
+    """The backend processes' environment: `overrides_dir` first on the import path."""
+    existing = env.get("PYTHONPATH")
+    return {**env, "PYTHONPATH": f"{overrides_dir}:{existing}" if existing else overrides_dir}
+
+
+def install_overrides(requirements: Path, target: Path) -> None:
+    """Install the backend's own pins of the packages Gradio forces to other versions (mcp 2.x,
+    a newer pydantic; see space/lock.sh) into `target`. Only the backend processes put `target` on
+    their import path, so the launcher and Gradio keep the versions the Space builder chose."""
+    pins = [
+        line
+        for line in requirements.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+    if not pins:
+        return
+    subprocess.run(  # noqa: S603
+        [sys.executable, "-m", "pip", "install", "--quiet", "--no-deps"]
+        + ["--target", str(target), "-r", str(requirements)],
+        check=True,
+    )
 
 
 def child_commands() -> list[tuple[str, list[str]]]:
@@ -132,6 +158,9 @@ def main() -> None:
     os.environ.update(env)
     Path(env["UPLOAD_DIR"]).mkdir(parents=True, exist_ok=True)
     _download_docling_models(env["DOCLING_ARTIFACTS_PATH"])
+    print("[space] installing the backend's own pydantic and mcp", flush=True)
+    install_overrides(OVERRIDES_FILE, Path(OVERRIDES_DIR))
+    backend_env = child_env(env, OVERRIDES_DIR)
 
     procs: list[tuple[str, subprocess.Popen]] = []
 
@@ -148,7 +177,7 @@ def main() -> None:
             print("[space] starting the placeholder gradio app", flush=True)
             _start_placeholder_gradio()
         print(f"[space] starting {name}", flush=True)
-        procs.append((name, subprocess.Popen(argv, cwd=BACKEND, env=env)))  # noqa: S603
+        procs.append((name, subprocess.Popen(argv, cwd=BACKEND, env=backend_env)))  # noqa: S603
         if name == "redis":
             _wait_for_redis()
 

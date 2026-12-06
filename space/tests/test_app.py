@@ -63,3 +63,29 @@ def test_supervise_maps_a_clean_exit_to_failure():
     # Any child ending means the app is broken; the Space must restart, so never exit 0.
     done = subprocess.Popen([sys.executable, "-c", "pass"])
     assert space_app.supervise([("done", done)], poll_s=0.1) == 1
+
+
+def test_child_env_puts_the_overrides_folder_first():
+    assert space_app.child_env({"PYTHONPATH": "/a"}, "/o")["PYTHONPATH"] == "/o:/a"
+    assert space_app.child_env({}, "/o")["PYTHONPATH"] == "/o"
+
+
+def test_install_overrides_runs_pip_into_the_folder(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(space_app.subprocess, "run", lambda argv, **kw: calls.append(argv))
+    pins = tmp_path / "overrides.txt"
+    pins.write_text("# c\nmcp==2.3.0\n")
+    space_app.install_overrides(pins, tmp_path / "target")
+    assert calls == [
+        [sys.executable, "-m", "pip", "install", "--quiet", "--no-deps"]
+        + ["--target", str(tmp_path / "target"), "-r", str(pins)]
+    ]
+
+
+def test_install_overrides_does_nothing_without_pins(tmp_path, monkeypatch):
+    calls = []
+    monkeypatch.setattr(space_app.subprocess, "run", lambda argv, **kw: calls.append(argv))
+    pins = tmp_path / "overrides.txt"
+    pins.write_text("# only a comment\n")
+    space_app.install_overrides(pins, tmp_path / "target")
+    assert calls == []

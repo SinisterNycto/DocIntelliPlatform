@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assemble the Hugging Face Space's files into one folder (docs/deploy.md, section 2):
-# the launcher, its lock, packages.txt and the Space README at the root, and backend/app only.
+# the launcher, its lock, the overrides, packages.txt and the Space README at the root, and backend/app only.
 # Usage: space/stage.sh <out_dir>   (the folder must be new or empty; make space-push uses a
 # fresh temporary folder each time, so nothing is ever deleted here)
 set -euo pipefail
@@ -13,7 +13,8 @@ if [ -e "$out" ] && [ -n "$(ls -A "$out")" ]; then
   exit 1
 fi
 mkdir -p "$out/backend"
-cp "$here/app.py" "$here/requirements.txt" "$here/packages.txt" "$here/README.md" "$out/"
+cp "$here/app.py" "$here/requirements.txt" "$here/overrides.txt" "$here/packages.txt" \
+  "$here/README.md" "$out/"
 rsync -a \
   --exclude '__pycache__' --exclude '*.pyc' --exclude '.env*' --exclude '.venv' \
   --exclude 'tests' --exclude 'data' --exclude '.pytest_cache' --exclude '.ruff_cache' \

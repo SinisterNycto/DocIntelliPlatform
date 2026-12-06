@@ -1,0 +1,3 @@
+# Used by lock.sh (uv --override): the Space builder installs gradio[oauth,mcp]==6.33.0, whose mcp
+# extra needs mcp<2, so the lock holds mcp 1.x. The backend's mcp 2.x is installed at start-up.
+mcp>=1.21.0,<2.0.0

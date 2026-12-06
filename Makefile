@@ -26,8 +26,7 @@ UV := backend/.venv/bin/uv
 SPACE_LOCK := $(UV) pip compile requirements.in --python-version 3.12 --python-platform x86_64-manylinux_2_28 --index-strategy unsafe-best-match --emit-index-url -q -o requirements.txt
 
 space-lock:
-	grep -v 'extra-index-url' backend/requirements.txt > space/base.txt
-	cd space && ../$(SPACE_LOCK)
+	UV=$(CURDIR)/$(UV) bash space/lock.sh
 
 # space-push stages a fresh temporary folder and uploads it to the Space; the upload replaces the
 # Space's files (`hf auth login` first). space-stage only stages and prints where.

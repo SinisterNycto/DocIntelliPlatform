@@ -18,7 +18,14 @@ def stage(tmp_path: Path) -> Path:
 def test_stage_layout(tmp_path):
     out = stage(tmp_path)
     root = sorted(p.name for p in out.iterdir())
-    assert root == ["README.md", "app.py", "backend", "packages.txt", "requirements.txt"]
+    assert root == [
+        "README.md",
+        "app.py",
+        "backend",
+        "overrides.txt",
+        "packages.txt",
+        "requirements.txt",
+    ]
     assert sorted(p.name for p in (out / "backend").iterdir()) == ["app"]
     assert (out / "backend" / "app" / "main.py").is_file()
 
