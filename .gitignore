@@ -33,3 +33,11 @@ dist/
 
 # Production settings (copied from .env.prod.example): real secrets
 .env.prod
+
+# internal notes, kept local only (not in the repo)
+/CLAUDE.md
+/DESIGN.md
+/PRODUCT.md
+/.impeccable/
+/docs/superpowers/
+/docs/spikes/
