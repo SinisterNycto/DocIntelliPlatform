@@ -1,6 +1,6 @@
 # Deploying the hosted site
 
-How to put DocIntelli online as the public demo: the whole app, with `HOSTED_MODE` on (D36 in `architecture.md`). Nothing here is paid. Not deployed yet: this guide was written in phase 8 before a host was available, so its steps have been run only against a local Docker host (`SITE_ADDRESS=localhost`).
+How to put DocIntelli online as the public demo: the whole app, with `HOSTED_MODE` on (D36 in `architecture.md`). Nothing here is paid. **Status:** the site is live through the Hugging Face Space route (section 2) with the frontend on Vercel (section 3), at https://docintelli-v2.vercel.app. Section 1 (an Oracle VM) was written first and has been run only against a local Docker host (`SITE_ADDRESS=localhost`); it stays the primary route for later.
 
 To run DocIntelli privately on your own machine instead, use the main `docker-compose.yml` with a local LLM (see the README); none of the hosted limits apply there.
 
@@ -9,11 +9,11 @@ To run DocIntelli privately on your own machine instead, use the main `docker-co
 | Part | Where | Notes |
 |---|---|---|
 | Frontend | Vercel, at a `*.vercel.app` address | Static build of `frontend/` |
-| API, worker, beat, Redis, MongoDB with search, Caddy | One Docker host: an Oracle Always Free ARM VM (first choice) | `docker-compose.prod.yml`; Caddy gets the TLS certificate |
+| API, worker, beat, Redis | A Hugging Face Space (live now, section 2), or one Docker host such as an Oracle Always Free ARM VM (section 1, later) | The Space runs them in one process; the Docker host uses `docker-compose.prod.yml`, and Caddy gets the TLS certificate |
+| MongoDB with search | Atlas M0 on the Space; `mongodb-atlas-local` in the compose file | Both serve the `chunks_text_v2` search index |
 | Vectors (opaque IDs only) | Pinecone serverless, free tier | Index `{PINECONE_INDEX_PREFIX}-{embedder}`, created on first upsert |
 | LLM | Gemma 4 (`gemma-4-26b-a4b-it`) on the free Gemini API | About 14.4K requests a day, 30 a minute and 16K tokens a minute; the daily caps are sized for it, and the token limit is the real ceiling (see the deploy notes) |
 | Sign-in | Clerk, a development instance | Its "Development mode" banner shows on the site; accepted |
-| Fallback backend host | A Hugging Face Space through v1's Gradio route | Described below, not built |
 
 You need: a Pinecone API key, a Gemini API key, and the Clerk instance's issuer URL, publishable key and webhook signing secret (its secret key only if organization access tokens should work).
 
@@ -72,23 +72,55 @@ curl https://<SITE_ADDRESS>/api/health   # {"status":"ok"}
 
 **Stopping, updating, data.** `make prod-down` stops the stack and keeps the data volumes (MongoDB, mongot, Redis with the day's question counts, uploads and Caddy's certificates). To update: pull the new code, then `make prod-up` (it rebuilds). Only `docker compose -f docker-compose.prod.yml --env-file .env.prod down -v` deletes the volumes, and with them every project, document and user's data on the site; it cannot be undone.
 
-## 2. Fallback: a Hugging Face Space (described only)
+## 2. Backend on a Hugging Face Space (live)
 
-If no Oracle VM becomes available, the accepted fallback is a Hugging Face Space. Nothing for it is built in this repository; this is the route as it would work.
+This is the route in use today, until an Oracle VM exists. Free Hugging Face accounts get only ZeroGPU Gradio Spaces (Docker Spaces need PRO), so the backend runs the way v1's Space did: `space/app.py` is a launcher that supervises Redis, a Celery worker, Celery beat and uvicorn (port 7860), plus a placeholder Gradio app with a `@spaces.GPU` function to satisfy the ZeroGPU supervisor. If any child exits it stops the rest and exits non-zero, so the Space restarts instead of serving a half-dead app. It is a workaround: it depends on the supervisor accepting a placeholder and could stop working without notice.
 
-- **Why this route.** Free Hugging Face accounts get only ZeroGPU Gradio Spaces; Docker Spaces need a paid PRO plan, so they are out. v1's Space already runs this way, from `app.py` at the root of `main`: one Python process that starts Redis and a Celery worker, launches a placeholder Gradio app with a `@spaces.GPU` function to satisfy the ZeroGPU supervisor, and runs the API with uvicorn on port 7860. v2 would need the same file plus Celery beat. It is a workaround: it depends on the ZeroGPU supervisor accepting a placeholder, and could stop working without notice.
-- **No compose, no Caddy.** A Gradio Space installs Python packages from a root `requirements.txt` (and system packages from `packages.txt`) rather than from `backend/Dockerfile`, and it runs on x86 (`backend/requirements.lock` is resolved for both architectures). Hugging Face terminates TLS, so Caddy's request-body limit is missing and only the API's own upload cap applies (`security.md`, known gaps). The settings go into the Space's secrets instead of `.env.prod`.
-- **MongoDB on Atlas M0.** Point `MONGODB_URI` at a free Atlas cluster (the `bundled-db` profile has no equivalent there). Whether Atlas M0 accepts the full-text index (`chunks_text_v2`, with its custom analyzer) is still unconfirmed (`architecture.md` §13). If it does not, set `MONGOT_ENABLED=false` and `RETRIEVAL_MODE=dense`, which loses the hybrid retrieval measured in phase 4.
-- **It sleeps.** A free Space sleeps after 48 hours without visitors and takes about a minute to wake. The frontend covers this: it shows "Waking up the live demo, this can take a minute." while it retries the health check every 5 s, and "The live demo is offline right now." with a "Try again" button after 3 minutes; the landing page keeps working.
-- **No persistent disk.** On a free Space, Redis data and uploaded files are lost when it restarts, so the daily question counts start again from zero after a restart.
-- **Host names.** `VITE_API_URL` and `MCP_ALLOWED_HOSTS` take the Space's own `*.hf.space` address.
+**Steps**
+
+1. **Create the Space** at huggingface.co: SDK Gradio, hardware ZeroGPU, name `swastiknegi/docintelli-v2`. Its front matter (`space/README.md`) pins Gradio 6.33.0 and Python 3.12.
+2. **MongoDB: an Atlas M0 cluster** (free). M0 does support the Atlas Search index we need: create `chunks_text_v2` with the custom `identifier` analyzer, so hybrid retrieval (RRF) works as on the compose host. M0 allows only **3 search indexes per cluster**, and `chunks_text_v2` uses one. Allow the Space to connect under Atlas network access: a Space has no fixed address, so this means allowing all addresses, and the database user's password is then the only protection.
+3. **Space variables and secrets** (Settings, Variables and secrets). Names and purpose only; values never go in the repository:
+   - `MONGODB_URI` (secret): the Atlas connection string. `MONGOT_ENABLED` and `RETRIEVAL_MODE=hybrid` control hybrid retrieval (set `MONGOT_ENABLED=false` and `RETRIEVAL_MODE=dense` only if the search index is unavailable).
+   - `GEMINI_API_KEY` (secret), `LLM_PROVIDER`, `LLM_MODEL`: the language model (Gemma 4 on the free Gemini API).
+   - `PINECONE_API_KEY` (secret), `PINECONE_INDEX_PREFIX`: vectors and opaque IDs.
+   - `CLERK_ISSUER_URL`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SECRET` (secret): sign-in checks and the webhook. `CLERK_SECRET_KEY` only if organization access tokens should work.
+   - `CORS_ORIGINS` and `CLERK_AUTHORIZED_PARTIES`: both `https://docintelli-v2.vercel.app`.
+   - `MCP_ALLOWED_HOSTS`: the Space's host name, `swastiknegi-docintelli-v2.hf.space`.
+   - `ENV=production`, `HOSTED_MODE=true` and the four `HOSTED_*` limits (`.env.prod.example` lists them).
+   - The launcher fills in the rest (`UPLOAD_DIR` and `DOCLING_ARTIFACTS_PATH` under `/tmp/docintelli`, `REDIS_URL` for the local Redis, `HF_HUB_DISABLE_XET=1`).
+4. **Build and upload from this repository** (`hf auth login` first):
+   - `make space-lock` re-resolves `space/requirements.txt` for Python 3.12 on x86, seeded from the backend's own lock so shared packages keep their pins. It also writes `space/overrides.txt`.
+   - `make space-stage` copies the backend and the `space/` files into a fresh temporary folder and prints where.
+   - `make space-push` stages and uploads, replacing the Space's files (`--delete "*"`), with the commit message `deploy revamp <short hash>`. Hugging Face then rebuilds the Space.
+5. **Check it:** `curl https://swastiknegi-docintelli-v2.hf.space/api/health` answers `{"status":"ok"}`.
+
+**Why start-up overrides.** Gradio's `mcp` extra requires an `mcp` 1.x and an older pydantic, but the backend's MCP server (D33) needs `mcp` 2.x (2.3.0) and pydantic 2.14.x. The Space's lock keeps what Gradio needs. At start-up the launcher installs the backend's own pins of those packages (`space/overrides.txt`) into `/tmp/docintelli/overrides` with `pip install --no-deps` and puts that folder first on `PYTHONPATH` for the backend processes only, so Gradio and the launcher keep the versions the builder chose (D37).
+
+**Constraints**
+
+- **No compose, no Caddy.** Hugging Face terminates TLS, so Caddy's request-body limit is missing and only the API's own upload cap applies (`security.md`, known gaps).
+- **It sleeps.** A free Space sleeps after 48 hours without visitors and takes about a minute to wake. The frontend shows "Waking up the live demo, this can take a minute." while it retries the health check every 5 s, and "The live demo is offline right now." with a "Try again" button after 3 minutes; the landing page keeps working.
+- **No persistent disk.** Redis data and uploaded files are lost when the Space restarts, so the daily question counts start again from zero.
+
+**Clerk webhook.** In the Clerk dashboard, add an endpoint at `https://swastiknegi-docintelli-v2.hf.space/api/webhooks/clerk` for the `user.deleted` and `organization.deleted` events and put its signing secret in the Space's `CLERK_WEBHOOK_SECRET`. Clerk is a development instance, so its "Development mode" banner shows; accepted.
+
+**Not yet checked on the live site** (they need a real sign-in; do these before calling the deploy verified):
+
+- signing in at https://docintelli-v2.vercel.app;
+- the "Try it with sample docs" button and its ingestion;
+- asking a question and getting an answer with citations;
+- the daily-limit message (429);
+- the waking and offline screens after the Space sleeps;
+- the `/mcp` endpoint with an access token;
+- the Clerk `user.deleted` webhook (the secret is saved on the Space; nothing has been delivered).
 
 ## 3. Frontend on Vercel
 
 - Import the repository in Vercel with **Root Directory** `frontend`. The Vite preset gives the build command (`npm run build`) and output directory (`dist`); `frontend/vercel.json` sends every path to `index.html` so the app's own routes work on reload.
-- Set the production branch to the branch that holds v2 (`revamp` until it is merged into `main`). Vercel builds from the pushed branch, so this waits for a push.
+- Set the production branch to the branch that holds v2: Settings, Environments, Production, Branch Tracking (`revamp` until it is merged into `main`; the project's default is `main`, so the first deploy built v1 until this was changed). Redeploy after changing it. Live project: `docintelli-v2`.
 - **Environment variables** (Production):
-  - `VITE_API_URL`: the backend's address, e.g. `https://<SITE_ADDRESS>`, without a trailing slash. A production build without it fails on purpose, instead of sending sign-in tokens to the page's own origin.
+  - `VITE_API_URL`: the backend's address, e.g. `https://<SITE_ADDRESS>` or `https://swastiknegi-docintelli-v2.hf.space`, without a trailing slash. A production build without it fails on purpose, instead of sending sign-in tokens to the page's own origin.
   - `VITE_CLERK_PUBLISHABLE_KEY`: the Clerk development instance's publishable key.
 - After the first deploy, put the `*.vercel.app` origin into `CLERK_AUTHORIZED_PARTIES` and `CORS_ORIGINS` on the backend and restart it.
 - An origin missing from `CORS_ORIGINS` (a Vercel preview URL, say) fails the health check on CORS, so the app shows "Waking up…" and then "offline" although the backend is up: check `CORS_ORIGINS` first.
