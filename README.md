@@ -4,7 +4,7 @@ A privacy-first documentation assistant. You add documentation (web pages, a who
 
 Document text stays on infrastructure you run: MongoDB holds the text, Pinecone holds only vectors and opaque IDs, and the language model runs locally (Ollama) by default. Retrieval and answer quality are measured by a committed eval suite, so every change from v1 to v2 has before and after numbers.
 
-**Live site:** [docintelli-v2.vercel.app](https://docintelli-v2.vercel.app). It is a hosted demo with daily limits that answers with Gemini, so documents you add there are stored on the demo server. To keep them private, [run it yourself](#run-it-privately-with-one-command).
+**Live site:** [doc-intelli-platform.vercel.app](https://doc-intelli-platform.vercel.app). It is a hosted demo with daily limits that answers with Gemini, so documents you add there are stored on the demo server. To keep them private, [run it yourself](#run-it-privately-with-one-command).
 
 ## What it does
 
@@ -24,7 +24,7 @@ Document text stays on infrastructure you run: MongoDB holds the text, Pinecone 
 |---|---|---|
 | Document text, URLs and titles | Your MongoDB | MongoDB on the demo server |
 | Embeddings and query vectors | Pinecone (vectors and opaque IDs only, no text) | same |
-| Questions and retrieved passages | Your local LLM (Ollama) | Google's Gemini API (Gemma 4, free tier) |
+| Questions and retrieved passages | Your local LLM (Ollama) | Google's Gemini API (Gemini 3.5 Flash Lite, free tier) |
 | Sign-in identity (email) | Clerk | Clerk |
 | Text read through MCP | The tool you connect, and its model | same |
 | Traces and metrics | Nowhere, unless you turn on OpenTelemetry and point it at your own collector | same |
@@ -112,6 +112,7 @@ How to read it:
 - **5 multi-turn questions never got an answer in the phase 4 run** because Gemini's free tier kept answering 503. They count as errors and are left out of the answer metrics.
 - **v1 had no inline citations** (it listed the source of every retrieved chunk), so it has no grounded rate or chunk citation precision.
 - **Retrieval metrics are over the answerable questions** (75, minus any that errored). The phase 7 run is retrieval only, made after workspaces, MCP and telemetry were added; it matches phase 4's own retrieval-only run (recall@5 0.967, MRR 0.951).
+- **The live site's model is not in this table.** It answers with `gemini-3.5-flash-lite`, because Gemma 4 on the free API was too often overloaded; no eval run has been made with that model.
 - **The local model is what the private setup uses by default.** It retrieves the same passages but writes less accurate answers than Gemma 4 and is slower on a laptop.
 - **Search latency misses its target.** Most of it is the Pinecone round trip from this network; `docs/architecture.md` §11 asks for a retrieval p95 under 500 ms.
 - **Time to first token misses its target.** In the streaming run (`v2-phase5-stream`: llama3.1:8b through Ollama on a MacBook Air, the 30 handbook questions), the first token arrived after 8.53 s at p50 and 12.30 s at p95, against a target of under 6 s at p95 for a local 8B model. The Mac was on battery in Low Power Mode, and the run was not repeated on mains power, so whether the target is met there is unknown.

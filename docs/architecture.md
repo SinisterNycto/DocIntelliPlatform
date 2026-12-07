@@ -183,7 +183,7 @@ Models run in-process (api: embedder + reranker; worker: embedder). If memory or
 | Raw documents and chunk text | MongoDB, self-hosted | MongoDB on the demo server (bundled in `docker-compose.prod.yml`; MongoDB Atlas only on the Hugging Face fallback): **visitors' own documents**, plus the HTTPX docs the sample button adds |
 | Document URLs and titles | MongoDB only | same |
 | Embeddings and query vectors | Pinecone | Pinecone |
-| Questions + retrieved chunks | Local LLM | Gemini API (Gemma 4, `gemma-4-26b-a4b-it`, free tier) |
+| Questions + retrieved chunks | Local LLM | Gemini API (free tier; the live Space uses `gemini-3.5-flash-lite`) |
 | Page fetches | Directly from the worker | same |
 | Identity (email) | Clerk | Clerk (a development instance) |
 | Organization membership (user and organization IDs) | Clerk, asked only for organization access tokens | same |

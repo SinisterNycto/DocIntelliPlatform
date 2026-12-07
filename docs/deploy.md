@@ -1,6 +1,6 @@
 # Deploying the hosted site
 
-How to put DocIntelli online as the public demo: the whole app, with `HOSTED_MODE` on (D36 in `architecture.md`). Nothing here is paid. **Status:** the site is live through the Hugging Face Space route (section 2) with the frontend on Vercel (section 3), at https://docintelli-v2.vercel.app. Section 1 (an Oracle VM) was written first and has been run only against a local Docker host (`SITE_ADDRESS=localhost`); it stays the primary route for later.
+How to put DocIntelli online as the public demo: the whole app, with `HOSTED_MODE` on (D36 in `architecture.md`). Nothing here is paid. **Status:** the site is live through the Hugging Face Space route (section 2) with the frontend on Vercel (section 3), at https://doc-intelli-platform.vercel.app (also https://docintelli-v2.vercel.app). Section 1 (an Oracle VM) was written first and has been run only against a local Docker host (`SITE_ADDRESS=localhost`); it stays the primary route for later.
 
 To run DocIntelli privately on your own machine instead, use the main `docker-compose.yml` with a local LLM (see the README); none of the hosted limits apply there.
 
@@ -12,7 +12,7 @@ To run DocIntelli privately on your own machine instead, use the main `docker-co
 | API, worker, beat, Redis | A Hugging Face Space (live now, section 2), or one Docker host such as an Oracle Always Free ARM VM (section 1, later) | The Space runs them in one process; the Docker host uses `docker-compose.prod.yml`, and Caddy gets the TLS certificate |
 | MongoDB with search | Atlas M0 on the Space; `mongodb-atlas-local` in the compose file | Both serve the `chunks_text_v2` search index |
 | Vectors (opaque IDs only) | Pinecone serverless, free tier | Index `{PINECONE_INDEX_PREFIX}-{embedder}`, created on first upsert |
-| LLM | Gemma 4 (`gemma-4-26b-a4b-it`) on the free Gemini API | About 14.4K requests a day, 30 a minute and 16K tokens a minute; the daily caps are sized for it, and the token limit is the real ceiling (see the deploy notes) |
+| LLM | The free Gemini API: `gemini-3.5-flash-lite` on the Space, `gemma-4-26b-a4b-it` in `.env.prod.example` | The daily caps were sized for Gemma 4; Flash Lite's free limits have not been checked (see the deploy notes) |
 | Sign-in | Clerk, a development instance | Its "Development mode" banner shows on the site; accepted |
 
 You need: a Pinecone API key, a Gemini API key, and the Clerk instance's issuer URL, publishable key and webhook signing secret (its secret key only if organization access tokens should work).
@@ -82,10 +82,10 @@ This is the route in use today, until an Oracle VM exists. Free Hugging Face acc
 2. **MongoDB: an Atlas M0 cluster** (free). M0 does support the Atlas Search index we need: create `chunks_text_v2` with the custom `identifier` analyzer, so hybrid retrieval (RRF) works as on the compose host. M0 allows only **3 search indexes per cluster**, and `chunks_text_v2` uses one. Allow the Space to connect under Atlas network access: a Space has no fixed address, so this means allowing all addresses, and the database user's password is then the only protection.
 3. **Space variables and secrets** (Settings, Variables and secrets). Names and purpose only; values never go in the repository:
    - `MONGODB_URI` (secret): the Atlas connection string. `MONGOT_ENABLED` and `RETRIEVAL_MODE=hybrid` control hybrid retrieval (set `MONGOT_ENABLED=false` and `RETRIEVAL_MODE=dense` only if the search index is unavailable).
-   - `GEMINI_API_KEY` (secret), `LLM_PROVIDER`, `LLM_MODEL`: the language model (Gemma 4 on the free Gemini API).
+   - `GEMINI_API_KEY` (secret), `LLM_PROVIDER`, `LLM_MODEL`: the language model (`gemini-3.5-flash-lite` on the free Gemini API). Gemma 4 was used first, but on 2026-12-07 it answered 503 "high demand" or timed out on 8 of 10 test requests while Flash Lite answered all of its test requests.
    - `PINECONE_API_KEY` (secret), `PINECONE_INDEX_PREFIX`: vectors and opaque IDs.
    - `CLERK_ISSUER_URL`, `CLERK_AUTHORIZED_PARTIES`, `CLERK_WEBHOOK_SECRET` (secret): sign-in checks and the webhook. `CLERK_SECRET_KEY` only if organization access tokens should work.
-   - `CORS_ORIGINS` and `CLERK_AUTHORIZED_PARTIES`: both `https://docintelli-v2.vercel.app`.
+   - `CORS_ORIGINS` and `CLERK_AUTHORIZED_PARTIES`: both `https://docintelli-v2.vercel.app,https://doc-intelli-platform.vercel.app`.
    - `MCP_ALLOWED_HOSTS`: the Space's host name, `swastiknegi-docintelli-v2.hf.space`.
    - `ENV=production`, `HOSTED_MODE=true` and the four `HOSTED_*` limits (`.env.prod.example` lists them).
    - The launcher fills in the rest (`UPLOAD_DIR` and `DOCLING_ARTIFACTS_PATH` under `/tmp/docintelli`, `REDIS_URL` for the local Redis, `HF_HUB_DISABLE_XET=1`).
@@ -109,7 +109,7 @@ This is the route in use today, until an Oracle VM exists. Free Hugging Face acc
 
 - signing in at https://docintelli-v2.vercel.app;
 - "Try it with sample docs": all 23 documents reach ready, in about 1.5 minutes on the Space's shared CPU;
-- a question gets a streamed answer with citations, and a citation opens its passage (the first try can answer "The language model is busy right now", the Gemini free-tier limit; asking again works);
+- a question gets a streamed answer with citations, and a citation opens its passage (with Gemma 4 this often answered "The language model is busy right now", an overload on Google's side; the Space now uses Flash Lite);
 - the daily-limit message: the 429 carries "Today's question limit for the hosted demo is reached…" with a `Retry-After`, and the app shows "Daily limit reached". The cap counts before the model is called, so it was reached with empty-body requests that cost no Gemini quota;
 - `/mcp` with a real access token: `initialize`, `tools/list` (`list_projects`, `search_project`, `get_document`), `list_projects` and a `search_project` query all answered, and the token was refused (401) once revoked; without a token, or with a made-up one, `/mcp` answers 401;
 - the Clerk webhook: Clerk's "Send example" for `user.deleted` was delivered and answered 200 ("Scheduled deletion of 0 projects", since the example user owns none); an unsigned POST is refused with 400.
@@ -124,7 +124,7 @@ This is the route in use today, until an Oracle VM exists. Free Hugging Face acc
 ## 3. Frontend on Vercel
 
 - Import the repository in Vercel with **Root Directory** `frontend`. The Vite preset gives the build command (`npm run build`) and output directory (`dist`); `frontend/vercel.json` sends every path to `index.html` so the app's own routes work on reload.
-- Set the production branch to the branch that holds v2: Settings, Environments, Production, Branch Tracking (`revamp` until it is merged into `main`; the project's default is `main`, so the first deploy built v1 until this was changed). Redeploy after changing it. Live project: `docintelli-v2`.
+- Set the production branch to the branch that holds v2: Settings, Environments, Production, Branch Tracking (`revamp` until it is merged into `main`; the project's default is `main`, so the first deploy built v1 until this was changed). Redeploy after changing it. Live project: `docintelli-v2`, which also serves v1's old address `doc-intelli-platform.vercel.app`; the old v1 project no longer has that domain.
 - **Environment variables** (Production):
   - `VITE_API_URL`: the backend's address, e.g. `https://<SITE_ADDRESS>` or `https://swastiknegi-docintelli-v2.hf.space`, without a trailing slash. A production build without it fails on purpose, instead of sending sign-in tokens to the page's own origin.
   - `VITE_CLERK_PUBLISHABLE_KEY`: the Clerk development instance's publishable key.
@@ -137,7 +137,7 @@ This is the route in use today, until an Oracle VM exists. Free Hugging Face acc
 - **`MCP_ALLOWED_HOSTS`.** Left empty in production, the MCP server at `/mcp` refuses every request (421) and the API logs a warning at start-up. Set it to the public host name (`SITE_ADDRESS`, or the Space's host on the fallback).
 - **The fetcher ignores proxy and CA environment variables.** It is built with `trust_env=False`, so `HTTP_PROXY`/`HTTPS_PROXY`, `SSL_CERT_FILE` and `SSL_CERT_DIR` have no effect (reading them would let a proxy bypass the address pinning, D35). A host behind a TLS-inspecting proxy with a private CA cannot fetch HTTPS sources; there is no setting for an extra CA file yet (`security.md`, known gaps).
 - **Clerk stays a development instance.** Its "Development mode" banner shows on the hosted site; accepted.
-- **Gemini's free-tier throughput.** The ceiling is Gemma 4's 16K tokens a minute, not its 30 requests a minute: an answer sends the retrieved passages and the history, so the whole site manages roughly 5–7 answers a minute. Past that, visitors get "The language model is busy right now" at once (the chat path does not retry).
+- **Gemini's free-tier throughput.** With Gemma 4 the ceiling is 16K tokens a minute, not 30 requests a minute: an answer sends the retrieved passages and the history, so the whole site manages roughly 5–7 answers a minute. Flash Lite's limits have not been checked. Past a limit, or when Google is overloaded, visitors get "The language model is busy right now" at once (the chat path does not retry and has no backup model).
 - **Gemini's free tier.** Google's terms for the unpaid API let it use what it receives to improve its products. The hosted notice tells visitors that passages are sent to Gemini and points them to running DocIntelli themselves.
 - **Hugging Face Hub at start-up.** The models are baked into the image and the image sets `HF_HUB_OFFLINE=1`, so start-up never contacts the Hub. A different `EMBEDDER_MODEL` is not in the image: set `HF_HUB_OFFLINE=0` in `.env.prod` so it can be downloaded (and plan for a new project, since the embedder changes).
 - **HTTP/3.** Caddy advertises HTTP/3, but the compose file publishes only TCP 443, so browsers stay on HTTP/2. Harmless.
