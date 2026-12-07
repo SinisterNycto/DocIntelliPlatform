@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     LLM_API_KEY: str = ""
     LLM_MODEL: str = "llama3.1:8b"
     LLM_TIMEOUT_S: float = 60
+    # A second model of the same provider, used when LLM_MODEL is busy, fails, answers nothing or
+    # has not started within LLM_FIRST_TOKEN_TIMEOUT_S (D38). Empty = no backup.
+    LLM_FALLBACK_MODEL: str = ""
+    LLM_FIRST_TOKEN_TIMEOUT_S: float = 15
     GEMINI_API_KEY: str = ""
     PINECONE_API_KEY: str = ""
     # One index per environment and embedder: "{prefix}-{embedder slug}", created on first upsert.

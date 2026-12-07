@@ -301,6 +301,7 @@ def test_build_llm_defaults_to_openai_compatible():
         LLM_API_KEY="",
         LLM_MODEL="llama3.1:8b",
         LLM_TIMEOUT_S=60,
+        LLM_FALLBACK_MODEL="",
     )
 
     llm = build_llm(settings)

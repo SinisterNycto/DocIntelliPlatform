@@ -2,9 +2,11 @@
 
 `OpenAICompatibleProvider` talks to anything that speaks the OpenAI chat API: Ollama (the
 local default), vLLM, LM Studio, OpenAI. `GeminiProvider` talks to the Gemini API, which also
-serves Gemma models.
+serves Gemma models. `FallbackProvider` puts a backup model behind either (D38).
 """
 
+import asyncio
+import logging
 from collections.abc import AsyncIterator
 
 import httpx
@@ -13,6 +15,8 @@ from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.ports import ChatMessage, LLMProvider, TransientError
+
+logger = logging.getLogger(__name__)
 
 _MESSAGE_TYPES = {"system": SystemMessage, "user": HumanMessage, "assistant": AIMessage}
 _TRANSIENT = (
@@ -145,11 +149,97 @@ class GeminiProvider(_ChatModelProvider):
         self._chat = chat_model
 
 
-def build_llm(settings) -> LLMProvider:
+class FallbackProvider:
+    """Asks `main`, and `backup` instead when `main` gives no answer text: it is busy or
+    unreachable, finishes empty, or says nothing within `first_token_timeout_s`.
+
+    Once text has been passed on there is no switch, since it cannot be taken back. Other errors
+    (a bad key or request) are raised as they are. `model` is the main one; a streamed answer
+    from the backup names it in `usage["model"]`."""
+
+    def __init__(self, main: LLMProvider, backup: LLMProvider, first_token_timeout_s: float):
+        self.model = main.model
+        self._main = main
+        self._backup = backup
+        self._first_token_timeout_s = first_token_timeout_s
+
+    def _switch(self, reason: str) -> None:
+        logger.warning("using the backup model: the main model %s", reason)
+
+    async def complete(
+        self, messages: list[ChatMessage], max_tokens: int = 2048, temperature: float = 0.2
+    ) -> str:
+        try:
+            async with asyncio.timeout(self._first_token_timeout_s):
+                reply = await self._main.complete(messages, max_tokens, temperature)
+        except TimeoutError:
+            self._switch("was too slow")
+        except TransientError:
+            self._switch("is unavailable")
+        else:
+            if reply.strip():
+                return reply
+            self._switch("gave an empty answer")
+        return await self._backup.complete(messages, max_tokens, temperature)
+
+    async def stream(
+        self,
+        messages: list[ChatMessage],
+        max_tokens: int = 2048,
+        temperature: float = 0.2,
+        usage: dict | None = None,
+    ) -> AsyncIterator[str]:
+        main = self._main.stream(messages, max_tokens, temperature, usage=usage)
+        try:
+            first = ""
+            try:
+                # Covers the wait for the first text only, so it never spans a yield.
+                async with asyncio.timeout(self._first_token_timeout_s):
+                    async for piece in main:
+                        if piece:
+                            first = piece
+                            break
+            except TimeoutError:
+                self._switch("was too slow to start")
+            except TransientError:
+                self._switch("is unavailable")
+            else:
+                if first:
+                    yield first
+                    async for piece in main:
+                        yield piece
+                    return
+                self._switch("gave an empty answer")
+        finally:
+            await main.aclose()
+
+        if usage is not None:
+            usage.clear()  # the main model's partial counts are not this answer's
+            usage["model"] = self._backup.model
+        backup = self._backup.stream(messages, max_tokens, temperature, usage=usage)
+        try:
+            async for piece in backup:
+                yield piece
+        finally:
+            await backup.aclose()
+
+
+def _build_model(settings, model: str) -> LLMProvider:
     if settings.LLM_PROVIDER == "gemini":
         if not settings.GEMINI_API_KEY:
             raise ValueError("LLM_PROVIDER=gemini needs GEMINI_API_KEY")
-        return GeminiProvider(settings.GEMINI_API_KEY, settings.LLM_MODEL, settings.LLM_TIMEOUT_S)
+        return GeminiProvider(settings.GEMINI_API_KEY, model, settings.LLM_TIMEOUT_S)
     return OpenAICompatibleProvider(
-        settings.LLM_BASE_URL, settings.LLM_API_KEY, settings.LLM_MODEL, settings.LLM_TIMEOUT_S
+        settings.LLM_BASE_URL, settings.LLM_API_KEY, model, settings.LLM_TIMEOUT_S
+    )
+
+
+def build_llm(settings) -> LLMProvider:
+    main = _build_model(settings, settings.LLM_MODEL)
+    if not settings.LLM_FALLBACK_MODEL:
+        return main
+    return FallbackProvider(
+        main,
+        _build_model(settings, settings.LLM_FALLBACK_MODEL),
+        settings.LLM_FIRST_TOKEN_TIMEOUT_S,
     )

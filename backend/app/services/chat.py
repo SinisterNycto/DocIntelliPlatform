@@ -243,7 +243,8 @@ class _Turn:
             "timings": {**prepared.trace.timings, **self.timings},
             "candidates": [asdict(c) for c in prepared.trace.candidates],
             "models": {
-                "llm": getattr(services.llm, "model", None),
+                # the backup names itself here when it wrote the answer
+                "llm": self.usage.get("model") or getattr(services.llm, "model", None),
                 "embedder": services.embedder.id,
                 "reranker": services.reranker.id if services.reranker else None,
             },
