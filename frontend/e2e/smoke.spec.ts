@@ -110,7 +110,7 @@ function document(synced: boolean): Schema['DocumentOut'] {
 
 /** The few endpoints the flow needs, with just enough memory to behave like the API. */
 function fakeApi() {
-  const state = { created: false, added: false, synced: false, thread: false, asked: false }
+  const state = { created: false, added: false, synced: false, thread: false, asked: false, turns: 1 }
   // What the API says about the active workspace and its one project.
   const workspace = { org_id: null as string | null, can_manage: true }
   const sent: Record<string, unknown> = {}
@@ -186,7 +186,12 @@ function fakeApi() {
       state.thread = true
       return json(route, thread, 201)
     },
-    [`GET ${messagesPath}`]: (route) => json(route, page(state.asked ? messages : [])),
+    [`GET ${messagesPath}`]: (route) => {
+      const history = Array.from({ length: state.turns }, (_, turn) =>
+        messages.map((m) => (turn ? { ...m, id: `${m.id}-${turn}` } : m)),
+      ).flat()
+      return json(route, page(state.asked ? history : []))
+    },
     [`POST ${messagesPath}`]: (route) => {
       state.asked = true
       sent.question = route.request().postDataJSON()
@@ -198,10 +203,22 @@ function fakeApi() {
     },
   }
 
+  // A stored answer fetches its passage; none is needed here, so each is "not found".
+  for (const { chunk_id } of cited.citations) {
+    endpoints[`GET /api/chunks/${encodeURIComponent(chunk_id)}`] = (route) =>
+      json(route, { detail: 'Not found' }, 404)
+  }
+
   return {
     endpoints,
     sent,
     finishSync: () => void (state.synced = true),
+    /** The conversation already holds this many answered questions. */
+    alreadyAsked: (turns: number) => {
+      state.thread = true
+      state.asked = true
+      state.turns = turns
+    },
     /** The project already exists in a shared workspace the person is a member of. */
     asMember: () => {
       workspace.org_id = 'org_member'
@@ -416,4 +433,18 @@ test('a member of an organization can connect a tool but does not see Activity',
   await page.goto('/app/activity')
   await expect(page.getByText('Only admins can see activity')).toBeVisible()
   expect(network.apiCalls).not.toContain('GET /api/audit')
+})
+
+test('a long conversation scrolls inside the chat, not the whole page', async ({
+  page,
+  network,
+}) => {
+  network.asMember()
+  network.alreadyAsked(6)
+  await page.goto(`/app/p/${project.id}/t/${thread.id}`)
+  await expect(page.getByRole('list', { name: 'Sources cited' })).toHaveCount(6)
+
+  const chat = page.getByTestId('thread-scroll')
+  expect(await chat.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
+  expect(await page.evaluate('document.documentElement.scrollHeight - window.innerHeight')).toBe(0)
 })

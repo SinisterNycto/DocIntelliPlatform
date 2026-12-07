@@ -334,8 +334,10 @@ function ProjectWorkspace({ projectId }: { projectId: string }) {
               if (button) opener.current = button
             }}
             data-testid="thread-scroll"
+            // Relative: the hidden labels in an answer are absolutely placed, and without
+            // this they escape the scroll area and stretch the whole page.
             className={cn(
-              'min-h-0 flex-1 overflow-y-auto py-6 [@media(max-height:30rem)]:py-3',
+              'relative min-h-0 flex-1 overflow-y-auto py-6 [@media(max-height:30rem)]:py-3',
               gutter,
             )}
           >
